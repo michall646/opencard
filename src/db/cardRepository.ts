@@ -40,6 +40,9 @@ export async function syncCardsForRem(remId: string): Promise<void> {
   const now = Date.now()
   const hlc = nextHlc()
   const matchedIds = new Set<string>()
+  const activeExisting = existingCards.filter((c) => c.deletedAt === null)
+  const preserveSuspended =
+    activeExisting.length > 0 && activeExisting.every((c) => c.suspended)
 
   await db.transaction('rw', db.cards, async () => {
     for (const spec of specs) {
@@ -71,7 +74,7 @@ export async function syncCardsForRem(remId: string): Promise<void> {
           prompt: spec.prompt,
           answer: spec.answer,
           ...initial,
-          suspended: false,
+          suspended: preserveSuspended,
           updatedHlc: hlc,
           deletedAt: null,
         }
@@ -168,6 +171,22 @@ export async function recordCardReview(
   })
 
   return { updatedCard, reviewLogId }
+}
+
+export async function setRemCardsSuspended(
+  remId: string,
+  suspended: boolean,
+): Promise<void> {
+  const hlc = nextHlc()
+  await db.cards
+    .where('remId')
+    .equals(remId)
+    .modify((card) => {
+      if (card.deletedAt === null) {
+        card.suspended = suspended
+        card.updatedHlc = hlc
+      }
+    })
 }
 
 export async function undoCardReview(

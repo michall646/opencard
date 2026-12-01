@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseRemToCards } from '@/lib/cardParser'
+import {
+  extractCardDelimiter,
+  parseRemToCards,
+  rewriteCardDirection,
+} from '@/lib/cardParser'
 import type { Rem } from '@/types/domain'
 
 function makeRem(content: string, overrides: Partial<Rem> = {}): Rem {
@@ -103,5 +107,25 @@ describe('cardParser', () => {
       prompt: 'DNA is transcribed into [...] by polymerase',
       answer: 'RNA',
     })
+  })
+
+  it('extracts delimiter and rewrites direction cleanly', () => {
+    const info = extractCardDelimiter('Mitochondria == Powerhouse')
+    expect(info).toMatchObject({
+      operator: '==',
+      left: 'Mitochondria',
+      right: 'Powerhouse',
+      direction: 'forward',
+    })
+
+    expect(
+      rewriteCardDirection('Mitochondria == Powerhouse', 'bidirectional'),
+    ).toBe('Mitochondria <> Powerhouse')
+    expect(
+      rewriteCardDirection('Mitochondria <> Powerhouse', 'reverse'),
+    ).toBe('Mitochondria << Powerhouse')
+    expect(
+      rewriteCardDirection('Mitochondria << Powerhouse', 'forward'),
+    ).toBe('Mitochondria :: Powerhouse')
   })
 })

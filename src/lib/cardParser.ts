@@ -63,6 +63,14 @@ interface DelimiterMatch {
   index: number
 }
 
+export interface BasicDelimiterInfo {
+  operator: ':::' | '<>' | '<<' | '::' | '>>' | '=='
+  index: number
+  left: string
+  right: string
+  direction: CardDirection
+}
+
 function findFirstDelimiter(content: string): DelimiterMatch | null {
   const trimmed = content.trimEnd()
   if (trimmed.endsWith(':::')) {
@@ -85,6 +93,47 @@ function findFirstDelimiter(content: string): DelimiterMatch | null {
     }
   }
   return best
+}
+
+export function extractCardDelimiter(content: string): BasicDelimiterInfo | null {
+  const match = findFirstDelimiter(content)
+  if (!match) return null
+
+  const left = content.slice(0, match.index).trim()
+  const right = content.slice(match.index + match.operator.length).trim()
+  if (!left) return null
+  if (match.operator !== ':::' && !right) return null
+
+  let direction: CardDirection = 'forward'
+  if (match.operator === '<<') direction = 'reverse'
+  if (match.operator === '<>') direction = 'bidirectional'
+
+  return {
+    operator: match.operator,
+    index: match.index,
+    left,
+    right,
+    direction,
+  }
+}
+
+export function rewriteCardDirection(
+  content: string,
+  newDirection: CardDirection,
+): string {
+  const info = extractCardDelimiter(content)
+  if (!info || info.operator === ':::') return content
+
+  const nextOp =
+    newDirection === 'reverse'
+      ? '<<'
+      : newDirection === 'bidirectional'
+        ? '<>'
+        : info.operator === '>>' || info.operator === '=='
+          ? info.operator
+          : '::'
+
+  return `${info.left} ${nextOp} ${info.right}`
 }
 
 export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec[] {

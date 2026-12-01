@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Ban,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,8 @@ import {
   Plus,
   ZoomIn,
 } from 'lucide-react'
+import { BulletContent } from '@/components/BulletContent'
+import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { Button } from '@/components/ui/button'
 import {
   createRem,
@@ -41,15 +44,18 @@ export function DocumentEditor({
 }: DocumentEditorProps) {
   const [focusedBulletId, setFocusedBulletId] = useState<string | null>(null)
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null)
+  const [configRemId, setConfigRemId] = useState<string | null>(null)
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
 
-  const cardCountByRem = useMemo(() => {
-    const counts = new Map<string, number>()
+  const cardsByRem = useMemo(() => {
+    const map = new Map<string, Card[]>()
     for (const card of allCards) {
-      if (card.deletedAt !== null || card.suspended) continue
-      counts.set(card.remId, (counts.get(card.remId) ?? 0) + 1)
+      if (card.deletedAt !== null) continue
+      const list = map.get(card.remId) ?? []
+      list.push(card)
+      map.set(card.remId, list)
     }
-    return counts
+    return map
   }, [allCards])
 
   const activeRem = useMemo(
@@ -88,7 +94,7 @@ export function DocumentEditor({
       el.setSelectionRange(len, len)
       setPendingFocusId(null)
     }
-  }, [pendingFocusId, allRems])
+  }, [pendingFocusId, focusedBulletId, allRems])
 
   if (!activeRem) {
     return (
@@ -134,6 +140,7 @@ export function DocumentEditor({
         afterOrderKey: rem.orderKey,
         beforeOrderKey: nextSibling?.orderKey ?? null,
       })
+      setFocusedBulletId(created.id)
       setPendingFocusId(created.id)
       return
     }
@@ -158,7 +165,10 @@ export function DocumentEditor({
       const currentIdx = visibleBulletOrder.indexOf(rem.id)
       const prevId = currentIdx > 0 ? visibleBulletOrder[currentIdx - 1] : null
       await softDeleteRem(rem.id)
-      if (prevId) setPendingFocusId(prevId)
+      if (prevId) {
+        setFocusedBulletId(prevId)
+        setPendingFocusId(prevId)
+      }
       return
     }
 
@@ -188,7 +198,9 @@ export function DocumentEditor({
         const currentIdx = visibleBulletOrder.indexOf(rem.id)
         if (currentIdx > 0) {
           e.preventDefault()
-          setPendingFocusId(visibleBulletOrder[currentIdx - 1])
+          const targetId = visibleBulletOrder[currentIdx - 1]
+          setFocusedBulletId(targetId)
+          setPendingFocusId(targetId)
         }
       }
       return
@@ -200,7 +212,9 @@ export function DocumentEditor({
         const currentIdx = visibleBulletOrder.indexOf(rem.id)
         if (currentIdx >= 0 && currentIdx + 1 < visibleBulletOrder.length) {
           e.preventDefault()
-          setPendingFocusId(visibleBulletOrder[currentIdx + 1])
+          const targetId = visibleBulletOrder[currentIdx + 1]
+          setFocusedBulletId(targetId)
+          setPendingFocusId(targetId)
         }
       }
     }
@@ -219,9 +233,13 @@ export function DocumentEditor({
             (r) => r.type === 'bullet' || r.type === 'portal',
           )
           const hasChildren = children.length > 0
+          const remCards = cardsByRem.get(rem.id) ?? []
+          const isEditingThis = focusedBulletId === rem.id
+          const isSuspended =
+            remCards.length > 0 && remCards.every((c) => c.suspended)
 
           return (
-            <div key={rem.id} className="py-0.5">
+            <div key={rem.id} className="py-0.5 relative">
               <div className="group flex items-start gap-1.5">
                 <button
                   type="button"
@@ -255,38 +273,86 @@ export function DocumentEditor({
                   />
                 </button>
 
-                <textarea
-                  ref={(el) => {
-                    if (el) {
-                      inputRefs.current.set(rem.id, el)
-                      el.style.height = 'auto'
-                      el.style.height = `${el.scrollHeight}px`
-                    } else {
-                      inputRefs.current.delete(rem.id)
+                {isEditingThis ? (
+                  <textarea
+                    ref={(el) => {
+                      if (el) {
+                        inputRefs.current.set(rem.id, el)
+                        el.style.height = 'auto'
+                        el.style.height = `${el.scrollHeight}px`
+                      } else {
+                        inputRefs.current.delete(rem.id)
+                      }
+                    }}
+                    rows={1}
+                    value={rem.content}
+                    placeholder="Type a bullet..."
+                    onFocus={() => setFocusedBulletId(rem.id)}
+                    onBlur={() =>
+                      setFocusedBulletId((cur) => (cur === rem.id ? null : cur))
                     }
-                  }}
-                  rows={1}
-                  value={rem.content}
-                  placeholder="Type a bullet..."
-                  onFocus={() => setFocusedBulletId(rem.id)}
-                  onChange={(e) => {
-                    e.target.style.height = 'auto'
-                    e.target.style.height = `${e.target.scrollHeight}px`
-                    void updateRemContent(rem.id, e.target.value)
-                  }}
-                  onKeyDown={(e) => void handleKeyDown(e, rem, siblings, idx)}
-                  className="flex-1 resize-none overflow-hidden bg-transparent py-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/40"
-                />
-                {(cardCountByRem.get(rem.id) ?? 0) > 0 && (
-                  <span
-                    title="Flashcard(s) generated from this bullet"
-                    className="mt-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground shrink-0"
+                    onChange={(e) => {
+                      e.target.style.height = 'auto'
+                      e.target.style.height = `${e.target.scrollHeight}px`
+                      void updateRemContent(rem.id, e.target.value)
+                    }}
+                    onKeyDown={(e) => void handleKeyDown(e, rem, siblings, idx)}
+                    className="flex-1 resize-none overflow-hidden bg-transparent py-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/40"
+                  />
+                ) : (
+                  <BulletContent
+                    content={rem.content}
+                    hasCards={remCards.length > 0}
+                    isSuspended={isSuspended}
+                    onStartEdit={() => {
+                      setFocusedBulletId(rem.id)
+                      setPendingFocusId(rem.id)
+                    }}
+                    onOpenConfig={() =>
+                      setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
+                    }
+                  />
+                )}
+
+                {remCards.length > 0 && (
+                  <button
+                    type="button"
+                    title={
+                      isSuspended
+                        ? 'Card disabled — click to configure'
+                        : 'Configure flashcard'
+                    }
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
+                    }
+                    className={cn(
+                      'mt-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 transition-colors cursor-pointer',
+                      isSuspended
+                        ? 'text-muted-foreground/60 border-border/50 hover:bg-accent'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+                    )}
                   >
-                    <Layers className="size-2.5" />
-                    {cardCountByRem.get(rem.id)}
-                  </span>
+                    {isSuspended ? (
+                      <Ban className="size-2.5" />
+                    ) : (
+                      <Layers className="size-2.5" />
+                    )}
+                    <span>{remCards.length}</span>
+                  </button>
                 )}
               </div>
+
+              {configRemId === rem.id && (
+                <div className="ml-11">
+                  <CardConfigPopover
+                    rem={rem}
+                    cards={remCards}
+                    onClose={() => setConfigRemId(null)}
+                    onStudyThisRem={onStudyScope}
+                  />
+                </div>
+              )}
 
               {!rem.collapsed && renderBullets(rem.id, depth + 1)}
             </div>
