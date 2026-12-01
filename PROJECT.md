@@ -1,0 +1,26 @@
+# openCard — Project Plan
+
+Open-source, local-first RemNote-inspired outliner + FSRS spaced repetition + exam & Pomodoro PWA.
+
+## Architecture Decisions (Frozen Contracts)
+1. **Local-First Storage:** IndexedDB via Dexie (`src/db/database.ts`) is the primary client read/write source.
+2. **Unified Tree Model:** Folders, Documents, Bullets, and Portals share the `Rem` table (`src/types/domain.ts`) ordered by fractional indexing (`orderKey`) and soft-deleted via `deletedAt` tombstones.
+3. **Spaced Repetition:** FSRS v5 via `ts-fsrs`.
+4. **UI & Mobile:** React + Tailwind CSS v4 + shadcn/ui (`new-york`) + `vite-plugin-pwa`.
+
+---
+
+## Vertical Slices Checklist
+
+- [x] **Slice 0 — Repo Foundation:** Vite + React + TS, Tailwind v4 + shadcn/ui, Dexie schema, domain types, PWA config, Vitest.
+- [ ] **Slice 1 — Walking Skeleton:** Collapsible folder/document sidebar, Daily Notes, command palette (`Ctrl+K`), basic bullet editing persisted to Dexie, light/dark mode.
+- [ ] **Slice 2 — Core Study Loop:** Outliner (`Tab`/`Shift+Tab`, reorder, collapse, zoom/hoist, mobile keyboard bar) + flashcard parser (`::`, `:::`, `{{cloze}}`) + FSRS review queue.
+- [ ] **Slice 3 — Exam & Pomodoro:** Exam builder (Recall, Type-in, Auto-distractor MCQ), timed runner, post-exam FSRS loop, persistent Pomodoro pill + study telemetry.
+- [ ] **Slice 4 — Power Features:** `[[References]]`, backlinks panel, live Portals (transclusion), Markdown/JSON export.
+- [ ] **Slice 5 — Multi-Device Sync:** Supabase auth + RLS Postgres schema + Outbox push/pull sync + Realtime updates + conflict/tombstone tests.
+
+## Pure Logic Test Targets (Vitest)
+- Tree operations & fractional index generation
+- Inline flashcard syntax parser (`::`, `<<`, `<>`, `:::`, `{{c1::...}}`)
+- FSRS scheduling & sibling burying
+- Sync merge / HLC conflict resolution

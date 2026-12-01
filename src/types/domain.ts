@@ -1,0 +1,108 @@
+export type RemType = 'folder' | 'document' | 'bullet' | 'portal'
+
+export type CardType = 'basic' | 'multiline' | 'cloze'
+
+export type CardDirection = 'forward' | 'reverse' | 'bidirectional'
+
+export type FsrsCardState = 'new' | 'learning' | 'review' | 'relearning'
+
+export type ExamQuestionMode = 'recall' | 'type_in' | 'multiple_choice'
+
+export interface Rem {
+  id: string
+  parentId: string | null
+  /** Fractional index string for conflict-free sibling ordering */
+  orderKey: string
+  type: RemType
+  /** Plain text or serialized inline rich-text representation */
+  content: string
+  /** Optional target Rem ID when type === 'portal' */
+  portalTargetId: string | null
+  isPinned: boolean
+  collapsed: boolean
+  tags: string[]
+  createdAt: number
+  updatedHlc: string
+  deletedAt: number | null
+}
+
+export interface RemReference {
+  id: string
+  sourceRemId: string
+  targetRemId: string
+  createdAt: number
+}
+
+export interface Card {
+  id: string
+  remId: string
+  cardType: CardType
+  direction: CardDirection
+  clozeIndex: number | null
+  prompt: string
+  answer: string
+  fsrsState: FsrsCardState
+  stability: number
+  difficulty: number
+  elapsedDays: number
+  scheduledDays: number
+  reps: number
+  lapses: number
+  dueAt: number
+  lastReviewedAt: number | null
+  suspended: boolean
+  updatedHlc: string
+  deletedAt: number | null
+}
+
+export interface ReviewLog {
+  id: string
+  cardId: string
+  rating: 1 | 2 | 3 | 4
+  elapsedMs: number
+  reviewedAt: number
+  stateBefore: FsrsCardState
+  stateAfter: FsrsCardState
+}
+
+export interface Exam {
+  id: string
+  title: string
+  scopeRemIds: string[]
+  questionLimit: number
+  timeLimitSec: number | null
+  score: number | null
+  startedAt: number
+  completedAt: number | null
+}
+
+export interface ExamItem {
+  id: string
+  examId: string
+  cardId: string
+  mode: ExamQuestionMode
+  prompt: string
+  expectedAnswer: string
+  choices: string[] | null
+  userAnswer: string | null
+  isCorrect: boolean | null
+  flagged: boolean
+  timeMs: number
+}
+
+export interface PomodoroLog {
+  id: string
+  targetRemId: string | null
+  durationSec: number
+  cardsReviewed: number
+  completedAt: number
+}
+
+export interface SyncOutboxItem {
+  id: string
+  entity: 'rems' | 'rem_refs' | 'cards' | 'review_logs' | 'exams' | 'pomo_logs'
+  recordId: string
+  operation: 'upsert' | 'delete'
+  payloadJson: string
+  createdAt: number
+}
