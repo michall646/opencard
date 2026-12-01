@@ -21,8 +21,9 @@ import {
   softDeleteRem,
   toggleRemCollapsed,
   toggleRemPinned,
+  updateRemContent,
 } from '@/db/remRepository'
-import { getActiveChildren } from '@/lib/tree'
+import { collectSubtreeIds, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Rem } from '@/types/domain'
 
@@ -32,6 +33,7 @@ interface SidebarProps {
   activeRemId: string | null
   activeMode: 'editor' | 'study' | 'exam'
   onSelectRem: (id: string) => void
+  onDeletedActiveRem: (deletedSubtreeIds: Set<string>) => void
   onOpenStudy: (scopeRemId: string | null) => void
   onOpenExam: () => void
   onOpenSearch: () => void
@@ -44,6 +46,7 @@ export function Sidebar({
   activeRemId,
   activeMode,
   onSelectRem,
+  onDeletedActiveRem,
   onOpenStudy,
   onOpenExam,
   onOpenSearch,
@@ -54,6 +57,8 @@ export function Sidebar({
     type: 'folder' | 'document'
   } | null>(null)
   const [newTitle, setNewTitle] = useState('')
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   const pinnedRems = allRems.filter(
     (r) =>
@@ -147,12 +152,45 @@ export function Sidebar({
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
                 )}
 
-                <span className="truncate flex-1">
-                  {item.content || 'Untitled'}
-                </span>
+                {renamingId === item.id ? (
+                  <form
+                    className="flex-1 min-w-0"
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      const trimmed = renameDraft.trim()
+                      if (trimmed) {
+                        await updateRemContent(item.id, trimmed)
+                      }
+                      setRenamingId(null)
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={() => setRenamingId(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setRenamingId(null)
+                      }}
+                      className="w-full rounded border bg-background px-1.5 py-0.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                    />
+                  </form>
+                ) : (
+                  <span
+                    className="truncate flex-1"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      setRenamingId(item.id)
+                      setRenameDraft(item.content)
+                    }}
+                  >
+                    {item.content || 'Untitled'}
+                  </span>
+                )}
 
                 <div
-                  className="hidden group-hover:flex items-center gap-0.5"
+                  className="flex sm:opacity-0 sm:group-hover:opacity-100 items-center gap-0.5 transition-opacity"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {isFolder && (
@@ -161,6 +199,9 @@ export function Sidebar({
                       title="New document in folder"
                       className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
                       onClick={() => {
+                        if (item.collapsed) {
+                          void toggleRemCollapsed(item.id)
+                        }
                         setCreatingInParent({
                           parentId: item.id,
                           type: 'document',
@@ -188,7 +229,13 @@ export function Sidebar({
                     type="button"
                     title="Delete"
                     className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-destructive"
-                    onClick={() => void softDeleteRem(item.id)}
+                    onClick={async () => {
+                      const subtree = new Set(collectSubtreeIds(allRems, item.id))
+                      await softDeleteRem(item.id)
+                      if (activeRemId && subtree.has(activeRemId)) {
+                        onDeletedActiveRem(subtree)
+                      }
+                    }}
                   >
                     <Trash2 className="size-3" />
                   </button>

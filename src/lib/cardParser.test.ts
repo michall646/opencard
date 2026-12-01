@@ -128,4 +128,43 @@ describe('cardParser', () => {
       rewriteCardDirection('Mitochondria << Powerhouse', 'forward'),
     ).toBe('Mitochondria :: Powerhouse')
   })
+
+  it('parses RemNote exported Unicode arrows (→, ←, ↔, ↓)', () => {
+    expect(parseRemToCards(makeRem('Axon → Carries impulse away'))).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Axon',
+        answer: 'Carries impulse away',
+      },
+    ])
+
+    expect(parseRemToCards(makeRem('Dendrite ← Receives signal'))).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'reverse',
+        clozeIndex: null,
+        prompt: 'Receives signal',
+        answer: 'Dendrite',
+      },
+    ])
+
+    expect(parseRemToCards(makeRem('Synapse ↔ Junction'))).toHaveLength(2)
+
+    const parent = makeRem('Glial cells ↓')
+    const children = [
+      makeRem('Astrocytes', { id: 'c1', parentId: 'r1' }),
+      makeRem('Oligodendrocytes', { id: 'c2', parentId: 'r1' }),
+    ]
+    expect(parseRemToCards(parent, children)).toEqual([
+      {
+        cardType: 'multiline',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Glial cells',
+        answer: 'Astrocytes\nOligodendrocytes',
+      },
+    ])
+  })
 })

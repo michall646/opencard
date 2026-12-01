@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Ban,
   BookOpen,
@@ -12,17 +12,20 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { BulletContent } from '@/components/BulletContent'
+import { BulletTextInput } from '@/components/BulletTextInput'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { Button } from '@/components/ui/button'
 import {
   createRem,
   indentRem,
+  insertOutlinePaste,
   moveRemByOffset,
   outdentRem,
   softDeleteRem,
   toggleRemCollapsed,
   updateRemContent,
 } from '@/db/remRepository'
+import { parseOutlinePaste } from '@/lib/pasteParser'
 import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, Rem } from '@/types/domain'
@@ -32,7 +35,66 @@ interface DocumentEditorProps {
   allCards: Card[]
   activeRemId: string | null
   onSelectRem: (id: string) => void
-  onStudyScope: (remId: string) => void
+  onStudyScope: (remId: string, cram?: boolean) => void
+}
+
+function DocumentTitleInput({
+  remId,
+  content,
+}: {
+  remId: string
+  content: string
+}) {
+  const [draft, setDraft] = useState(content)
+  const latestRef = useRef(content)
+  const lastCommittedRef = useRef(content)
+  const focusedRef = useRef(false)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!focusedRef.current && content !== lastCommittedRef.current) {
+      latestRef.current = content
+      lastCommittedRef.current = content
+      setDraft(content)
+    }
+  }, [content])
+
+  return (
+    <input
+      value={draft}
+      onFocus={() => {
+        focusedRef.current = true
+      }}
+      onBlur={() => {
+        focusedRef.current = false
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current)
+          timerRef.current = null
+        }
+        if (latestRef.current !== lastCommittedRef.current) {
+          lastCommittedRef.current = latestRef.current
+          void updateRemContent(remId, latestRef.current)
+        }
+      }}
+      onChange={(e) => {
+        const next = e.target.value
+        latestRef.current = next
+        setDraft(next)
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current)
+        }
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null
+          if (latestRef.current !== lastCommittedRef.current) {
+            lastCommittedRef.current = latestRef.current
+            void updateRemContent(remId, latestRef.current)
+          }
+        }, 160)
+      }}
+      placeholder="Untitled Document"
+      className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"
+    />
+  )
 }
 
 export function DocumentEditor({
@@ -43,7 +105,7 @@ export function DocumentEditor({
   onStudyScope,
 }: DocumentEditorProps) {
   const [focusedBulletId, setFocusedBulletId] = useState<string | null>(null)
-  const [pendingFocusId, setPendingFocusId] = useState<string | null>(null)
+  const [cursorEndTargetId, setCursorEndTargetId] = useState<string | null>(null)
   const [configRemId, setConfigRemId] = useState<string | null>(null)
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
 
@@ -85,16 +147,30 @@ export function DocumentEditor({
     return order
   }, [allRems, activeRem])
 
-  useEffect(() => {
-    if (!pendingFocusId) return
-    const el = inputRefs.current.get(pendingFocusId)
-    if (el) {
-      el.focus()
-      const len = el.value.length
-      el.setSelectionRange(len, len)
-      setPendingFocusId(null)
-    }
-  }, [pendingFocusId, focusedBulletId, allRems])
+  const handleRegisterRef = useCallback(
+    (id: string, el: HTMLTextAreaElement | null) => {
+      if (el) {
+        inputRefs.current.set(id, el)
+      } else {
+        inputRefs.current.delete(id)
+      }
+    },
+    [],
+  )
+
+  const handleFocusBullet = useCallback((id: string) => {
+    setFocusedBulletId(id)
+  }, [])
+
+  const handleBlurBullet = useCallback((id: string) => {
+    setFocusedBulletId((cur) => (cur === id ? null : cur))
+    setCursorEndTargetId((cur) => (cur === id ? null : cur))
+  }, [])
+
+  const handleCommitContent = useCallback(
+    (id: string, nextContent: string) => updateRemContent(id, nextContent),
+    [],
+  )
 
   if (!activeRem) {
     return (
@@ -114,6 +190,21 @@ export function DocumentEditor({
     (r) => r.type === 'bullet' || r.type === 'portal',
   )
 
+  function focusBullet(id: string, cursorAtEnd = true) {
+    setCursorEndTargetId(cursorAtEnd ? id : null)
+    setFocusedBulletId(id)
+    window.requestAnimationFrame(() => {
+      const el = inputRefs.current.get(id)
+      if (el) {
+        el.focus()
+        if (cursorAtEnd) {
+          const len = el.value.length
+          el.setSelectionRange(len, len)
+        }
+      }
+    })
+  }
+
   async function handleAddFirstBullet() {
     if (!activeRem) return
     const created = await createRem({
@@ -121,7 +212,7 @@ export function DocumentEditor({
       type: 'bullet',
       content: '',
     })
-    setPendingFocusId(created.id)
+    focusBullet(created.id, true)
   }
 
   async function handleKeyDown(
@@ -129,9 +220,12 @@ export function DocumentEditor({
     rem: Rem,
     siblings: Rem[],
     index: number,
+    currentContent: string,
+    flushNow: () => Promise<void>,
   ) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
+      await flushNow()
       const nextSibling = siblings[index + 1] ?? null
       const created = await createRem({
         parentId: rem.parentId,
@@ -140,23 +234,23 @@ export function DocumentEditor({
         afterOrderKey: rem.orderKey,
         beforeOrderKey: nextSibling?.orderKey ?? null,
       })
-      setFocusedBulletId(created.id)
-      setPendingFocusId(created.id)
+      focusBullet(created.id, true)
       return
     }
 
     if (e.key === 'Tab') {
       e.preventDefault()
+      await flushNow()
       if (e.shiftKey) {
         await outdentRem(rem.id, activeRem?.id ?? null)
       } else {
         await indentRem(rem.id)
       }
-      setPendingFocusId(rem.id)
+      focusBullet(rem.id, false)
       return
     }
 
-    if (e.key === 'Backspace' && rem.content === '') {
+    if (e.key === 'Backspace' && currentContent === '') {
       const hasChildren = getActiveChildren(allRems, rem.id).length > 0
       if (hasChildren) return
       if (visibleBulletOrder.length <= 1) return
@@ -166,8 +260,7 @@ export function DocumentEditor({
       const prevId = currentIdx > 0 ? visibleBulletOrder[currentIdx - 1] : null
       await softDeleteRem(rem.id)
       if (prevId) {
-        setFocusedBulletId(prevId)
-        setPendingFocusId(prevId)
+        focusBullet(prevId, true)
       }
       return
     }
@@ -178,17 +271,20 @@ export function DocumentEditor({
       const end = el.selectionEnd
       if (start !== end) {
         e.preventDefault()
-        const selected = rem.content.slice(start, end)
-        const updated = `${rem.content.slice(0, start)}{{c1::${selected}}}${rem.content.slice(end)}`
-        void updateRemContent(rem.id, updated)
+        const selected = currentContent.slice(start, end)
+        const updated = `${currentContent.slice(0, start)}{{c1::${selected}}}${currentContent.slice(end)}`
+        await updateRemContent(rem.id, updated)
+        setFocusedBulletId(null)
+        window.requestAnimationFrame(() => focusBullet(rem.id, false))
       }
       return
     }
 
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
+      await flushNow()
       await moveRemByOffset(rem.id, e.key === 'ArrowUp' ? -1 : 1)
-      setPendingFocusId(rem.id)
+      focusBullet(rem.id, false)
       return
     }
 
@@ -198,9 +294,8 @@ export function DocumentEditor({
         const currentIdx = visibleBulletOrder.indexOf(rem.id)
         if (currentIdx > 0) {
           e.preventDefault()
-          const targetId = visibleBulletOrder[currentIdx - 1]
-          setFocusedBulletId(targetId)
-          setPendingFocusId(targetId)
+          await flushNow()
+          focusBullet(visibleBulletOrder[currentIdx - 1], true)
         }
       }
       return
@@ -212,11 +307,31 @@ export function DocumentEditor({
         const currentIdx = visibleBulletOrder.indexOf(rem.id)
         if (currentIdx >= 0 && currentIdx + 1 < visibleBulletOrder.length) {
           e.preventDefault()
-          const targetId = visibleBulletOrder[currentIdx + 1]
-          setFocusedBulletId(targetId)
-          setPendingFocusId(targetId)
+          await flushNow()
+          focusBullet(visibleBulletOrder[currentIdx + 1], true)
         }
       }
+    }
+  }
+
+  async function handlePasteOutline(
+    e: React.ClipboardEvent<HTMLTextAreaElement>,
+    rem: Rem,
+    _currentContent: string,
+    flushNow: () => Promise<void>,
+  ) {
+    const pasted = e.clipboardData.getData('text/plain')
+    if (!pasted || !pasted.includes('\n')) return
+
+    const lines = parseOutlinePaste(pasted)
+    if (lines.length <= 1) return
+
+    e.preventDefault()
+    await flushNow()
+    const lastId = await insertOutlinePaste(rem.id, lines)
+    if (lastId) {
+      setFocusedBulletId(null)
+      window.requestAnimationFrame(() => focusBullet(lastId, true))
     }
   }
 
@@ -274,40 +389,27 @@ export function DocumentEditor({
                 </button>
 
                 {isEditingThis ? (
-                  <textarea
-                    ref={(el) => {
-                      if (el) {
-                        inputRefs.current.set(rem.id, el)
-                        el.style.height = 'auto'
-                        el.style.height = `${el.scrollHeight}px`
-                      } else {
-                        inputRefs.current.delete(rem.id)
-                      }
-                    }}
-                    rows={1}
-                    value={rem.content}
-                    placeholder="Type a bullet..."
-                    onFocus={() => setFocusedBulletId(rem.id)}
-                    onBlur={() =>
-                      setFocusedBulletId((cur) => (cur === rem.id ? null : cur))
+                  <BulletTextInput
+                    remId={rem.id}
+                    content={rem.content}
+                    autoFocusCursorEnd={cursorEndTargetId === rem.id}
+                    onRegisterRef={handleRegisterRef}
+                    onFocusBullet={handleFocusBullet}
+                    onBlurBullet={handleBlurBullet}
+                    onCommitContent={handleCommitContent}
+                    onKeyDownBullet={(e, cur, flush) =>
+                      void handleKeyDown(e, rem, siblings, idx, cur, flush)
                     }
-                    onChange={(e) => {
-                      e.target.style.height = 'auto'
-                      e.target.style.height = `${e.target.scrollHeight}px`
-                      void updateRemContent(rem.id, e.target.value)
-                    }}
-                    onKeyDown={(e) => void handleKeyDown(e, rem, siblings, idx)}
-                    className="flex-1 resize-none overflow-hidden bg-transparent py-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/40"
+                    onPasteOutline={(e, cur, flush) =>
+                      void handlePasteOutline(e, rem, cur, flush)
+                    }
                   />
                 ) : (
                   <BulletContent
                     content={rem.content}
                     hasCards={remCards.length > 0}
                     isSuspended={isSuspended}
-                    onStartEdit={() => {
-                      setFocusedBulletId(rem.id)
-                      setPendingFocusId(rem.id)
-                    }}
+                    onStartEdit={() => focusBullet(rem.id, false)}
                     onOpenConfig={() =>
                       setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
                     }
@@ -349,7 +451,7 @@ export function DocumentEditor({
                     rem={rem}
                     cards={remCards}
                     onClose={() => setConfigRemId(null)}
-                    onStudyThisRem={onStudyScope}
+                    onStudyThisRem={(id) => onStudyScope(id, true)}
                   />
                 </div>
               )}
@@ -395,17 +497,16 @@ export function DocumentEditor({
           )}
 
           <div className="flex items-start justify-between gap-3">
-            <input
-              value={activeRem.content}
-              onChange={(e) => void updateRemContent(activeRem.id, e.target.value)}
-              placeholder="Untitled Document"
-              className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"
+            <DocumentTitleInput
+              key={activeRem.id}
+              remId={activeRem.id}
+              content={activeRem.content}
             />
             <Button
               variant="outline"
               size="sm"
               className="shrink-0 gap-1.5"
-              onClick={() => onStudyScope(activeRem.id)}
+              onClick={() => onStudyScope(activeRem.id, false)}
             >
               <BookOpen className="size-3.5" />
               <span>Study</span>
@@ -438,7 +539,7 @@ export function DocumentEditor({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               void outdentRem(focusedBulletId, activeRem.id).then(() =>
-                setPendingFocusId(focusedBulletId),
+                focusBullet(focusedBulletId, false),
               )
             }}
           >
@@ -450,7 +551,7 @@ export function DocumentEditor({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               void indentRem(focusedBulletId).then(() =>
-                setPendingFocusId(focusedBulletId),
+                focusBullet(focusedBulletId, false),
               )
             }}
           >
@@ -469,7 +570,7 @@ export function DocumentEditor({
                 content: '',
                 afterOrderKey: rem.orderKey,
               })
-              setPendingFocusId(created.id)
+              focusBullet(created.id, true)
             }}
           >
             <CornerDownRight className="size-4" />

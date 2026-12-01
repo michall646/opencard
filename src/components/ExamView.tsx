@@ -971,6 +971,7 @@ export function ExamView({
                   className="space-y-3"
                 >
                   <input
+                    key={currentItem.id}
                     autoFocus
                     value={typeInDraft}
                     onChange={(e) => setTypeInDraft(e.target.value)}

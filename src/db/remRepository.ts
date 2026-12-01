@@ -1,5 +1,6 @@
 import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
+import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import {
   collectSubtreeIds,
   computeKeyAfterLast,
@@ -182,7 +183,111 @@ export async function createRem(params: {
       await syncCardsForRem(rem.parentId)
     }
   }
+  if (params.parentId) {
+    const parent = await db.rems.get(params.parentId)
+    if (parent?.collapsed) {
+      await db.rems.update(parent.id, {
+        collapsed: false,
+        updatedHlc: nextHlc(),
+      })
+    }
+  }
   return rem
+}
+
+export async function insertOutlinePaste(
+  targetRemId: string,
+  lines: ParsedOutlineLine[],
+): Promise<string | null> {
+  if (lines.length === 0) return null
+  const targetRem = await db.rems.get(targetRemId)
+  if (!targetRem || targetRem.deletedAt !== null) return null
+
+  const siblings = sortRems(
+    await db.rems
+      .filter((r) => r.deletedAt === null && r.parentId === targetRem.parentId)
+      .toArray(),
+  )
+  const targetIdx = siblings.findIndex((s) => s.id === targetRem.id)
+  const nextSibling =
+    targetIdx >= 0 && targetIdx + 1 < siblings.length
+      ? siblings[targetIdx + 1]
+      : null
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  const toAdd: Rem[] = []
+  const syncIds = new Set<string>()
+  if (targetRem.parentId) syncIds.add(targetRem.parentId)
+
+  // Track the last orderKey created under each parentId so keys stay strictly ordered
+  const lastKeyByParent = new Map<string, string>()
+  const parentStack: string[] = []
+
+  let startIdx = 0
+  if (targetRem.content.trim() === '') {
+    await db.rems.update(targetRem.id, {
+      content: lines[0].content,
+      updatedHlc: hlc,
+    })
+    syncIds.add(targetRem.id)
+    lastKeyByParent.set(targetRem.parentId ?? '__root__', targetRem.orderKey)
+    parentStack[0] = targetRem.id
+    startIdx = 1
+  } else {
+    lastKeyByParent.set(targetRem.parentId ?? '__root__', targetRem.orderKey)
+    parentStack[0] = targetRem.id
+  }
+
+  let lastCreatedId = targetRem.id
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i]
+    const depth = Math.max(0, Math.min(line.depth, parentStack.length))
+    const parentId =
+      depth === 0 ? targetRem.parentId : parentStack[depth - 1] ?? targetRem.parentId
+
+    const parentKey = parentId ?? '__root__'
+    const prevKey = lastKeyByParent.get(parentKey) ?? null
+    const upperBound =
+      depth === 0 ? nextSibling?.orderKey ?? null : null
+    const orderKey = computeKeyBetween(prevKey, upperBound)
+    lastKeyByParent.set(parentKey, orderKey)
+
+    const id = newId()
+    const newRem: Rem = {
+      id,
+      parentId,
+      orderKey,
+      type: 'bullet',
+      content: line.content,
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: [],
+      createdAt: now,
+      updatedHlc: hlc,
+      deletedAt: null,
+    }
+
+    toAdd.push(newRem)
+    syncIds.add(id)
+    if (parentId) syncIds.add(parentId)
+
+    parentStack[depth] = id
+    parentStack.length = depth + 1
+    lastCreatedId = id
+  }
+
+  if (toAdd.length > 0) {
+    await db.rems.bulkAdd(toAdd)
+  }
+
+  for (const id of syncIds) {
+    await syncCardsForRem(id)
+  }
+
+  return lastCreatedId
 }
 
 export async function updateRemContent(id: string, content: string): Promise<void> {

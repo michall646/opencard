@@ -10,7 +10,12 @@ import {
   Search,
   Sun,
 } from 'lucide-react'
-import { createRem, getOrCreateDailyNote } from '@/db/remRepository'
+import {
+  createRem,
+  getOrCreateDailyNote,
+  toggleRemCollapsed,
+} from '@/db/remRepository'
+import { getActiveChildren } from '@/lib/tree'
 import type { Rem } from '@/types/domain'
 
 interface CommandPaletteProps {
@@ -35,6 +40,11 @@ export function CommandPalette({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         onOpenChange(!open)
+        return
+      }
+      if (open && e.key === 'Escape') {
+        e.preventDefault()
+        onOpenChange(false)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -142,6 +152,17 @@ export function CommandPalette({
                     onSelect={() => {
                       if (item.type === 'document') {
                         onSelectRem(item.id)
+                        onOpenChange(false)
+                      } else if (item.type === 'folder') {
+                        if (item.collapsed) {
+                          void toggleRemCollapsed(item.id)
+                        }
+                        const firstDoc = getActiveChildren(allRems, item.id).find(
+                          (c) => c.type === 'document',
+                        )
+                        if (firstDoc) {
+                          onSelectRem(firstDoc.id)
+                        }
                         onOpenChange(false)
                       }
                     }}

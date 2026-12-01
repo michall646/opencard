@@ -67,14 +67,13 @@ export function BulletContent({
   const delim = extractCardDelimiter(content)
 
   if (delim && hasCards) {
-    const Icon =
-      delim.operator === ':::'
-        ? ArrowDown
-        : delim.operator === '<<'
-          ? ArrowLeft
-          : delim.operator === '<>'
-            ? ArrowLeftRight
-            : ArrowRight
+    const Icon = delim.isMultiline
+      ? ArrowDown
+      : delim.direction === 'reverse'
+        ? ArrowLeft
+        : delim.direction === 'bidirectional'
+          ? ArrowLeftRight
+          : ArrowRight
 
     return (
       <div

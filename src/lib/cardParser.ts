@@ -10,10 +10,6 @@ export interface ParsedCardSpec {
 
 const CLOZE_REGEX = /\{\{(?:c(\d+)::)?([\s\S]+?)\}\}/g
 
-/**
- * Strips cloze wrappers from text, optionally replacing a specific cloze index
- * (or all clozes if targetIndex is null) with `[...]`.
- */
 function renderClozePrompt(text: string, targetIndex: number): string {
   let autoIndex = 0
   return text.replace(CLOZE_REGEX, (_match, rawIdx: string | undefined, inner: string) => {
@@ -58,35 +54,55 @@ export function parseClozeCards(content: string): ParsedCardSpec[] {
   return specs
 }
 
+export type CardOperator =
+  | ':::'
+  | '↓'
+  | '<>'
+  | '↔'
+  | '⇔'
+  | '<<'
+  | '←'
+  | '⇐'
+  | '::'
+  | '>>'
+  | '=='
+  | '→'
+  | '⇒'
+
 interface DelimiterMatch {
-  operator: ':::' | '<>' | '<<' | '::' | '>>' | '=='
+  operator: CardOperator
   index: number
 }
 
 export interface BasicDelimiterInfo {
-  operator: ':::' | '<>' | '<<' | '::' | '>>' | '=='
+  operator: CardOperator
   index: number
   left: string
   right: string
   direction: CardDirection
+  isMultiline: boolean
 }
+
+const MULTILINE_OPS: ReadonlyArray<CardOperator> = [':::', '↓']
+const BIDI_OPS: ReadonlyArray<CardOperator> = ['<>', '↔', '⇔']
+const REVERSE_OPS: ReadonlyArray<CardOperator> = ['<<', '←', '⇐']
+const FORWARD_OPS: ReadonlyArray<CardOperator> = ['::', '>>', '==', '→', '⇒']
+const INLINE_OPS: ReadonlyArray<CardOperator> = [
+  ...BIDI_OPS,
+  ...REVERSE_OPS,
+  ...FORWARD_OPS,
+]
 
 function findFirstDelimiter(content: string): DelimiterMatch | null {
   const trimmed = content.trimEnd()
-  if (trimmed.endsWith(':::')) {
-    return { operator: ':::', index: trimmed.length - 3 }
+  for (const multiOp of MULTILINE_OPS) {
+    if (trimmed.endsWith(multiOp)) {
+      return { operator: multiOp, index: trimmed.length - multiOp.length }
+    }
   }
 
-  const operators: Array<'<>' | '<<' | '::' | '>>' | '=='> = [
-    '<>',
-    '<<',
-    '::',
-    '>>',
-    '==',
-  ]
-
   let best: DelimiterMatch | null = null
-  for (const op of operators) {
+  for (const op of INLINE_OPS) {
     const idx = content.indexOf(op)
     if (idx !== -1 && (best === null || idx < best.index)) {
       best = { operator: op, index: idx }
@@ -99,14 +115,15 @@ export function extractCardDelimiter(content: string): BasicDelimiterInfo | null
   const match = findFirstDelimiter(content)
   if (!match) return null
 
+  const isMultiline = MULTILINE_OPS.includes(match.operator)
   const left = content.slice(0, match.index).trim()
   const right = content.slice(match.index + match.operator.length).trim()
   if (!left) return null
-  if (match.operator !== ':::' && !right) return null
+  if (!isMultiline && !right) return null
 
   let direction: CardDirection = 'forward'
-  if (match.operator === '<<') direction = 'reverse'
-  if (match.operator === '<>') direction = 'bidirectional'
+  if (REVERSE_OPS.includes(match.operator)) direction = 'reverse'
+  if (BIDI_OPS.includes(match.operator)) direction = 'bidirectional'
 
   return {
     operator: match.operator,
@@ -114,6 +131,7 @@ export function extractCardDelimiter(content: string): BasicDelimiterInfo | null
     left,
     right,
     direction,
+    isMultiline,
   }
 }
 
@@ -122,14 +140,14 @@ export function rewriteCardDirection(
   newDirection: CardDirection,
 ): string {
   const info = extractCardDelimiter(content)
-  if (!info || info.operator === ':::') return content
+  if (!info || info.isMultiline) return content
 
   const nextOp =
     newDirection === 'reverse'
       ? '<<'
       : newDirection === 'bidirectional'
         ? '<>'
-        : info.operator === '>>' || info.operator === '=='
+        : info.operator === '>>' || info.operator === '==' || info.operator === '→'
           ? info.operator
           : '::'
 
@@ -146,70 +164,64 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
     return clozeCards
   }
 
-  const delim = findFirstDelimiter(content)
+  const delim = extractCardDelimiter(content)
   if (!delim) return []
 
-  if (delim.operator === ':::') {
-    const prompt = content.slice(0, delim.index).trim()
+  if (delim.isMultiline) {
     const nonEmptyChildren = childRems
       .filter((c) => c.deletedAt === null && c.content.trim().length > 0)
       .map((c) => c.content.trim())
 
-    if (!prompt || nonEmptyChildren.length === 0) return []
+    if (nonEmptyChildren.length === 0) return []
     return [
       {
         cardType: 'multiline',
         direction: 'forward',
         clozeIndex: null,
-        prompt,
+        prompt: delim.left,
         answer: nonEmptyChildren.join('\n'),
       },
     ]
   }
 
-  const left = content.slice(0, delim.index).trim()
-  const right = content.slice(delim.index + delim.operator.length).trim()
-  if (!left || !right) return []
-
-  if (delim.operator === '<>') {
+  if (delim.direction === 'bidirectional') {
     return [
       {
         cardType: 'basic',
         direction: 'forward',
         clozeIndex: null,
-        prompt: left,
-        answer: right,
+        prompt: delim.left,
+        answer: delim.right,
       },
       {
         cardType: 'basic',
         direction: 'reverse',
         clozeIndex: null,
-        prompt: right,
-        answer: left,
+        prompt: delim.right,
+        answer: delim.left,
       },
     ]
   }
 
-  if (delim.operator === '<<') {
+  if (delim.direction === 'reverse') {
     return [
       {
         cardType: 'basic',
         direction: 'reverse',
         clozeIndex: null,
-        prompt: right,
-        answer: left,
+        prompt: delim.right,
+        answer: delim.left,
       },
     ]
   }
 
-  // '::', '>>', '=='
   return [
     {
       cardType: 'basic',
       direction: 'forward',
       clozeIndex: null,
-      prompt: left,
-      answer: right,
+      prompt: delim.left,
+      answer: delim.right,
     },
   ]
 }

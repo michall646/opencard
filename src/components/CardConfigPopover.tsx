@@ -30,7 +30,7 @@ export function CardConfigPopover({
 }: CardConfigPopoverProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const delim = extractCardDelimiter(rem.content)
-  const isBasicEditable = delim !== null && delim.operator !== ':::'
+  const isBasicEditable = delim !== null && !delim.isMultiline
   const allSuspended = cards.length > 0 && cards.every((c) => c.suspended)
 
   useEffect(() => {

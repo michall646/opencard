@@ -18,7 +18,12 @@ const ACTIVE_REM_KEY = 'opencard-active-rem'
 
 type ActiveView =
   | { kind: 'editor' }
-  | { kind: 'study'; scopeRemId: string | null; examPlan?: ExamPlan | null }
+  | {
+      kind: 'study'
+      scopeRemId: string | null
+      examPlan?: ExamPlan | null
+      initialCram?: boolean
+    }
   | { kind: 'exam' }
 
 export function App() {
@@ -65,8 +70,23 @@ export function App() {
     setView({ kind: 'editor' })
   }
 
-  function handleOpenStudy(scopeRemId: string | null) {
-    setView({ kind: 'study', scopeRemId, examPlan: null })
+  function handleDeletedActiveRem(deletedSubtreeIds: Set<string>) {
+    const nextDoc = allRems.find(
+      (r) =>
+        r.deletedAt === null &&
+        r.type === 'document' &&
+        !deletedSubtreeIds.has(r.id),
+    )
+    if (nextDoc) {
+      handleSelectRem(nextDoc.id)
+    } else {
+      setActiveRemId(null)
+      localStorage.removeItem(ACTIVE_REM_KEY)
+    }
+  }
+
+  function handleOpenStudy(scopeRemId: string | null, initialCram = false) {
+    setView({ kind: 'study', scopeRemId, examPlan: null, initialCram })
   }
 
   function handleStudyExamPlan(plan: ExamPlan) {
@@ -88,6 +108,7 @@ export function App() {
             activeRemId={activeRemId}
             activeMode={view.kind}
             onSelectRem={handleSelectRem}
+            onDeletedActiveRem={handleDeletedActiveRem}
             onOpenStudy={handleOpenStudy}
             onOpenExam={handleOpenExam}
             onOpenSearch={() => setSearchOpen(true)}
@@ -109,6 +130,7 @@ export function App() {
               activeRemId={activeRemId}
               activeMode={view.kind}
               onSelectRem={handleSelectRem}
+              onDeletedActiveRem={handleDeletedActiveRem}
               onOpenStudy={handleOpenStudy}
               onOpenExam={handleOpenExam}
               onOpenSearch={() => {
@@ -193,6 +215,7 @@ export function App() {
             activeExamPlans={activeExamPlans}
             scopeRemId={view.scopeRemId}
             focusedExamPlan={view.examPlan ?? null}
+            initialCram={view.initialCram ?? false}
             onExit={() => setView({ kind: 'editor' })}
           />
         ) : view.kind === 'exam' ? (
