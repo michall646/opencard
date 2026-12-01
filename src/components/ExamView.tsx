@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import {
@@ -127,6 +128,16 @@ export function ExamView({
   const sortedPlans = useMemo(
     () => [...examPlans].sort((a, b) => a.examDate - b.examDate),
     [examPlans],
+  )
+
+  const formScopeCards = useMemo(
+    () => getCardsInScope(allRems, allCards, planScopeIds),
+    [allRems, allCards, planScopeIds],
+  )
+
+  const formExamDateMs = useMemo(
+    () => (planDateStr ? parseEndOfDay(planDateStr) : renderNow),
+    [planDateStr, renderNow],
   )
 
   const availableMatchingCount = useMemo(() => {
@@ -497,6 +508,13 @@ export function ExamView({
                 </div>
               </div>
 
+              <ExamForecastChart
+                cards={formScopeCards}
+                examDate={formExamDateMs}
+                intensity={planIntensity}
+                now={renderNow}
+              />
+
               <Button type="submit" className="gap-1.5">
                 <Plus className="size-4" />
                 <span>Create Exam Schedule</span>
@@ -618,6 +636,14 @@ export function ExamView({
                           </Button>
                         </div>
                       </div>
+
+                      <ExamForecastChart
+                        cards={scopeCards}
+                        examDate={plan.examDate}
+                        intensity={plan.intensity}
+                        now={renderNow}
+                        compact
+                      />
 
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
