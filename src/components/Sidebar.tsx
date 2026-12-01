@@ -1,0 +1,333 @@
+import { useState } from 'react'
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderPlus,
+  Layers,
+  Pin,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  createRem,
+  getOrCreateDailyNote,
+  softDeleteRem,
+  toggleRemCollapsed,
+  toggleRemPinned,
+} from '@/db/remRepository'
+import { getActiveChildren } from '@/lib/tree'
+import { cn } from '@/lib/utils'
+import type { Rem } from '@/types/domain'
+
+interface SidebarProps {
+  allRems: Rem[]
+  activeRemId: string | null
+  onSelectRem: (id: string) => void
+  onOpenSearch: () => void
+  onCloseMobile?: () => void
+}
+
+export function Sidebar({
+  allRems,
+  activeRemId,
+  onSelectRem,
+  onOpenSearch,
+  onCloseMobile,
+}: SidebarProps) {
+  const [creatingInParent, setCreatingInParent] = useState<{
+    parentId: string | null
+    type: 'folder' | 'document'
+  } | null>(null)
+  const [newTitle, setNewTitle] = useState('')
+
+  const pinnedRems = allRems.filter(
+    (r) =>
+      r.deletedAt === null &&
+      r.isPinned &&
+      (r.type === 'document' || r.type === 'folder'),
+  )
+
+  const rootItems = getActiveChildren(allRems, null).filter(
+    (r) => r.type === 'folder' || r.type === 'document',
+  )
+
+  async function handleCreateSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!creatingInParent) return
+    const trimmed = newTitle.trim()
+    if (!trimmed) {
+      setCreatingInParent(null)
+      return
+    }
+
+    const created = await createRem({
+      parentId: creatingInParent.parentId,
+      type: creatingInParent.type,
+      content: trimmed,
+    })
+
+    if (created.type === 'document') {
+      await createRem({
+        parentId: created.id,
+        type: 'bullet',
+        content: '',
+      })
+      onSelectRem(created.id)
+      onCloseMobile?.()
+    }
+
+    setNewTitle('')
+    setCreatingInParent(null)
+  }
+
+  async function handleOpenDailyNote() {
+    const id = await getOrCreateDailyNote()
+    onSelectRem(id)
+    onCloseMobile?.()
+  }
+
+  function renderTree(parentId: string | null, depth = 0) {
+    const children = getActiveChildren(allRems, parentId).filter(
+      (r) => r.type === 'folder' || r.type === 'document',
+    )
+
+    return (
+      <div className="space-y-0.5">
+        {children.map((item) => {
+          const isFolder = item.type === 'folder'
+          const isActive = item.id === activeRemId
+
+          return (
+            <div key={item.id}>
+              <div
+                className={cn(
+                  'group flex items-center gap-1 rounded-md px-2 py-1.5 text-sm cursor-pointer transition-colors',
+                  isActive
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+                style={{ paddingLeft: `${depth * 12 + 8}px` }}
+                onClick={() => {
+                  if (isFolder) {
+                    void toggleRemCollapsed(item.id)
+                  } else {
+                    onSelectRem(item.id)
+                    onCloseMobile?.()
+                  }
+                }}
+              >
+                {isFolder ? (
+                  item.collapsed ? (
+                    <ChevronRight className="size-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="size-3.5 shrink-0" />
+                  )
+                ) : (
+                  <span className="w-3.5 shrink-0" />
+                )}
+
+                {isFolder ? (
+                  <Folder className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                )}
+
+                <span className="truncate flex-1">
+                  {item.content || 'Untitled'}
+                </span>
+
+                <div
+                  className="hidden group-hover:flex items-center gap-0.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {isFolder && (
+                    <button
+                      type="button"
+                      title="New document in folder"
+                      className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        setCreatingInParent({
+                          parentId: item.id,
+                          type: 'document',
+                        })
+                        setNewTitle('')
+                      }}
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title={item.isPinned ? 'Unpin' : 'Pin'}
+                    className={cn(
+                      'p-0.5 rounded hover:bg-background',
+                      item.isPinned
+                        ? 'text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                    onClick={() => void toggleRemPinned(item.id)}
+                  >
+                    <Pin className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete"
+                    className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-destructive"
+                    onClick={() => void softDeleteRem(item.id)}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
+              </div>
+
+              {creatingInParent?.parentId === item.id && (
+                <form
+                  onSubmit={handleCreateSubmit}
+                  className="px-2 py-1"
+                  style={{ paddingLeft: `${(depth + 1) * 12 + 24}px` }}
+                >
+                  <input
+                    autoFocus
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    onBlur={() => setCreatingInParent(null)}
+                    placeholder={
+                      creatingInParent.type === 'folder'
+                        ? 'Folder name...'
+                        : 'Document title...'
+                    }
+                    className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+                  />
+                </form>
+              )}
+
+              {isFolder && !item.collapsed && renderTree(item.id, depth + 1)}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  return (
+    <aside className="flex h-full w-64 flex-col border-r bg-card/50">
+      <div className="flex items-center justify-between px-4 py-3 border-b">
+        <div className="flex items-center gap-2 font-semibold text-sm tracking-tight">
+          <Layers className="size-4" />
+          <span>openCard</span>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          title="Search (Ctrl+K)"
+          onClick={onOpenSearch}
+        >
+          <Search className="size-3.5" />
+        </Button>
+      </div>
+
+      <div className="p-2 space-y-1 border-b">
+        <button
+          type="button"
+          onClick={() => void handleOpenDailyNote()}
+          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          <CalendarDays className="size-4" />
+          <span>Today&apos;s Note</span>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-2 space-y-4">
+        {pinnedRems.length > 0 && (
+          <div className="space-y-1">
+            <div className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              Pinned
+            </div>
+            {pinnedRems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onSelectRem(item.id)
+                  onCloseMobile?.()
+                }}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors text-left',
+                  item.id === activeRemId
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+              >
+                <Pin className="size-3.5 shrink-0" />
+                <span className="truncate">{item.content || 'Untitled'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              Workspace
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="New folder"
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setCreatingInParent({ parentId: null, type: 'folder' })
+                  setNewTitle('')
+                }}
+              >
+                <FolderPlus className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                title="New document"
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setCreatingInParent({ parentId: null, type: 'document' })
+                  setNewTitle('')
+                }}
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {creatingInParent?.parentId === null && (
+            <form onSubmit={handleCreateSubmit} className="px-2 py-1">
+              <input
+                autoFocus
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                onBlur={() => setCreatingInParent(null)}
+                placeholder={
+                  creatingInParent.type === 'folder'
+                    ? 'Folder name...'
+                    : 'Document title...'
+                }
+                className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+              />
+            </form>
+          )}
+
+          {rootItems.length === 0 ? (
+            <p className="px-2 py-3 text-xs text-muted-foreground">
+              No documents yet.
+            </p>
+          ) : (
+            renderTree(null)
+          )}
+        </div>
+      </div>
+    </aside>
+  )
+}

@@ -1,70 +1,165 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Clock, FolderTree, Layers, Moon, Sun } from 'lucide-react'
+import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
+import { CommandPalette } from '@/components/CommandPalette'
+import { DocumentEditor } from '@/components/DocumentEditor'
+import { Sidebar } from '@/components/Sidebar'
 import { Button } from '@/components/ui/button'
+import { db } from '@/db/database'
+import { ensureWorkspaceSeed } from '@/db/remRepository'
+import { useLiveQuery } from '@/db/useLiveQuery'
+import type { Rem } from '@/types/domain'
+
+const THEME_KEY = 'opencard-theme'
+const ACTIVE_REM_KEY = 'opencard-active-rem'
 
 export function App() {
-  const [dark, setDark] = useState(true)
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem(THEME_KEY)
+    return saved ? saved === 'dark' : true
+  })
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [activeRemId, setActiveRemId] = useState<string | null>(() =>
+    localStorage.getItem(ACTIVE_REM_KEY),
+  )
+
+  const allRems = useLiveQuery<Rem[]>(
+    () => db.rems.toArray(),
+    [],
+    [],
+  )
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
+    localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
   }, [dark])
 
+  useEffect(() => {
+    void ensureWorkspaceSeed().then((defaultId) => {
+      setActiveRemId((current) => current ?? defaultId)
+    })
+  }, [])
+
+  function handleSelectRem(id: string) {
+    setActiveRemId(id)
+    localStorage.setItem(ACTIVE_REM_KEY, id)
+  }
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <header className="border-b px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <Layers className="size-5" />
-          <span>openCard</span>
-          <span className="text-xs font-normal text-muted-foreground border rounded px-1.5 py-0.5">
-            Slice 0
-          </span>
+    <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
+      {/* Desktop sidebar */}
+      {sidebarOpen && (
+        <div className="hidden md:flex h-full shrink-0">
+          <Sidebar
+            allRems={allRems}
+            activeRemId={activeRemId}
+            onSelectRem={handleSelectRem}
+            onOpenSearch={() => setSearchOpen(true)}
+          />
         </div>
+      )}
 
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Toggle theme"
-          onClick={() => setDark((prev) => !prev)}
-        >
-          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </Button>
-      </header>
-
-      <main className="flex-1 max-w-3xl w-full mx-auto px-6 py-12 space-y-8">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Workspace Initialized
-          </h1>
-          <p className="text-muted-foreground">
-            openCard is configured with React, TypeScript, Tailwind CSS v4,
-            shadcn/ui, Dexie (IndexedDB), FSRS v5, and PWA support.
-          </p>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-lg border bg-card p-4 space-y-1.5">
-            <FolderTree className="size-4 text-muted-foreground" />
-            <h2 className="font-medium text-sm">Outliner & Folders</h2>
-            <p className="text-xs text-muted-foreground">
-              Unified Rem tree persisted locally with fractional indexing.
-            </p>
-          </div>
-          <div className="rounded-lg border bg-card p-4 space-y-1.5">
-            <BookOpen className="size-4 text-muted-foreground" />
-            <h2 className="font-medium text-sm">FSRS + Exam Mode</h2>
-            <p className="text-xs text-muted-foreground">
-              Spaced repetition scheduling and timed self-testing.
-            </p>
-          </div>
-          <div className="rounded-lg border bg-card p-4 space-y-1.5">
-            <Clock className="size-4 text-muted-foreground" />
-            <h2 className="font-medium text-sm">Pomodoro & Sync</h2>
-            <p className="text-xs text-muted-foreground">
-              Study telemetry and offline-first multi-device sync ready.
-            </p>
+      {/* Mobile slide-over sidebar */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-40 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <div className="relative z-50 h-full bg-background shadow-xl flex">
+            <Sidebar
+              allRems={allRems}
+              activeRemId={activeRemId}
+              onSelectRem={handleSelectRem}
+              onOpenSearch={() => {
+                setMobileDrawerOpen(false)
+                setSearchOpen(true)
+              }}
+              onCloseMobile={() => setMobileDrawerOpen(false)}
+            />
+            <button
+              type="button"
+              aria-label="Close sidebar"
+              onClick={() => setMobileDrawerOpen(false)}
+              className="absolute top-3 right-3 p-1 rounded text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
           </div>
         </div>
-      </main>
+      )}
+
+      {/* Main content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-12 border-b px-3 sm:px-4 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden size-8"
+              aria-label="Open menu"
+              onClick={() => setMobileDrawerOpen(true)}
+            >
+              <Menu className="size-4" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden md:inline-flex size-8"
+              aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              onClick={() => setSidebarOpen((prev) => !prev)}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="size-4" />
+              ) : (
+                <PanelLeftOpen className="size-4" />
+              )}
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-2 text-xs text-muted-foreground"
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search className="size-3.5" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden sm:inline rounded border px-1 text-[10px]">
+                Ctrl+K
+              </kbd>
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label="Toggle theme"
+              onClick={() => setDark((prev) => !prev)}
+            >
+              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+          </div>
+        </header>
+
+        <DocumentEditor
+          allRems={allRems}
+          activeRemId={activeRemId}
+          onSelectRem={handleSelectRem}
+        />
+      </div>
+
+      <CommandPalette
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        allRems={allRems}
+        dark={dark}
+        onToggleTheme={() => setDark((prev) => !prev)}
+        onSelectRem={handleSelectRem}
+      />
     </div>
   )
 }
