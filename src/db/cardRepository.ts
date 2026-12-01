@@ -1,8 +1,8 @@
 import { db } from '@/db/database'
 import { parseRemToCards } from '@/lib/cardParser'
+import { selectDailyExamCards } from '@/lib/examScheduler'
 import {
   createInitialCardSchedule,
-  getExamAdjustedDueAt,
   scheduleCardReview,
   type ExamScheduleConstraint,
   type RatingValue,
@@ -145,55 +145,105 @@ export function buildStudyQueue(params: {
   activeExamPlans?: ExamPlan[]
   focusedExamPlan?: ExamPlan | null
   cramMode?: boolean
+  extraNewLimit?: number
   buriedCardIds?: Set<string>
+  excludeCardIds?: Set<string>
   now?: number
 }): Card[] {
   const now = params.now ?? Date.now()
   const cramMode = params.cramMode ?? false
   const buried = params.buriedCardIds ?? new Set<string>()
+  const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
 
-  let allowedRemIds: Set<string> | null = null
   if (params.focusedExamPlan) {
-    if (params.focusedExamPlan.scopeRemIds.length > 0) {
-      allowedRemIds = new Set<string>()
-      for (const id of params.focusedExamPlan.scopeRemIds) {
-        for (const subId of collectSubtreeIds(params.allRems, id)) {
-          allowedRemIds.add(subId)
-        }
-      }
+    const scopedCards = getCardsInScope(
+      params.allRems,
+      params.allCards,
+      params.focusedExamPlan.scopeRemIds,
+    ).filter((c) => !buried.has(c.id) && !excluded.has(c.id))
+
+    if (cramMode) return scopedCards
+
+    const allocation = selectDailyExamCards({
+      cards: scopedCards,
+      examDate: params.focusedExamPlan.examDate,
+      intensity: params.focusedExamPlan.intensity,
+      now,
+      extraNewLimit: params.extraNewLimit,
+    })
+
+    const selected = scopedCards
+      .filter(
+        (c) =>
+          allocation.dueReviewIds.has(c.id) ||
+          allocation.finalReviewIds.has(c.id) ||
+          allocation.newQuotaIds.has(c.id),
+      )
+      .sort((a, b) => {
+        // Reviews & final-review cards first, then today's new cards
+        const aNew = a.reps === 0 ? 1 : 0
+        const bNew = b.reps === 0 ? 1 : 0
+        if (aNew !== bNew) return aNew - bNew
+        return a.dueAt - b.dueAt
+      })
+
+    const seenRemIds = new Set<string>()
+    const queue: Card[] = []
+    for (const card of selected) {
+      if (seenRemIds.has(card.remId)) continue
+      seenRemIds.add(card.remId)
+      queue.push(card)
     }
-  } else if (params.scopeRemId) {
+    return queue
+  }
+
+  let allowedRemIds: Set<string> | null = null
+  if (params.scopeRemId) {
     allowedRemIds = new Set(collectSubtreeIds(params.allRems, params.scopeRemId))
   }
 
-  const effectiveDueMap = new Map<string, number>()
+  // Compute daily exam allocations for any active upcoming exam plans
+  const activeUpcomingPlans = examPlans.filter(
+    (p) => p.isActive && p.examDate > now,
+  )
+  const examAllowedCardIds = new Set<string>()
+  for (const plan of activeUpcomingPlans) {
+    const planCards = getCardsInScope(params.allRems, params.allCards, plan.scopeRemIds)
+    const alloc = selectDailyExamCards({
+      cards: planCards,
+      examDate: plan.examDate,
+      intensity: plan.intensity,
+      now,
+      extraNewLimit: params.extraNewLimit,
+    })
+    for (const id of alloc.dueReviewIds) examAllowedCardIds.add(id)
+    for (const id of alloc.finalReviewIds) examAllowedCardIds.add(id)
+    for (const id of alloc.newQuotaIds) examAllowedCardIds.add(id)
+  }
 
   const candidates = params.allCards
     .filter((card) => {
       if (card.deletedAt !== null || card.suspended) return false
-      if (buried.has(card.id)) return false
+      if (buried.has(card.id) || excluded.has(card.id)) return false
       if (allowedRemIds && !allowedRemIds.has(card.remId)) return false
+      if (cramMode) return true
 
-      const matchingExam =
-        params.focusedExamPlan ??
-        findSoonestExamForRem(card.remId, params.allRems, examPlans, now)
-
-      const effectiveDue = getExamAdjustedDueAt(card, now, matchingExam)
-      effectiveDueMap.set(card.id, effectiveDue)
-
-      if (!cramMode && effectiveDue > now) return false
-      return true
+      const coveringExam = findSoonestExamForRem(
+        card.remId,
+        params.allRems,
+        activeUpcomingPlans,
+        now,
+      )
+      if (coveringExam) {
+        return examAllowedCardIds.has(card.id)
+      }
+      return card.dueAt <= now
     })
-    .sort(
-      (a, b) =>
-        (effectiveDueMap.get(a.id) ?? a.dueAt) -
-        (effectiveDueMap.get(b.id) ?? b.dueAt),
-    )
+    .sort((a, b) => a.dueAt - b.dueAt)
 
   if (cramMode) return candidates
 
-  // Sibling burying: show at most 1 due card per Rem in a normal session
   const seenRemIds = new Set<string>()
   const queue: Card[] = []
   for (const card of candidates) {

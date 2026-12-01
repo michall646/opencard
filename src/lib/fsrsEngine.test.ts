@@ -3,7 +3,6 @@ import { buildStudyQueue } from '@/db/cardRepository'
 import {
   clampDueDateForExam,
   createInitialCardSchedule,
-  getExamAdjustedDueAt,
   previewCardRatings,
   scheduleCardReview,
 } from '@/lib/fsrsEngine'
@@ -37,7 +36,7 @@ describe('fsrsEngine & studyQueue', () => {
     expect(options[3].nextDueAt).toBeGreaterThanOrEqual(options[2].nextDueAt)
   })
 
-  it('schedules a review and increments reps', () => {
+  it('schedules a review and graduates learning cards across days', () => {
     const now = 1_700_000_000_000
     let card = makeCard({ dueAt: now })
     const first = scheduleCardReview(card, 3, now)
@@ -46,7 +45,6 @@ describe('fsrsEngine & studyQueue', () => {
     expect(first.updatedFields.reps).toBe(1)
     expect(first.updatedFields.dueAt).toBeGreaterThan(now)
 
-    // Subsequent Good review on learning card should graduate to multi-day review interval
     card = { ...card, ...first.updatedFields }
     const second = scheduleCardReview(card, 3, first.updatedFields.dueAt)
     expect(second.updatedFields.reps).toBe(2)
@@ -55,18 +53,18 @@ describe('fsrsEngine & studyQueue', () => {
     )
   })
 
-  it('clamps FSRS intervals before an upcoming exam date', () => {
-    const now = 1_700_000_000_000
-    const fourDaysMs = 4 * 86_400_000
-    const examDate = now + fourDaysMs
+  it('clamps FSRS intervals that overshoot into the Final Review window', () => {
+    const now = new Date(2026, 6, 26, 10, 0, 0).getTime()
+    const examDate = new Date(2026, 7, 9, 23, 59, 59, 999).getTime() // 14 days away
 
     const matureCard = makeCard({
+      id: 'mature-1',
       fsrsState: 'review',
-      stability: 30,
+      stability: 45,
       difficulty: 3,
-      reps: 5,
-      scheduledDays: 20,
-      lastReviewedAt: now - 20 * 86_400_000,
+      reps: 6,
+      scheduledDays: 30,
+      lastReviewedAt: now - 30 * 86_400_000,
       dueAt: now,
     })
 
@@ -83,17 +81,19 @@ describe('fsrsEngine & studyQueue', () => {
     expect(examGood.nextDueAt).toBeLessThan(examDate)
     expect(examGood.examClamped).toBe(true)
 
-    const { dueAt } = clampDueDateForExam(now + 20 * 86_400_000, 4, now, {
-      examDate,
-      intensity: 'cram',
-    })
+    const { dueAt } = clampDueDateForExam(
+      'mature-1',
+      now + 30 * 86_400_000,
+      4,
+      now,
+      { examDate, intensity: 'cram' },
+    )
     expect(dueAt).toBeLessThan(examDate)
   })
 
-  it('pulls cards scheduled past exam date forward into the due queue', () => {
-    const now = 1_700_000_000_000
-    const day = 86_400_000
-    const examDate = now + 3 * day
+  it('paces new cards in exam mode so queue matches daily exam quota', () => {
+    const now = new Date(2026, 6, 26, 10, 0, 0).getTime()
+    const examDate = new Date(2026, 7, 9, 23, 59, 59, 999).getTime() // 14 prep days -> 8 learning days
 
     const rems: Rem[] = [
       {
@@ -110,62 +110,27 @@ describe('fsrsEngine & studyQueue', () => {
         updatedHlc: '0',
         deletedAt: null,
       },
-      {
-        id: 'rem-bio',
-        parentId: 'doc-bio',
-        orderKey: 'a0',
-        type: 'bullet',
-        content: 'A :: B',
-        portalTargetId: null,
-        isPinned: false,
-        collapsed: false,
-        tags: [],
-        createdAt: 0,
-        updatedHlc: '0',
-        deletedAt: null,
-      },
-      {
-        id: 'doc-other',
-        parentId: null,
-        orderKey: 'a1',
-        type: 'document',
-        content: 'History',
-        portalTargetId: null,
-        isPinned: false,
-        collapsed: false,
-        tags: [],
-        createdAt: 0,
-        updatedHlc: '0',
-        deletedAt: null,
-      },
-      {
-        id: 'rem-other',
-        parentId: 'doc-other',
-        orderKey: 'a0',
-        type: 'bullet',
-        content: 'C :: D',
-        portalTargetId: null,
-        isPinned: false,
-        collapsed: false,
-        tags: [],
-        createdAt: 0,
-        updatedHlc: '0',
-        deletedAt: null,
-      },
     ]
 
-    const bioCard = makeCard({
-      id: 'bio-card',
-      remId: 'rem-bio',
-      lastReviewedAt: now - 10 * day,
-      dueAt: now + 14 * day,
-    })
-    const otherCard = makeCard({
-      id: 'other-card',
-      remId: 'rem-other',
-      lastReviewedAt: now - 10 * day,
-      dueAt: now + 14 * day,
-    })
+    const cards: Card[] = []
+    for (let i = 0; i < 40; i++) {
+      const remId = `rem-${i}`
+      rems.push({
+        id: remId,
+        parentId: 'doc-bio',
+        orderKey: `a${String(i).padStart(3, '0')}`,
+        type: 'bullet',
+        content: `Q${i} :: A${i}`,
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      })
+      cards.push(makeCard({ id: `card-${i}`, remId, dueAt: now }))
+    }
 
     const examPlan: ExamPlan = {
       id: 'exam-1',
@@ -177,22 +142,15 @@ describe('fsrsEngine & studyQueue', () => {
       createdAt: now,
     }
 
-    expect(getExamAdjustedDueAt(bioCard, now, examPlan)).toBeLessThanOrEqual(now)
-
-    const queueWithoutExam = buildStudyQueue({
+    const examQueue = buildStudyQueue({
       allRems: rems,
-      allCards: [bioCard, otherCard],
+      allCards: cards,
+      focusedExamPlan: examPlan,
       now,
     })
-    expect(queueWithoutExam).toHaveLength(0)
 
-    const queueWithExam = buildStudyQueue({
-      allRems: rems,
-      allCards: [bioCard, otherCard],
-      activeExamPlans: [examPlan],
-      now,
-    })
-    expect(queueWithExam.map((c) => c.id)).toEqual(['bio-card'])
+    // 40 new cards / 8 learning days = 5 cards today
+    expect(examQueue).toHaveLength(5)
   })
 
   it('buries sibling cards from the same rem in normal due queue', () => {

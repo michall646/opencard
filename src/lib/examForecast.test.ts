@@ -21,36 +21,32 @@ function makeCard(id: string, now: number, overrides: Partial<Card> = {}): Card 
 }
 
 describe('simulateExamForecast', () => {
-  it('graduates cards across days instead of repeating all cards every day', () => {
-    const now = new Date(2026, 11, 1, 10, 0, 0).getTime()
-    const examDate = new Date(2026, 11, 8, 23, 59, 59, 999).getTime()
-    const cards = Array.from({ length: 20 }, (_, i) =>
+  it('produces learning, practice, final review phases and exam marker for 268 cards', () => {
+    const now = new Date(2026, 6, 26, 10, 0, 0).getTime()
+    const examDate = new Date(2026, 7, 12, 23, 59, 59, 999).getTime() // 17 prep days
+    const cards = Array.from({ length: 268 }, (_, i) =>
       makeCard(String(i), now, { dueAt: now }),
     )
 
-    const standardDays = simulateExamForecast({
+    const days = simulateExamForecast({
       cards,
       examDate,
-      intensity: 'standard',
-      now,
-    })
-    const cramDays = simulateExamForecast({
-      cards,
-      examDate,
-      intensity: 'cram',
+      intensity: 'intensive',
       now,
     })
 
-    expect(standardDays).toHaveLength(8)
-    expect(standardDays[0].isToday).toBe(true)
-    expect(standardDays[7].isExamDay).toBe(true)
-    // Early days pace new introductions + graduated intervals instead of repeating all 20 every day
-    expect(standardDays[0].count).toBeLessThan(10)
-    expect(standardDays[1].count).toBeLessThan(10)
-    expect(standardDays[2].count).toBeLessThan(10)
+    // 17 prep days + 1 exam day marker
+    expect(days).toHaveLength(18)
+    expect(days[0].isToday).toBe(true)
+    expect(days[days.length - 1].isExamDay).toBe(true)
 
-    const standardTotal = standardDays.reduce((s, d) => s + d.count, 0)
-    const cramTotal = cramDays.reduce((s, d) => s + d.count, 0)
-    expect(cramTotal).toBeGreaterThan(standardTotal)
+    // Has distinct Final Review days marked before Exam Day
+    const finalReviewDays = days.filter((d) => d.isFinalReview)
+    expect(finalReviewDays.length).toBeGreaterThanOrEqual(2)
+    expect(finalReviewDays.every((d) => d.count > 0)).toBe(true)
+
+    // New cards introduced only during learning period, not dumped all on Day 0
+    expect(days[0].newCount).toBeLessThan(40)
+    expect(days[0].newCount).toBeGreaterThan(15)
   })
 })

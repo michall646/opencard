@@ -6,6 +6,11 @@ import {
   type Card as FsrsCard,
   type Grade,
 } from 'ts-fsrs'
+import {
+  computeExamPhases,
+  getCardFinalReviewSlotMs,
+  getExamTargetRetention,
+} from '@/lib/examScheduler'
 import type { Card, ExamIntensity, FsrsCardState } from '@/types/domain'
 
 const defaultScheduler = fsrs({
@@ -13,22 +18,19 @@ const defaultScheduler = fsrs({
   enable_fuzz: false,
 })
 
-const EXAM_RETENTION: Record<ExamIntensity, number> = {
-  standard: 0.93,
-  intensive: 0.95,
-  cram: 0.97,
-}
-
-const EXAM_CAP_RATIO: Record<ExamIntensity, number> = {
-  standard: 0.5,
-  intensive: 0.35,
-  cram: 0.2,
-}
-
 const examSchedulers: Record<ExamIntensity, ReturnType<typeof fsrs>> = {
-  standard: fsrs({ request_retention: EXAM_RETENTION.standard, enable_fuzz: false }),
-  intensive: fsrs({ request_retention: EXAM_RETENTION.intensive, enable_fuzz: false }),
-  cram: fsrs({ request_retention: EXAM_RETENTION.cram, enable_fuzz: false }),
+  standard: fsrs({
+    request_retention: getExamTargetRetention('standard'),
+    enable_fuzz: false,
+  }),
+  intensive: fsrs({
+    request_retention: getExamTargetRetention('intensive'),
+    enable_fuzz: false,
+  }),
+  cram: fsrs({
+    request_retention: getExamTargetRetention('cram'),
+    enable_fuzz: false,
+  }),
 }
 
 export interface ExamScheduleConstraint {
@@ -131,10 +133,14 @@ export function formatInterval(ms: number): string {
 }
 
 /**
- * Computes the maximum allowed due timestamp when an active exam is upcoming.
- * Shortens intervals proportionally to days remaining and never schedules past exam day.
+ * In RemNote's 3-phase Exam Scheduler:
+ * - During Learning / Practice: FSRS runs with higher retention, and intervals
+ *   that would overshoot the Final Review Period are pulled into a distributed
+ *   Final Review slot right before the exam.
+ * - During Final Review: passing a card schedules naturally past exam day.
  */
 export function clampDueDateForExam(
+  cardId: string,
   rawDueAt: number,
   rating: RatingValue,
   now: number,
@@ -144,48 +150,24 @@ export function clampDueDateForExam(
     return { dueAt: rawDueAt, clamped: false }
   }
 
-  const msRemaining = exam.examDate - now
-  const ratio = EXAM_CAP_RATIO[exam.intensity]
-  // Scale factor slightly by rating so Easy still spaces slightly further than Hard
-  const ratingBoost = rating === 4 ? 1.25 : rating === 3 ? 1.0 : 0.75
-  const maxExamIntervalMs = Math.max(
-    6 * 3_600_000, // at least 6 hours unless exam is sooner
-    Math.min(msRemaining - 2 * 3_600_000, msRemaining * ratio * ratingBoost),
-  )
+  const phases = computeExamPhases(now, exam.examDate)
 
-  const hardCap = Math.max(now + 60_000, Math.min(exam.examDate - 60_000, now + maxExamIntervalMs))
-  if (rawDueAt > hardCap) {
-    return { dueAt: hardCap, clamped: true }
+  // Once already in the Final Review window, don't loop cards repeatedly before exam day
+  if (now >= phases.finalReviewStartMs) {
+    return { dueAt: rawDueAt, clamped: false }
   }
+
+  // Only clamp if FSRS schedules past the Final Review window
+  if (rawDueAt > phases.finalReviewEndMs) {
+    const slotMs = getCardFinalReviewSlotMs(cardId, phases)
+    const target =
+      rating === 4
+        ? Math.min(phases.finalReviewEndMs, slotMs)
+        : Math.max(now + 86_400_000, Math.min(phases.finalReviewEndMs, slotMs))
+    return { dueAt: Math.max(now + 3_600_000, target), clamped: true }
+  }
+
   return { dueAt: rawDueAt, clamped: false }
-}
-
-/**
- * Determines whether a card whose normal dueAt is in the future should be
- * pulled forward now because of an upcoming exam.
- */
-export function getExamAdjustedDueAt(
-  card: Card,
-  now: number,
-  exam?: ExamScheduleConstraint | null,
-): number {
-  if (!exam || exam.examDate <= now) return card.dueAt
-  if (card.dueAt <= now) return card.dueAt
-
-  // If the card isn't scheduled to be seen again before the exam, pull it forward
-  if (card.dueAt > exam.examDate) {
-    if (card.lastReviewedAt === null) return now
-    const { dueAt } = clampDueDateForExam(card.dueAt, 3, card.lastReviewedAt, exam)
-    return Math.min(card.dueAt, Math.max(now, dueAt))
-  }
-
-  // Even if dueAt <= examDate, check if the interval since last review exceeds the exam cap
-  if (card.lastReviewedAt !== null) {
-    const { dueAt } = clampDueDateForExam(card.dueAt, 3, card.lastReviewedAt, exam)
-    return Math.min(card.dueAt, dueAt)
-  }
-
-  return card.dueAt
 }
 
 export function previewCardRatings(
@@ -202,7 +184,13 @@ export function previewCardRatings(
     const grade = RATING_MAP[rating]
     const next = preview[grade].card
     const rawDueAt = next.due.getTime()
-    const { dueAt, clamped } = clampDueDateForExam(rawDueAt, rating, now, exam)
+    const { dueAt, clamped } = clampDueDateForExam(
+      card.id,
+      rawDueAt,
+      rating,
+      now,
+      exam,
+    )
 
     return {
       rating,
@@ -243,7 +231,13 @@ export function scheduleCardReview(
   const result = activeScheduler.next(toFsrsCard(card), new Date(now), grade)
   const next = result.card
   const stateAfter = FSRS_TO_STATE[next.state]
-  const { dueAt } = clampDueDateForExam(next.due.getTime(), rating, now, exam)
+  const { dueAt } = clampDueDateForExam(
+    card.id,
+    next.due.getTime(),
+    rating,
+    now,
+    exam,
+  )
 
   const elapsedDays = card.lastReviewedAt
     ? Math.max(0, Math.round((now - card.lastReviewedAt) / 86_400_000))

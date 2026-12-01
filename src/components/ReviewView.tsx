@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   EyeOff,
   Pencil,
+  Plus,
   RotateCcw,
   Sparkles,
   X,
@@ -37,7 +38,15 @@ interface HistoryEntry {
   action: 'rated' | 'buried'
   rating?: RatingValue
   reviewLogId?: string
+  prevRequeue: Array<{ cardId: string; readyAfterStep: number }>
 }
+
+interface RequeueEntry {
+  cardId: string
+  readyAfterStep: number
+}
+
+const IN_SESSION_STEP_MS = 30 * 60_000
 
 export function ReviewView({
   allRems,
@@ -49,8 +58,11 @@ export function ReviewView({
   onExit,
 }: ReviewViewProps) {
   const [cramMode, setCramMode] = useState(initialCram)
+  const [extraNewLimit, setExtraNewLimit] = useState(0)
   const [buriedIds, setBuriedIds] = useState<Set<string>>(() => new Set())
   const [cramDoneIds, setCramDoneIds] = useState<Set<string>>(() => new Set())
+  const [sessionRequeue, setSessionRequeue] = useState<RequeueEntry[]>([])
+  const [stepCount, setStepCount] = useState(0)
   const [revealed, setRevealed] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
@@ -58,6 +70,11 @@ export function ReviewView({
   const [pinnedCard, setPinnedCard] = useState<Card | null>(null)
   const [renderNow] = useState(() => Date.now())
   const shownAtRef = useRef<number>(0)
+
+  const requeueIdSet = useMemo(
+    () => new Set(sessionRequeue.map((r) => r.cardId)),
+    [sessionRequeue],
+  )
 
   const queue = useMemo(() => {
     const base = buildStudyQueue({
@@ -67,7 +84,9 @@ export function ReviewView({
       activeExamPlans,
       focusedExamPlan,
       cramMode,
+      extraNewLimit,
       buriedCardIds: buriedIds,
+      excludeCardIds: requeueIdSet,
     })
     return cramMode ? base.filter((c) => !cramDoneIds.has(c.id)) : base
   }, [
@@ -77,16 +96,41 @@ export function ReviewView({
     activeExamPlans,
     focusedExamPlan,
     cramMode,
+    extraNewLimit,
     buriedIds,
+    requeueIdSet,
     cramDoneIds,
   ])
 
+  const cardById = useMemo(
+    () => new Map(allCards.map((c) => [c.id, c])),
+    [allCards],
+  )
+
   const currentCard = useMemo(() => {
     if (pinnedCard) {
-      return allCards.find((c) => c.id === pinnedCard.id) ?? pinnedCard
+      return cardById.get(pinnedCard.id) ?? pinnedCard
     }
-    return queue[0] ?? null
-  }, [pinnedCard, allCards, queue])
+
+    const readyRequeue = sessionRequeue.find(
+      (entry) => entry.readyAfterStep <= stepCount,
+    )
+    if (readyRequeue) {
+      const found = cardById.get(readyRequeue.cardId)
+      if (found && found.deletedAt === null && !found.suspended) return found
+    }
+
+    if (queue[0]) return queue[0]
+
+    if (sessionRequeue[0]) {
+      const fallback = cardById.get(sessionRequeue[0].cardId)
+      if (fallback && fallback.deletedAt === null && !fallback.suspended) {
+        return fallback
+      }
+    }
+
+    return null
+  }, [pinnedCard, cardById, sessionRequeue, stepCount, queue])
 
   const currentRem = useMemo(
     () => (currentCard ? allRems.find((r) => r.id === currentCard.remId) ?? null : null),
@@ -135,36 +179,70 @@ export function ReviewView({
     async (rating: RatingValue) => {
       if (!currentCard) return
       const elapsedMs = Math.max(0, Date.now() - shownAtRef.current)
-      const { reviewLogId } = await recordCardReview(
+      const now = Date.now()
+      const { updatedCard, reviewLogId } = await recordCardReview(
         currentCard,
         rating,
         elapsedMs,
         activeExamForCard,
       )
 
+      const nextStep = stepCount + 1
+      setStepCount(nextStep)
+
       setHistory((prev) => [
         ...prev,
-        { card: currentCard, action: 'rated', rating, reviewLogId },
+        {
+          card: currentCard,
+          action: 'rated',
+          rating,
+          reviewLogId,
+          prevRequeue: sessionRequeue,
+        },
       ])
+
+      const staysInSession =
+        !cramMode &&
+        (rating === 1 || updatedCard.dueAt <= now + IN_SESSION_STEP_MS)
+
+      setSessionRequeue((prev) => {
+        const filtered = prev.filter((item) => item.cardId !== currentCard.id)
+        if (staysInSession) {
+          return [...filtered, { cardId: currentCard.id, readyAfterStep: nextStep + 3 }]
+        }
+        return filtered
+      })
+
       if (cramMode) {
         setCramDoneIds((prev) => new Set(prev).add(currentCard.id))
       }
       advance()
     },
-    [currentCard, activeExamForCard, cramMode, advance],
+    [currentCard, activeExamForCard, stepCount, sessionRequeue, cramMode, advance],
   )
 
   const handleBury = useCallback(() => {
     if (!currentCard) return
     setBuriedIds((prev) => new Set(prev).add(currentCard.id))
-    setHistory((prev) => [...prev, { card: currentCard, action: 'buried' }])
+    setSessionRequeue((prev) =>
+      prev.filter((item) => item.cardId !== currentCard.id),
+    )
+    setHistory((prev) => [
+      ...prev,
+      {
+        card: currentCard,
+        action: 'buried',
+        prevRequeue: sessionRequeue,
+      },
+    ])
     advance()
-  }, [currentCard, advance])
+  }, [currentCard, sessionRequeue, advance])
 
   const handleGoBack = useCallback(async () => {
     if (history.length === 0) return
     const last = history[history.length - 1]
     setHistory((prev) => prev.slice(0, -1))
+    setSessionRequeue(last.prevRequeue)
 
     if (last.action === 'rated') {
       await undoCardReview(last.card, last.reviewLogId)
@@ -263,6 +341,7 @@ export function ReviewView({
     return rem?.content || 'Selected Scope'
   }, [focusedExamPlan, allRems, scopeRemId])
 
+  const remainingTotal = queue.length + sessionRequeue.length
   const reviewedCount = history.filter((h) => h.action === 'rated').length
   const forgotCount = history.filter(
     (h) => h.action === 'rated' && h.rating === 1,
@@ -294,7 +373,7 @@ export function ReviewView({
 
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">
-            {queue.length} left · {reviewedCount} done
+            {remainingTotal} left · {reviewedCount} done
           </span>
           <Button variant="ghost" size="icon" onClick={onExit} title="Exit (Esc)">
             <X className="size-4" />
@@ -308,7 +387,7 @@ export function ReviewView({
           <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4">
             <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">Queue complete</h2>
+              <h2 className="text-lg font-semibold">Today&apos;s goal complete</h2>
               <p className="text-sm text-muted-foreground">
                 Reviewed {reviewedCount} card{reviewedCount === 1 ? '' : 's'}
                 {reviewedCount > 0 &&
@@ -317,6 +396,17 @@ export function ReviewView({
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
+              {(focusedExamPlan || activeExamPlans.length > 0) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setExtraNewLimit((prev) => prev + 10)}
+                >
+                  <Plus className="size-3.5" />
+                  <span>Study Ahead (+10 New)</span>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -324,6 +414,7 @@ export function ReviewView({
                 onClick={() => {
                   setCramDoneIds(new Set())
                   setBuriedIds(new Set())
+                  setSessionRequeue([])
                   setCramMode(true)
                 }}
               >
@@ -360,6 +451,11 @@ export function ReviewView({
                         )}
                         d
                       </span>
+                    </span>
+                  )}
+                  {requeueIdSet.has(currentCard.id) && (
+                    <span className="rounded border px-1.5 py-0.5 text-[10px] text-amber-500 border-amber-500/40">
+                      Re-learning
                     </span>
                   )}
                 </div>
@@ -463,7 +559,7 @@ export function ReviewView({
                         </div>
                         <span className="text-xs text-muted-foreground mt-0.5">
                           {opt.intervalLabel}
-                          {opt.examClamped && ' · Exam'}
+                          {opt.examClamped && ' · Final'}
                         </span>
                       </button>
                     ))}
