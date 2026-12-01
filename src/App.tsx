@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { DocumentEditor } from '@/components/DocumentEditor'
+import { ExamView } from '@/components/ExamView'
+import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
 import { Sidebar } from '@/components/Sidebar'
 import { Button } from '@/components/ui/button'
@@ -14,6 +16,11 @@ import type { Card, Rem } from '@/types/domain'
 const THEME_KEY = 'opencard-theme'
 const ACTIVE_REM_KEY = 'opencard-active-rem'
 
+type ActiveView =
+  | { kind: 'editor' }
+  | { kind: 'study'; scopeRemId: string | null }
+  | { kind: 'exam' }
+
 export function App() {
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem(THEME_KEY)
@@ -25,10 +32,7 @@ export function App() {
   const [activeRemId, setActiveRemId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_REM_KEY),
   )
-  const [studyState, setStudyState] = useState<{
-    active: boolean
-    scopeRemId: string | null
-  }>({ active: false, scopeRemId: null })
+  const [view, setView] = useState<ActiveView>({ kind: 'editor' })
 
   const allRems = useLiveQuery<Rem[]>(() => db.rems.toArray(), [], [])
   const allCards = useLiveQuery<Card[]>(() => db.cards.toArray(), [], [])
@@ -52,11 +56,15 @@ export function App() {
   function handleSelectRem(id: string) {
     setActiveRemId(id)
     localStorage.setItem(ACTIVE_REM_KEY, id)
-    setStudyState({ active: false, scopeRemId: null })
+    setView({ kind: 'editor' })
   }
 
   function handleOpenStudy(scopeRemId: string | null) {
-    setStudyState({ active: true, scopeRemId })
+    setView({ kind: 'study', scopeRemId })
+  }
+
+  function handleOpenExam() {
+    setView({ kind: 'exam' })
   }
 
   return (
@@ -68,9 +76,10 @@ export function App() {
             allRems={allRems}
             dueCount={dueCount}
             activeRemId={activeRemId}
-            isStudying={studyState.active}
+            activeMode={view.kind}
             onSelectRem={handleSelectRem}
             onOpenStudy={handleOpenStudy}
+            onOpenExam={handleOpenExam}
             onOpenSearch={() => setSearchOpen(true)}
           />
         </div>
@@ -88,9 +97,10 @@ export function App() {
               allRems={allRems}
               dueCount={dueCount}
               activeRemId={activeRemId}
-              isStudying={studyState.active}
+              activeMode={view.kind}
               onSelectRem={handleSelectRem}
               onOpenStudy={handleOpenStudy}
+              onOpenExam={handleOpenExam}
               onOpenSearch={() => {
                 setMobileDrawerOpen(false)
                 setSearchOpen(true)
@@ -138,7 +148,9 @@ export function App() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <PomodoroWidget activeRemId={activeRemId} />
+
             <Button
               variant="outline"
               size="sm"
@@ -164,12 +176,18 @@ export function App() {
           </div>
         </header>
 
-        {studyState.active ? (
+        {view.kind === 'study' ? (
           <ReviewView
             allRems={allRems}
             allCards={allCards}
-            scopeRemId={studyState.scopeRemId}
-            onExit={() => setStudyState({ active: false, scopeRemId: null })}
+            scopeRemId={view.scopeRemId}
+            onExit={() => setView({ kind: 'editor' })}
+          />
+        ) : view.kind === 'exam' ? (
+          <ExamView
+            allRems={allRems}
+            allCards={allCards}
+            onExit={() => setView({ kind: 'editor' })}
           />
         ) : (
           <DocumentEditor

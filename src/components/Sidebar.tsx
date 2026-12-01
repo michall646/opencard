@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  GraduationCap,
   Layers,
   Pin,
   Plus,
@@ -29,9 +30,10 @@ interface SidebarProps {
   allRems: Rem[]
   dueCount: number
   activeRemId: string | null
-  isStudying: boolean
+  activeMode: 'editor' | 'study' | 'exam'
   onSelectRem: (id: string) => void
   onOpenStudy: (scopeRemId: string | null) => void
+  onOpenExam: () => void
   onOpenSearch: () => void
   onCloseMobile?: () => void
 }
@@ -40,9 +42,10 @@ export function Sidebar({
   allRems,
   dueCount,
   activeRemId,
-  isStudying,
+  activeMode,
   onSelectRem,
   onOpenStudy,
+  onOpenExam,
   onOpenSearch,
   onCloseMobile,
 }: SidebarProps) {
@@ -248,7 +251,7 @@ export function Sidebar({
           }}
           className={cn(
             'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors',
-            isStudying
+            activeMode === 'study'
               ? 'bg-accent text-accent-foreground font-medium'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           )}
@@ -262,6 +265,23 @@ export function Sidebar({
               {dueCount}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenExam()
+            onCloseMobile?.()
+          }}
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+            activeMode === 'exam'
+              ? 'bg-accent text-accent-foreground font-medium'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+          )}
+        >
+          <GraduationCap className="size-4" />
+          <span>Exam Mode</span>
         </button>
 
         <button
