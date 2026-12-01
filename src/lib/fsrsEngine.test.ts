@@ -39,12 +39,20 @@ describe('fsrsEngine & studyQueue', () => {
 
   it('schedules a review and increments reps', () => {
     const now = 1_700_000_000_000
-    const card = makeCard({ dueAt: now })
-    const { updatedFields, stateBefore } = scheduleCardReview(card, 3, now)
+    let card = makeCard({ dueAt: now })
+    const first = scheduleCardReview(card, 3, now)
 
-    expect(stateBefore).toBe('new')
-    expect(updatedFields.reps).toBe(1)
-    expect(updatedFields.dueAt).toBeGreaterThan(now)
+    expect(first.stateBefore).toBe('new')
+    expect(first.updatedFields.reps).toBe(1)
+    expect(first.updatedFields.dueAt).toBeGreaterThan(now)
+
+    // Subsequent Good review on learning card should graduate to multi-day review interval
+    card = { ...card, ...first.updatedFields }
+    const second = scheduleCardReview(card, 3, first.updatedFields.dueAt)
+    expect(second.updatedFields.reps).toBe(2)
+    expect(second.updatedFields.dueAt - first.updatedFields.dueAt).toBeGreaterThanOrEqual(
+      86_400_000,
+    )
   })
 
   it('clamps FSRS intervals before an upcoming exam date', () => {

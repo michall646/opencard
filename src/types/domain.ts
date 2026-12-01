@@ -60,6 +60,7 @@ export interface Card {
   scheduledDays: number
   reps: number
   lapses: number
+  learningSteps?: number
   dueAt: number
   lastReviewedAt: number | null
   suspended: boolean

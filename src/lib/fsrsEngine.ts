@@ -84,6 +84,7 @@ export function createInitialCardSchedule(now = Date.now()): Pick<
   | 'scheduledDays'
   | 'reps'
   | 'lapses'
+  | 'learningSteps'
   | 'dueAt'
   | 'lastReviewedAt'
 > {
@@ -96,6 +97,7 @@ export function createInitialCardSchedule(now = Date.now()): Pick<
     scheduledDays: empty.scheduled_days,
     reps: empty.reps,
     lapses: empty.lapses,
+    learningSteps: empty.learning_steps,
     dueAt: empty.due.getTime(),
     lastReviewedAt: null,
   }
@@ -107,7 +109,7 @@ function toFsrsCard(card: Card): FsrsCard {
     stability: card.stability,
     difficulty: card.difficulty,
     scheduled_days: card.scheduledDays,
-    learning_steps: 0,
+    learning_steps: card.learningSteps ?? 0,
     reps: card.reps,
     lapses: card.lapses,
     state: STATE_TO_FSRS[card.fsrsState],
@@ -228,6 +230,7 @@ export function scheduleCardReview(
     | 'scheduledDays'
     | 'reps'
     | 'lapses'
+    | 'learningSteps'
     | 'dueAt'
     | 'lastReviewedAt'
   >
@@ -258,6 +261,7 @@ export function scheduleCardReview(
       scheduledDays,
       reps: next.reps,
       lapses: next.lapses,
+      learningSteps: next.learning_steps,
       dueAt,
       lastReviewedAt: now,
     },

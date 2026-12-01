@@ -21,14 +21,12 @@ function makeCard(id: string, now: number, overrides: Partial<Card> = {}): Card 
 }
 
 describe('simulateExamForecast', () => {
-  it('simulates daily review counts up to exam day and increases reviews for cram intensity', () => {
+  it('graduates cards across days instead of repeating all cards every day', () => {
     const now = new Date(2026, 11, 1, 10, 0, 0).getTime()
     const examDate = new Date(2026, 11, 8, 23, 59, 59, 999).getTime()
-    const cards = [
-      makeCard('1', now, { dueAt: now }),
-      makeCard('2', now, { dueAt: now }),
-      makeCard('3', now, { dueAt: now + 20 * 86_400_000, lastReviewedAt: now - 5 * 86_400_000 }),
-    ]
+    const cards = Array.from({ length: 20 }, (_, i) =>
+      makeCard(String(i), now, { dueAt: now }),
+    )
 
     const standardDays = simulateExamForecast({
       cards,
@@ -46,8 +44,10 @@ describe('simulateExamForecast', () => {
     expect(standardDays).toHaveLength(8)
     expect(standardDays[0].isToday).toBe(true)
     expect(standardDays[7].isExamDay).toBe(true)
-    expect(standardDays[0].count).toBe(2)
-    expect(standardDays[1].count).toBeGreaterThanOrEqual(1)
+    // Early days pace new introductions + graduated intervals instead of repeating all 20 every day
+    expect(standardDays[0].count).toBeLessThan(10)
+    expect(standardDays[1].count).toBeLessThan(10)
+    expect(standardDays[2].count).toBeLessThan(10)
 
     const standardTotal = standardDays.reduce((s, d) => s + d.count, 0)
     const cramTotal = cramDays.reduce((s, d) => s + d.count, 0)
