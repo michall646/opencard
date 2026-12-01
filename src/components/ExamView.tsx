@@ -1,18 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  BookOpen,
+  CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
   GraduationCap,
+  Pause,
+  Play,
+  Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
 import { db } from '@/db/database'
+import {
+  createExamPlan,
+  deleteExamPlan,
+  toggleExamPlanActive,
+  updateExamPlanIntensity,
+} from '@/db/examPlanRepository'
 import {
   createAndStartExam,
   finishExam,
@@ -25,17 +38,27 @@ import {
   type ExamCardFilter,
   type ExamModeOption,
 } from '@/lib/examEngine'
-import { buildBreadcrumbs, collectSubtreeIds } from '@/lib/tree'
+import { buildBreadcrumbs, collectSubtreeIds, todayIsoDate } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, Exam, ExamItem, Rem } from '@/types/domain'
+import type {
+  Card,
+  Exam,
+  ExamIntensity,
+  ExamItem,
+  ExamPlan,
+  Rem,
+} from '@/types/domain'
 
 interface ExamViewProps {
   allRems: Rem[]
   allCards: Card[]
+  examPlans: ExamPlan[]
+  onStudyExamPlan: (plan: ExamPlan) => void
   onExit: () => void
 }
 
-type ExamScreen = 'builder' | 'runner' | 'results'
+type ExamTab = 'scheduler' | 'quiz'
+type QuizScreen = 'builder' | 'runner' | 'results'
 
 function formatTimer(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -43,17 +66,40 @@ function formatTimer(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
-  const [screen, setScreen] = useState<ExamScreen>('builder')
+function defaultExamDateStr(): string {
+  const d = new Date()
+  d.setDate(d.getDate() + 7)
+  return todayIsoDate(d)
+}
 
-  // Builder state
+function parseEndOfDay(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1, 23, 59, 59, 999).getTime()
+}
+
+export function ExamView({
+  allRems,
+  allCards,
+  examPlans,
+  onStudyExamPlan,
+  onExit,
+}: ExamViewProps) {
+  const [tab, setTab] = useState<ExamTab>('scheduler')
+  const [renderNow] = useState(() => Date.now())
+
+  // Exam Scheduler Form State
+  const [planTitle, setPlanTitle] = useState('')
+  const [planDateStr, setPlanDateStr] = useState(defaultExamDateStr)
+  const [planScopeIds, setPlanScopeIds] = useState<string[]>([])
+  const [planIntensity, setPlanIntensity] = useState<ExamIntensity>('intensive')
+
+  // Practice Quiz State
+  const [quizScreen, setQuizScreen] = useState<QuizScreen>('builder')
   const [selectedScopeIds, setSelectedScopeIds] = useState<string[]>([])
   const [filter, setFilter] = useState<ExamCardFilter>('all')
   const [mode, setMode] = useState<ExamModeOption>('mixed')
   const [questionLimit, setQuestionLimit] = useState(10)
   const [timeLimitSec, setTimeLimitSec] = useState<number | null>(null)
-
-  // Active exam state
   const [activeExam, setActiveExam] = useState<Exam | null>(null)
   const [items, setItems] = useState<ExamItem[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -78,6 +124,11 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
     [allRems],
   )
 
+  const sortedPlans = useMemo(
+    () => [...examPlans].sort((a, b) => a.examDate - b.examDate),
+    [examPlans],
+  )
+
   const availableMatchingCount = useMemo(() => {
     let allowedRemIds: Set<string> | null = null
     if (selectedScopeIds.length > 0) {
@@ -100,20 +151,22 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
   const currentItem = items[currentIndex] ?? null
 
   useEffect(() => {
-    if (screen === 'runner' && currentItem) {
+    if (tab === 'quiz' && quizScreen === 'runner' && currentItem) {
       itemShownAtRef.current = Date.now()
     }
-  }, [screen, currentIndex, currentItem])
+  }, [tab, quizScreen, currentIndex, currentItem])
 
   const handleFinishExam = useCallback(async () => {
     if (!activeExam) return
     const updated = await finishExam(activeExam.id, items)
     if (updated) setActiveExam(updated)
-    setScreen('results')
+    setQuizScreen('results')
   }, [activeExam, items])
 
   useEffect(() => {
-    if (screen !== 'runner' || secondsRemaining === null) return
+    if (tab !== 'quiz' || quizScreen !== 'runner' || secondsRemaining === null) {
+      return
+    }
     const timer = window.setInterval(() => {
       setSecondsRemaining((prev) => {
         if (prev === null) return null
@@ -126,9 +179,28 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
       })
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [screen, secondsRemaining, handleFinishExam])
+  }, [tab, quizScreen, secondsRemaining, handleFinishExam])
 
-  function toggleScopeId(id: string) {
+  async function handleCreatePlan(e: React.FormEvent) {
+    e.preventDefault()
+    if (!planDateStr) return
+    await createExamPlan({
+      title: planTitle || 'Upcoming Exam',
+      examDate: parseEndOfDay(planDateStr),
+      scopeRemIds: planScopeIds,
+      intensity: planIntensity,
+    })
+    setPlanTitle('')
+    setPlanScopeIds([])
+  }
+
+  function togglePlanScope(id: string) {
+    setPlanScopeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  function toggleQuizScope(id: string) {
     setSelectedScopeIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     )
@@ -139,7 +211,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
       explicitCardIds && explicitCardIds.length > 0
         ? 'Mistake Retest'
         : selectedScopeIds.length === 0
-          ? 'Workspace Exam'
+          ? 'Workspace Quiz'
           : selectedScopeIds
               .map(
                 (id) =>
@@ -168,7 +240,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
     setTypeInDraft('')
     setSecondsRemaining(created.exam.timeLimitSec)
     setSrsAppliedCount(null)
-    setScreen('runner')
+    setQuizScreen('runner')
   }
 
   function jumpToQuestion(idx: number) {
@@ -243,17 +315,44 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
     <div className="flex-1 flex flex-col min-h-0 bg-background">
       {/* Header */}
       <div className="border-b px-4 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <GraduationCap className="size-4 text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium truncate">
-            {screen === 'builder'
-              ? 'Exam Builder'
-              : activeExam?.title || 'Exam'}
-          </span>
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2">
+            <GraduationCap className="size-4 text-muted-foreground shrink-0" />
+            <span className="text-sm font-medium hidden sm:inline">
+              Exam Mode
+            </span>
+          </div>
+
+          <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('scheduler')}
+              className={cn(
+                'rounded px-2.5 py-1 transition-colors cursor-pointer',
+                tab === 'scheduler'
+                  ? 'bg-background text-foreground font-medium shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              Exam Scheduler
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('quiz')}
+              className={cn(
+                'rounded px-2.5 py-1 transition-colors cursor-pointer',
+                tab === 'quiz'
+                  ? 'bg-background text-foreground font-medium shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              Practice Quiz
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {screen === 'runner' && secondsRemaining !== null && (
+          {tab === 'quiz' && quizScreen === 'runner' && secondsRemaining !== null && (
             <span
               className={cn(
                 'inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium tabular-nums',
@@ -264,12 +363,12 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
               {formatTimer(secondsRemaining)}
             </span>
           )}
-          {screen === 'runner' && (
+          {tab === 'quiz' && quizScreen === 'runner' && (
             <Button size="sm" onClick={() => void handleFinishExam()}>
-              Finish Exam
+              Finish Quiz
             </Button>
           )}
-          <Button variant="ghost" size="icon" onClick={onExit} title="Exit Exam">
+          <Button variant="ghost" size="icon" onClick={onExit} title="Exit Exam Mode">
             <X className="size-4" />
           </Button>
         </div>
@@ -277,18 +376,294 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-        {screen === 'builder' && (
+        {tab === 'scheduler' && (
+          <div className="max-w-3xl mx-auto space-y-6">
+            {/* Create Exam Schedule */}
+            <form
+              onSubmit={handleCreatePlan}
+              className="rounded-xl border bg-card p-5 sm:p-6 space-y-4"
+            >
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold">Schedule an Exam</h2>
+                <p className="text-xs text-muted-foreground">
+                  Alters the FSRS spaced repetition algorithm for selected notes so
+                  cards are reviewed more frequently and never scheduled past your
+                  exam date.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Exam Name
+                  </span>
+                  <input
+                    value={planTitle}
+                    onChange={(e) => setPlanTitle(e.target.value)}
+                    placeholder="e.g., Neuroanatomy Midterm"
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Exam Date
+                  </span>
+                  <input
+                    type="date"
+                    required
+                    value={planDateStr}
+                    min={todayIsoDate()}
+                    onChange={(e) => setPlanDateStr(e.target.value)}
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Study Intensity (FSRS target retention &amp; interval cap)
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['standard', 'Standard (93%)', 'Balanced intervals'],
+                      ['intensive', 'Intensive (95%)', 'More frequent reviews'],
+                      ['cram', 'Cram (97%)', 'Tight pre-exam drills'],
+                    ] as const
+                  ).map(([val, label, desc]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setPlanIntensity(val)}
+                      className={cn(
+                        'rounded-lg border p-2.5 text-left transition-colors cursor-pointer',
+                        planIntensity === val
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background hover:bg-accent',
+                      )}
+                    >
+                      <div className="text-xs font-medium">{label}</div>
+                      <div
+                        className={cn(
+                          'text-[10px]',
+                          planIntensity === val
+                            ? 'text-primary-foreground/80'
+                            : 'text-muted-foreground',
+                        )}
+                      >
+                        {desc}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Folders / Documents (leave empty for entire workspace)
+                  </span>
+                  {planScopeIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPlanScopeIds([])}
+                      className="text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {scopeCandidates.map((rem) => {
+                    const selected = planScopeIds.includes(rem.id)
+                    return (
+                      <button
+                        key={rem.id}
+                        type="button"
+                        onClick={() => togglePlanScope(rem.id)}
+                        className={cn(
+                          'rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer',
+                          selected
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                        )}
+                      >
+                        {rem.type === 'folder' ? '📁 ' : ''}
+                        {rem.content || 'Untitled'}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <Button type="submit" className="gap-1.5">
+                <Plus className="size-4" />
+                <span>Create Exam Schedule</span>
+              </Button>
+            </form>
+
+            {/* Scheduled Exams List */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
+                Scheduled Exams ({sortedPlans.length})
+              </h3>
+
+              {sortedPlans.length === 0 ? (
+                <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  No exams scheduled yet. Add an exam date above to boost review
+                  frequency before your test.
+                </div>
+              ) : (
+                sortedPlans.map((plan) => {
+                  const daysLeft = Math.ceil(
+                    (plan.examDate - renderNow) / 86_400_000,
+                  )
+                  const scopeCards = getCardsInScope(
+                    allRems,
+                    allCards,
+                    plan.scopeRemIds,
+                  )
+                  const examDueQueue = buildStudyQueue({
+                    allRems,
+                    allCards,
+                    focusedExamPlan: plan,
+                    now: renderNow,
+                  })
+                  const dailyPace =
+                    daysLeft > 0
+                      ? Math.ceil(scopeCards.length / daysLeft)
+                      : scopeCards.length
+
+                  return (
+                    <div
+                      key={plan.id}
+                      className={cn(
+                        'rounded-xl border bg-card p-5 space-y-4',
+                        !plan.isActive && 'opacity-70',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-semibold text-base">
+                              {plan.title}
+                            </h4>
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                daysLeft <= 0
+                                  ? 'border-destructive/50 text-destructive'
+                                  : daysLeft <= 3
+                                    ? 'border-amber-500/50 text-amber-500'
+                                    : 'text-muted-foreground',
+                              )}
+                            >
+                              <CalendarClock className="size-3" />
+                              {daysLeft <= 0
+                                ? 'Exam day / passed'
+                                : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(plan.examDate).toLocaleDateString()} ·{' '}
+                            {scopeCards.length} cards in scope ·{' '}
+                            {examDueQueue.length} due now · ~{dailyPace}/day pace
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label="Exam intensity"
+                            value={plan.intensity}
+                            onChange={(e) =>
+                              void updateExamPlanIntensity(
+                                plan.id,
+                                e.target.value as ExamIntensity,
+                              )
+                            }
+                            className="rounded-md border bg-background px-2 py-1 text-xs outline-none"
+                          >
+                            <option value="standard">Standard (93%)</option>
+                            <option value="intensive">Intensive (95%)</option>
+                            <option value="cram">Cram (97%)</option>
+                          </select>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            title={
+                              plan.isActive
+                                ? 'Pause exam schedule'
+                                : 'Activate exam schedule'
+                            }
+                            onClick={() => void toggleExamPlanActive(plan.id)}
+                          >
+                            {plan.isActive ? (
+                              <Pause className="size-3.5" />
+                            ) : (
+                              <Play className="size-3.5" />
+                            )}
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-destructive"
+                            title="Delete exam schedule"
+                            onClick={() => void deleteExamPlan(plan.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          disabled={scopeCards.length === 0}
+                          onClick={() => onStudyExamPlan(plan)}
+                          className="gap-1.5"
+                        >
+                          <BookOpen className="size-3.5" />
+                          <span>
+                            Study Exam Queue ({examDueQueue.length} due)
+                          </span>
+                        </Button>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={scopeCards.length === 0}
+                          onClick={() => {
+                            setSelectedScopeIds(plan.scopeRemIds)
+                            setTab('quiz')
+                            setQuizScreen('builder')
+                          }}
+                        >
+                          Run Practice Quiz
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'quiz' && quizScreen === 'builder' && (
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold">Configure Practice Exam</h2>
+                <h2 className="text-lg font-semibold">Practice Quiz</h2>
                 <p className="text-xs text-muted-foreground">
                   {availableMatchingCount} matching active card
                   {availableMatchingCount === 1 ? '' : 's'} available.
                 </p>
               </div>
 
-              {/* Scope */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">
@@ -311,7 +686,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
                       <button
                         key={rem.id}
                         type="button"
-                        onClick={() => toggleScopeId(rem.id)}
+                        onClick={() => toggleQuizScope(rem.id)}
                         className={cn(
                           'rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer',
                           selected
@@ -327,7 +702,6 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
                 </div>
               </div>
 
-              {/* Filter & Mode */}
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">
@@ -389,7 +763,6 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
                 </div>
               </div>
 
-              {/* Count & Timer */}
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">
@@ -448,7 +821,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
                 disabled={availableMatchingCount === 0}
                 onClick={() => void startExam()}
               >
-                Start Exam ({Math.min(questionLimit, availableMatchingCount)}{' '}
+                Start Quiz ({Math.min(questionLimit, availableMatchingCount)}{' '}
                 questions)
               </Button>
             </div>
@@ -456,7 +829,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
             {pastExams.length > 0 && (
               <div className="rounded-xl border bg-card p-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Recent Exams
+                  Recent Quizzes
                 </h3>
                 <div className="divide-y">
                   {pastExams.map((ex) => (
@@ -481,9 +854,8 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
           </div>
         )}
 
-        {screen === 'runner' && currentItem && (
+        {tab === 'quiz' && quizScreen === 'runner' && currentItem && (
           <div className="max-w-2xl mx-auto space-y-5">
-            {/* Question Navigator Grid */}
             <div className="flex flex-wrap gap-1.5">
               {items.map((item, idx) => (
                 <button
@@ -506,7 +878,6 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
               ))}
             </div>
 
-            {/* Question Card */}
             <div className="rounded-xl border bg-card p-6 sm:p-8 space-y-6">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>
@@ -647,7 +1018,7 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
           </div>
         )}
 
-        {screen === 'results' && activeExam && (
+        {tab === 'quiz' && quizScreen === 'results' && activeExam && (
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="rounded-xl border bg-card p-6 text-center space-y-4">
               <div className="text-4xl font-bold tracking-tight">
@@ -690,9 +1061,9 @@ export function ExamView({ allRems, allCards, onExit }: ExamViewProps) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setScreen('builder')}
+                  onClick={() => setQuizScreen('builder')}
                 >
-                  New Exam
+                  New Quiz
                 </Button>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   EyeOff,
   Pencil,
@@ -11,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
+  findSoonestExamForRem,
   recordCardReview,
   undoCardReview,
 } from '@/db/cardRepository'
@@ -18,12 +20,14 @@ import { updateRemContent } from '@/db/remRepository'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 interface ReviewViewProps {
   allRems: Rem[]
   allCards: Card[]
+  activeExamPlans: ExamPlan[]
   scopeRemId: string | null
+  focusedExamPlan?: ExamPlan | null
   initialCram?: boolean
   onExit: () => void
 }
@@ -38,7 +42,9 @@ interface HistoryEntry {
 export function ReviewView({
   allRems,
   allCards,
+  activeExamPlans,
   scopeRemId,
+  focusedExamPlan = null,
   initialCram = false,
   onExit,
 }: ReviewViewProps) {
@@ -50,6 +56,7 @@ export function ReviewView({
   const [editDraft, setEditDraft] = useState('')
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [pinnedCard, setPinnedCard] = useState<Card | null>(null)
+  const [renderNow] = useState(() => Date.now())
   const shownAtRef = useRef<number>(0)
 
   const queue = useMemo(() => {
@@ -57,11 +64,22 @@ export function ReviewView({
       allRems,
       allCards,
       scopeRemId,
+      activeExamPlans,
+      focusedExamPlan,
       cramMode,
       buriedCardIds: buriedIds,
     })
     return cramMode ? base.filter((c) => !cramDoneIds.has(c.id)) : base
-  }, [allRems, allCards, scopeRemId, cramMode, buriedIds, cramDoneIds])
+  }, [
+    allRems,
+    allCards,
+    scopeRemId,
+    activeExamPlans,
+    focusedExamPlan,
+    cramMode,
+    buriedIds,
+    cramDoneIds,
+  ])
 
   const currentCard = useMemo(() => {
     if (pinnedCard) {
@@ -80,9 +98,25 @@ export function ReviewView({
     [allRems, currentCard],
   )
 
+  const activeExamForCard = useMemo(() => {
+    if (focusedExamPlan && focusedExamPlan.examDate > renderNow) {
+      return focusedExamPlan
+    }
+    if (!currentCard) return null
+    return findSoonestExamForRem(
+      currentCard.remId,
+      allRems,
+      activeExamPlans,
+      renderNow,
+    )
+  }, [focusedExamPlan, currentCard, allRems, activeExamPlans, renderNow])
+
   const ratingOptions = useMemo(
-    () => (currentCard ? previewCardRatings(currentCard) : []),
-    [currentCard],
+    () =>
+      currentCard
+        ? previewCardRatings(currentCard, renderNow, activeExamForCard)
+        : [],
+    [currentCard, renderNow, activeExamForCard],
   )
 
   useEffect(() => {
@@ -101,7 +135,12 @@ export function ReviewView({
     async (rating: RatingValue) => {
       if (!currentCard) return
       const elapsedMs = Math.max(0, Date.now() - shownAtRef.current)
-      const { reviewLogId } = await recordCardReview(currentCard, rating, elapsedMs)
+      const { reviewLogId } = await recordCardReview(
+        currentCard,
+        rating,
+        elapsedMs,
+        activeExamForCard,
+      )
 
       setHistory((prev) => [
         ...prev,
@@ -112,7 +151,7 @@ export function ReviewView({
       }
       advance()
     },
-    [currentCard, cramMode, advance],
+    [currentCard, activeExamForCard, cramMode, advance],
   )
 
   const handleBury = useCallback(() => {
@@ -218,10 +257,11 @@ export function ReviewView({
   ])
 
   const scopeTitle = useMemo(() => {
+    if (focusedExamPlan) return `Exam Prep: ${focusedExamPlan.title}`
     if (!scopeRemId) return 'All Due Cards'
     const rem = allRems.find((r) => r.id === scopeRemId)
     return rem?.content || 'Selected Scope'
-  }, [allRems, scopeRemId])
+  }, [focusedExamPlan, allRems, scopeRemId])
 
   const reviewedCount = history.filter((h) => h.action === 'rated').length
   const forgotCount = history.filter(
@@ -300,12 +340,29 @@ export function ReviewView({
             <div className="rounded-xl border bg-card p-6 sm:p-8 shadow-sm space-y-6">
               {/* Card Header */}
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span className="truncate">
-                  {breadcrumbs
-                    .slice(0, -1)
-                    .map((b) => b.content || 'Untitled')
-                    .join(' / ') || 'Workspace'}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="truncate">
+                    {breadcrumbs
+                      .slice(0, -1)
+                      .map((b) => b.content || 'Untitled')
+                      .join(' / ') || 'Workspace'}
+                  </span>
+                  {activeExamForCard && (
+                    <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500 shrink-0">
+                      <CalendarClock className="size-3" />
+                      <span>
+                        {activeExamForCard.title} ·{' '}
+                        {Math.max(
+                          1,
+                          Math.ceil(
+                            (activeExamForCard.examDate - renderNow) / 86_400_000,
+                          ),
+                        )}
+                        d
+                      </span>
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <span className="uppercase tracking-wider text-[10px] border rounded px-1.5 py-0.5">
                     {currentCard.cardType}
@@ -406,6 +463,7 @@ export function ReviewView({
                         </div>
                         <span className="text-xs text-muted-foreground mt-0.5">
                           {opt.intervalLabel}
+                          {opt.examClamped && ' · Exam'}
                         </span>
                       </button>
                     ))}

@@ -11,14 +11,14 @@ import { buildStudyQueue } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 const THEME_KEY = 'opencard-theme'
 const ACTIVE_REM_KEY = 'opencard-active-rem'
 
 type ActiveView =
   | { kind: 'editor' }
-  | { kind: 'study'; scopeRemId: string | null }
+  | { kind: 'study'; scopeRemId: string | null; examPlan?: ExamPlan | null }
   | { kind: 'exam' }
 
 export function App() {
@@ -36,10 +36,16 @@ export function App() {
 
   const allRems = useLiveQuery<Rem[]>(() => db.rems.toArray(), [], [])
   const allCards = useLiveQuery<Card[]>(() => db.cards.toArray(), [], [])
+  const examPlans = useLiveQuery<ExamPlan[]>(() => db.examPlans.toArray(), [], [])
+
+  const activeExamPlans = useMemo(
+    () => examPlans.filter((p) => p.isActive),
+    [examPlans],
+  )
 
   const dueCount = useMemo(
-    () => buildStudyQueue({ allRems, allCards }).length,
-    [allRems, allCards],
+    () => buildStudyQueue({ allRems, allCards, activeExamPlans }).length,
+    [allRems, allCards, activeExamPlans],
   )
 
   useEffect(() => {
@@ -60,7 +66,11 @@ export function App() {
   }
 
   function handleOpenStudy(scopeRemId: string | null) {
-    setView({ kind: 'study', scopeRemId })
+    setView({ kind: 'study', scopeRemId, examPlan: null })
+  }
+
+  function handleStudyExamPlan(plan: ExamPlan) {
+    setView({ kind: 'study', scopeRemId: null, examPlan: plan })
   }
 
   function handleOpenExam() {
@@ -180,13 +190,17 @@ export function App() {
           <ReviewView
             allRems={allRems}
             allCards={allCards}
+            activeExamPlans={activeExamPlans}
             scopeRemId={view.scopeRemId}
+            focusedExamPlan={view.examPlan ?? null}
             onExit={() => setView({ kind: 'editor' })}
           />
         ) : view.kind === 'exam' ? (
           <ExamView
             allRems={allRems}
             allCards={allCards}
+            examPlans={examPlans}
+            onStudyExamPlan={handleStudyExamPlan}
             onExit={() => setView({ kind: 'editor' })}
           />
         ) : (

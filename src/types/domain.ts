@@ -8,6 +8,18 @@ export type FsrsCardState = 'new' | 'learning' | 'review' | 'relearning'
 
 export type ExamQuestionMode = 'recall' | 'type_in' | 'multiple_choice'
 
+export type ExamIntensity = 'standard' | 'intensive' | 'cram'
+
+export interface ExamPlan {
+  id: string
+  title: string
+  examDate: number
+  scopeRemIds: string[]
+  intensity: ExamIntensity
+  isActive: boolean
+  createdAt: number
+}
+
 export interface Rem {
   id: string
   parentId: string | null

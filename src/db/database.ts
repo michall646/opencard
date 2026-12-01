@@ -3,6 +3,7 @@ import type {
   Card,
   Exam,
   ExamItem,
+  ExamPlan,
   PomodoroLog,
   Rem,
   RemReference,
@@ -17,6 +18,7 @@ class OpenCardDatabase extends Dexie {
   reviewLogs!: EntityTable<ReviewLog, 'id'>
   exams!: EntityTable<Exam, 'id'>
   examItems!: EntityTable<ExamItem, 'id'>
+  examPlans!: EntityTable<ExamPlan, 'id'>
   pomoLogs!: EntityTable<PomodoroLog, 'id'>
   syncOutbox!: EntityTable<SyncOutboxItem, 'id'>
 
@@ -32,6 +34,10 @@ class OpenCardDatabase extends Dexie {
       examItems: 'id, examId, cardId',
       pomoLogs: 'id, targetRemId, completedAt',
       syncOutbox: 'id, entity, recordId, createdAt',
+    })
+
+    this.version(2).stores({
+      examPlans: 'id, examDate, isActive, createdAt',
     })
   }
 }

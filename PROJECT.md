@@ -15,7 +15,7 @@ Open-source, local-first RemNote-inspired outliner + FSRS spaced repetition + ex
 - [x] **Slice 0 — Repo Foundation:** Vite + React + TS, Tailwind v4 + shadcn/ui, Dexie schema, domain types, PWA config, Vitest.
 - [x] **Slice 1 — Walking Skeleton:** Collapsible folder/document sidebar, Daily Notes, command palette (`Ctrl+K`), basic bullet editing persisted to Dexie, light/dark mode.
 - [x] **Slice 2 — Core Study Loop:** Outliner (`Tab`/`Shift+Tab`, `Alt+Up/Down`, reorder, collapse, zoom/hoist, mobile keyboard bar) + flashcard parser (`::`, `>>`, `==`, `<<`, `<>`, `:::`, `{{cloze}}`) + FSRS review queue (`Forgot`/`Hard`/`Good`/`Easy`, `b` bury, `ArrowLeft` previous, edit-in-place).
-- [x] **Slice 3 — Exam & Pomodoro:** Exam builder (Recall, Type-in, Auto-distractor MCQ), timed runner, post-exam FSRS loop, persistent Pomodoro pill + study telemetry.
+- [x] **Slice 3 — Exam & Pomodoro:** Exam Date Scheduler (alters FSRS retention + clamps intervals before exam date, pulls future cards forward) + Practice Quiz tab + persistent Pomodoro pill + study telemetry.
 - [ ] **Slice 4 — Power Features:** `[[References]]`, backlinks panel, live Portals (transclusion), Markdown/JSON export.
 - [ ] **Slice 5 — Multi-Device Sync:** Supabase auth + RLS Postgres schema + Outbox push/pull sync + Realtime updates + conflict/tombstone tests.
 

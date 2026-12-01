@@ -2,11 +2,13 @@ import { db } from '@/db/database'
 import { parseRemToCards } from '@/lib/cardParser'
 import {
   createInitialCardSchedule,
+  getExamAdjustedDueAt,
   scheduleCardReview,
+  type ExamScheduleConstraint,
   type RatingValue,
 } from '@/lib/fsrsEngine'
 import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
-import type { Card, Rem, ReviewLog } from '@/types/domain'
+import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 function cardSpecKey(spec: {
   cardType: string
@@ -14,6 +16,49 @@ function cardSpecKey(spec: {
   clozeIndex: number | null
 }): string {
   return `${spec.cardType}:${spec.direction}:${spec.clozeIndex ?? 'none'}`
+}
+
+export function getCardsInScope(
+  allRems: Rem[],
+  allCards: Card[],
+  scopeRemIds: string[],
+): Card[] {
+  let allowedRemIds: Set<string> | null = null
+  if (scopeRemIds.length > 0) {
+    allowedRemIds = new Set<string>()
+    for (const id of scopeRemIds) {
+      for (const subId of collectSubtreeIds(allRems, id)) {
+        allowedRemIds.add(subId)
+      }
+    }
+  }
+
+  return allCards.filter(
+    (c) =>
+      c.deletedAt === null &&
+      !c.suspended &&
+      (!allowedRemIds || allowedRemIds.has(c.remId)),
+  )
+}
+
+export function findSoonestExamForRem(
+  remId: string,
+  allRems: Rem[],
+  examPlans: ExamPlan[],
+  now = Date.now(),
+): ExamPlan | null {
+  const upcoming = examPlans
+    .filter((p) => p.isActive && p.examDate > now)
+    .sort((a, b) => a.examDate - b.examDate)
+
+  for (const plan of upcoming) {
+    if (plan.scopeRemIds.length === 0) return plan
+    for (const scopeId of plan.scopeRemIds) {
+      const subtree = collectSubtreeIds(allRems, scopeId)
+      if (subtree.includes(remId)) return plan
+    }
+  }
+  return null
 }
 
 export async function syncCardsForRem(remId: string): Promise<void> {
@@ -97,6 +142,8 @@ export function buildStudyQueue(params: {
   allRems: Rem[]
   allCards: Card[]
   scopeRemId?: string | null
+  activeExamPlans?: ExamPlan[]
+  focusedExamPlan?: ExamPlan | null
   cramMode?: boolean
   buriedCardIds?: Set<string>
   now?: number
@@ -104,20 +151,45 @@ export function buildStudyQueue(params: {
   const now = params.now ?? Date.now()
   const cramMode = params.cramMode ?? false
   const buried = params.buriedCardIds ?? new Set<string>()
+  const examPlans = params.activeExamPlans ?? []
 
-  const allowedRemIds = params.scopeRemId
-    ? new Set(collectSubtreeIds(params.allRems, params.scopeRemId))
-    : null
+  let allowedRemIds: Set<string> | null = null
+  if (params.focusedExamPlan) {
+    if (params.focusedExamPlan.scopeRemIds.length > 0) {
+      allowedRemIds = new Set<string>()
+      for (const id of params.focusedExamPlan.scopeRemIds) {
+        for (const subId of collectSubtreeIds(params.allRems, id)) {
+          allowedRemIds.add(subId)
+        }
+      }
+    }
+  } else if (params.scopeRemId) {
+    allowedRemIds = new Set(collectSubtreeIds(params.allRems, params.scopeRemId))
+  }
+
+  const effectiveDueMap = new Map<string, number>()
 
   const candidates = params.allCards
     .filter((card) => {
       if (card.deletedAt !== null || card.suspended) return false
       if (buried.has(card.id)) return false
       if (allowedRemIds && !allowedRemIds.has(card.remId)) return false
-      if (!cramMode && card.dueAt > now) return false
+
+      const matchingExam =
+        params.focusedExamPlan ??
+        findSoonestExamForRem(card.remId, params.allRems, examPlans, now)
+
+      const effectiveDue = getExamAdjustedDueAt(card, now, matchingExam)
+      effectiveDueMap.set(card.id, effectiveDue)
+
+      if (!cramMode && effectiveDue > now) return false
       return true
     })
-    .sort((a, b) => a.dueAt - b.dueAt)
+    .sort(
+      (a, b) =>
+        (effectiveDueMap.get(a.id) ?? a.dueAt) -
+        (effectiveDueMap.get(b.id) ?? b.dueAt),
+    )
 
   if (cramMode) return candidates
 
@@ -136,12 +208,14 @@ export async function recordCardReview(
   card: Card,
   rating: RatingValue,
   elapsedMs: number,
+  examConstraint?: ExamScheduleConstraint | null,
 ): Promise<{ updatedCard: Card; reviewLogId: string }> {
   const now = Date.now()
   const { updatedFields, stateBefore, stateAfter } = scheduleCardReview(
     card,
     rating,
     now,
+    examConstraint,
   )
   const hlc = nextHlc()
   const reviewLogId = newId()

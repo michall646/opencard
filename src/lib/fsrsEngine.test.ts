@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { buildStudyQueue } from '@/db/cardRepository'
 import {
+  clampDueDateForExam,
   createInitialCardSchedule,
+  getExamAdjustedDueAt,
   previewCardRatings,
   scheduleCardReview,
 } from '@/lib/fsrsEngine'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 function makeCard(overrides: Partial<Card> = {}): Card {
   const now = 1_700_000_000_000
@@ -43,6 +45,146 @@ describe('fsrsEngine & studyQueue', () => {
     expect(stateBefore).toBe('new')
     expect(updatedFields.reps).toBe(1)
     expect(updatedFields.dueAt).toBeGreaterThan(now)
+  })
+
+  it('clamps FSRS intervals before an upcoming exam date', () => {
+    const now = 1_700_000_000_000
+    const fourDaysMs = 4 * 86_400_000
+    const examDate = now + fourDaysMs
+
+    const matureCard = makeCard({
+      fsrsState: 'review',
+      stability: 30,
+      difficulty: 3,
+      reps: 5,
+      scheduledDays: 20,
+      lastReviewedAt: now - 20 * 86_400_000,
+      dueAt: now,
+    })
+
+    const normalOptions = previewCardRatings(matureCard, now)
+    const examOptions = previewCardRatings(matureCard, now, {
+      examDate,
+      intensity: 'intensive',
+    })
+
+    const normalGood = normalOptions.find((o) => o.rating === 3)!
+    const examGood = examOptions.find((o) => o.rating === 3)!
+
+    expect(normalGood.nextDueAt).toBeGreaterThan(examDate)
+    expect(examGood.nextDueAt).toBeLessThan(examDate)
+    expect(examGood.examClamped).toBe(true)
+
+    const { dueAt } = clampDueDateForExam(now + 20 * 86_400_000, 4, now, {
+      examDate,
+      intensity: 'cram',
+    })
+    expect(dueAt).toBeLessThan(examDate)
+  })
+
+  it('pulls cards scheduled past exam date forward into the due queue', () => {
+    const now = 1_700_000_000_000
+    const day = 86_400_000
+    const examDate = now + 3 * day
+
+    const rems: Rem[] = [
+      {
+        id: 'doc-bio',
+        parentId: null,
+        orderKey: 'a0',
+        type: 'document',
+        content: 'Biology',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      },
+      {
+        id: 'rem-bio',
+        parentId: 'doc-bio',
+        orderKey: 'a0',
+        type: 'bullet',
+        content: 'A :: B',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      },
+      {
+        id: 'doc-other',
+        parentId: null,
+        orderKey: 'a1',
+        type: 'document',
+        content: 'History',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      },
+      {
+        id: 'rem-other',
+        parentId: 'doc-other',
+        orderKey: 'a0',
+        type: 'bullet',
+        content: 'C :: D',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      },
+    ]
+
+    const bioCard = makeCard({
+      id: 'bio-card',
+      remId: 'rem-bio',
+      lastReviewedAt: now - 10 * day,
+      dueAt: now + 14 * day,
+    })
+    const otherCard = makeCard({
+      id: 'other-card',
+      remId: 'rem-other',
+      lastReviewedAt: now - 10 * day,
+      dueAt: now + 14 * day,
+    })
+
+    const examPlan: ExamPlan = {
+      id: 'exam-1',
+      title: 'Bio Midterm',
+      examDate,
+      scopeRemIds: ['doc-bio'],
+      intensity: 'intensive',
+      isActive: true,
+      createdAt: now,
+    }
+
+    expect(getExamAdjustedDueAt(bioCard, now, examPlan)).toBeLessThanOrEqual(now)
+
+    const queueWithoutExam = buildStudyQueue({
+      allRems: rems,
+      allCards: [bioCard, otherCard],
+      now,
+    })
+    expect(queueWithoutExam).toHaveLength(0)
+
+    const queueWithExam = buildStudyQueue({
+      allRems: rems,
+      allCards: [bioCard, otherCard],
+      activeExamPlans: [examPlan],
+      now,
+    })
+    expect(queueWithExam.map((c) => c.id)).toEqual(['bio-card'])
   })
 
   it('buries sibling cards from the same rem in normal due queue', () => {
