@@ -1,3 +1,4 @@
+import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import {
   collectSubtreeIds,
@@ -12,7 +13,18 @@ import type { Rem, RemType } from '@/types/domain'
 
 const DAILY_NOTES_FOLDER_TITLE = 'Daily Notes'
 
-export async function ensureWorkspaceSeed(): Promise<string> {
+let seedPromise: Promise<string> | null = null
+
+export function ensureWorkspaceSeed(): Promise<string> {
+  if (!seedPromise) {
+    seedPromise = runWorkspaceSeed().finally(() => {
+      seedPromise = null
+    })
+  }
+  return seedPromise
+}
+
+async function runWorkspaceSeed(): Promise<string> {
   const activeCount = await db.rems
     .filter((r) => r.deletedAt === null)
     .count()
@@ -31,9 +43,11 @@ export async function ensureWorkspaceSeed(): Promise<string> {
   const k1 = computeKeyBetween(null, null)
   const k2 = computeKeyBetween(k1, null)
   const k3 = computeKeyBetween(k2, null)
+  const k4 = computeKeyBetween(k3, null)
   const childKey = computeKeyBetween(null, null)
 
   const b1Id = newId()
+  const cardBulletId = newId()
 
   await db.rems.bulkAdd([
     {
@@ -93,11 +107,25 @@ export async function ensureWorkspaceSeed(): Promise<string> {
       deletedAt: null,
     },
     {
-      id: newId(),
+      id: cardBulletId,
       parentId: welcomeDocId,
       orderKey: k3,
       type: 'bullet',
-      content: 'Flashcard syntax (::, :::, {{cloze}}) and FSRS arrive in Slice 2',
+      content: 'Spaced repetition algorithm used in openCard :: FSRS v5',
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: [],
+      createdAt: now,
+      updatedHlc: hlc,
+      deletedAt: null,
+    },
+    {
+      id: newId(),
+      parentId: welcomeDocId,
+      orderKey: k4,
+      type: 'bullet',
+      content: 'Use ::, >>, ==, <<, <>, :::, or {{c1::cloze}} to create flashcards',
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -108,6 +136,7 @@ export async function ensureWorkspaceSeed(): Promise<string> {
     },
   ])
 
+  await syncCardsForRem(cardBulletId)
   return welcomeDocId
 }
 
@@ -147,14 +176,30 @@ export async function createRem(params: {
   }
 
   await db.rems.add(rem)
+  if (rem.type === 'bullet') {
+    await syncCardsForRem(rem.id)
+    if (rem.parentId) {
+      await syncCardsForRem(rem.parentId)
+    }
+  }
   return rem
 }
 
 export async function updateRemContent(id: string, content: string): Promise<void> {
+  const existing = await db.rems.get(id)
+  if (!existing) return
+
   await db.rems.update(id, {
     content,
     updatedHlc: nextHlc(),
   })
+
+  if (existing.type === 'bullet') {
+    await syncCardsForRem(id)
+    if (existing.parentId) {
+      await syncCardsForRem(existing.parentId)
+    }
+  }
 }
 
 export async function toggleRemCollapsed(id: string): Promise<void> {
@@ -179,6 +224,7 @@ export async function indentRem(id: string): Promise<boolean> {
   const rem = await db.rems.get(id)
   if (!rem || rem.deletedAt !== null) return false
 
+  const oldParentId = rem.parentId
   const siblings = sortRems(
     await db.rems
       .filter((r) => r.deletedAt === null && r.parentId === rem.parentId)
@@ -205,6 +251,9 @@ export async function indentRem(id: string): Promise<boolean> {
       updatedHlc: nextHlc(),
     })
   }
+
+  if (oldParentId) await syncCardsForRem(oldParentId)
+  await syncCardsForRem(newParent.id)
   return true
 }
 
@@ -216,6 +265,7 @@ export async function outdentRem(
   if (!rem || rem.deletedAt !== null || !rem.parentId) return false
   if (rem.parentId === stopAtParentId) return false
 
+  const oldParentId = rem.parentId
   const parent = await db.rems.get(rem.parentId)
   if (!parent) return false
 
@@ -240,23 +290,70 @@ export async function outdentRem(
     orderKey,
     updatedHlc: nextHlc(),
   })
+
+  await syncCardsForRem(oldParentId)
+  if (parent.parentId) await syncCardsForRem(parent.parentId)
+  return true
+}
+
+export async function moveRemByOffset(
+  id: string,
+  direction: -1 | 1,
+): Promise<boolean> {
+  const rem = await db.rems.get(id)
+  if (!rem || rem.deletedAt !== null) return false
+
+  const siblings = sortRems(
+    await db.rems
+      .filter((r) => r.deletedAt === null && r.parentId === rem.parentId)
+      .toArray(),
+  )
+  const idx = siblings.findIndex((s) => s.id === id)
+  const targetIdx = idx + direction
+  if (idx === -1 || targetIdx < 0 || targetIdx >= siblings.length) return false
+
+  let newOrderKey: string
+  if (direction === -1) {
+    const prev = targetIdx > 0 ? siblings[targetIdx - 1] : null
+    const next = siblings[targetIdx]
+    newOrderKey = computeKeyBetween(prev?.orderKey ?? null, next.orderKey)
+  } else {
+    const prev = siblings[targetIdx]
+    const next = targetIdx + 1 < siblings.length ? siblings[targetIdx + 1] : null
+    newOrderKey = computeKeyBetween(prev.orderKey, next?.orderKey ?? null)
+  }
+
+  await db.rems.update(id, {
+    orderKey: newOrderKey,
+    updatedHlc: nextHlc(),
+  })
+  if (rem.parentId) await syncCardsForRem(rem.parentId)
   return true
 }
 
 export async function softDeleteRem(id: string): Promise<void> {
+  const target = await db.rems.get(id)
   const all = await db.rems.filter((r) => r.deletedAt === null).toArray()
   const ids = collectSubtreeIds(all, id)
   const now = Date.now()
   const hlc = nextHlc()
 
-  await db.transaction('rw', db.rems, async () => {
+  await db.transaction('rw', db.rems, db.cards, async () => {
     for (const targetId of ids) {
       await db.rems.update(targetId, {
         deletedAt: now,
         updatedHlc: hlc,
       })
+      await db.cards
+        .where('remId')
+        .equals(targetId)
+        .modify({ deletedAt: now, updatedHlc: hlc })
     }
   })
+
+  if (target?.parentId) {
+    await syncCardsForRem(target.parentId)
+  }
 }
 
 export async function getOrCreateDailyNote(

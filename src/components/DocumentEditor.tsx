@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  BookOpen,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
   IndentDecrease,
   IndentIncrease,
+  Layers,
   Plus,
   ZoomIn,
 } from 'lucide-react'
@@ -12,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import {
   createRem,
   indentRem,
+  moveRemByOffset,
   outdentRem,
   softDeleteRem,
   toggleRemCollapsed,
@@ -19,22 +22,35 @@ import {
 } from '@/db/remRepository'
 import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Rem } from '@/types/domain'
+import type { Card, Rem } from '@/types/domain'
 
 interface DocumentEditorProps {
   allRems: Rem[]
+  allCards: Card[]
   activeRemId: string | null
   onSelectRem: (id: string) => void
+  onStudyScope: (remId: string) => void
 }
 
 export function DocumentEditor({
   allRems,
+  allCards,
   activeRemId,
   onSelectRem,
+  onStudyScope,
 }: DocumentEditorProps) {
   const [focusedBulletId, setFocusedBulletId] = useState<string | null>(null)
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null)
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+
+  const cardCountByRem = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const card of allCards) {
+      if (card.deletedAt !== null || card.suspended) continue
+      counts.set(card.remId, (counts.get(card.remId) ?? 0) + 1)
+    }
+    return counts
+  }, [allCards])
 
   const activeRem = useMemo(
     () => allRems.find((r) => r.id === activeRemId && r.deletedAt === null) ?? null,
@@ -146,6 +162,26 @@ export function DocumentEditor({
       return
     }
 
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+      const el = e.currentTarget
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      if (start !== end) {
+        e.preventDefault()
+        const selected = rem.content.slice(start, end)
+        const updated = `${rem.content.slice(0, start)}{{c1::${selected}}}${rem.content.slice(end)}`
+        void updateRemContent(rem.id, updated)
+      }
+      return
+    }
+
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      await moveRemByOffset(rem.id, e.key === 'ArrowUp' ? -1 : 1)
+      setPendingFocusId(rem.id)
+      return
+    }
+
     if (e.key === 'ArrowUp') {
       const el = e.currentTarget
       if (el.selectionStart === 0 && el.selectionEnd === 0) {
@@ -241,6 +277,15 @@ export function DocumentEditor({
                   onKeyDown={(e) => void handleKeyDown(e, rem, siblings, idx)}
                   className="flex-1 resize-none overflow-hidden bg-transparent py-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/40"
                 />
+                {(cardCountByRem.get(rem.id) ?? 0) > 0 && (
+                  <span
+                    title="Flashcard(s) generated from this bullet"
+                    className="mt-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground shrink-0"
+                  >
+                    <Layers className="size-2.5" />
+                    {cardCountByRem.get(rem.id)}
+                  </span>
+                )}
               </div>
 
               {!rem.collapsed && renderBullets(rem.id, depth + 1)}
@@ -283,12 +328,23 @@ export function DocumentEditor({
             </nav>
           )}
 
-          <input
-            value={activeRem.content}
-            onChange={(e) => void updateRemContent(activeRem.id, e.target.value)}
-            placeholder="Untitled Document"
-            className="w-full bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"
-          />
+          <div className="flex items-start justify-between gap-3">
+            <input
+              value={activeRem.content}
+              onChange={(e) => void updateRemContent(activeRem.id, e.target.value)}
+              placeholder="Untitled Document"
+              className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 gap-1.5"
+              onClick={() => onStudyScope(activeRem.id)}
+            >
+              <BookOpen className="size-3.5" />
+              <span>Study</span>
+            </Button>
+          </div>
 
           <div className="space-y-1">
             {rootBullets.length === 0 ? (

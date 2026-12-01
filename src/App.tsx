@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { DocumentEditor } from '@/components/DocumentEditor'
+import { ReviewView } from '@/components/ReviewView'
 import { Sidebar } from '@/components/Sidebar'
 import { Button } from '@/components/ui/button'
+import { buildStudyQueue } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
-import type { Rem } from '@/types/domain'
+import type { Card, Rem } from '@/types/domain'
 
 const THEME_KEY = 'opencard-theme'
 const ACTIVE_REM_KEY = 'opencard-active-rem'
@@ -23,11 +25,17 @@ export function App() {
   const [activeRemId, setActiveRemId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_REM_KEY),
   )
+  const [studyState, setStudyState] = useState<{
+    active: boolean
+    scopeRemId: string | null
+  }>({ active: false, scopeRemId: null })
 
-  const allRems = useLiveQuery<Rem[]>(
-    () => db.rems.toArray(),
-    [],
-    [],
+  const allRems = useLiveQuery<Rem[]>(() => db.rems.toArray(), [], [])
+  const allCards = useLiveQuery<Card[]>(() => db.cards.toArray(), [], [])
+
+  const dueCount = useMemo(
+    () => buildStudyQueue({ allRems, allCards }).length,
+    [allRems, allCards],
   )
 
   useEffect(() => {
@@ -44,6 +52,11 @@ export function App() {
   function handleSelectRem(id: string) {
     setActiveRemId(id)
     localStorage.setItem(ACTIVE_REM_KEY, id)
+    setStudyState({ active: false, scopeRemId: null })
+  }
+
+  function handleOpenStudy(scopeRemId: string | null) {
+    setStudyState({ active: true, scopeRemId })
   }
 
   return (
@@ -53,8 +66,11 @@ export function App() {
         <div className="hidden md:flex h-full shrink-0">
           <Sidebar
             allRems={allRems}
+            dueCount={dueCount}
             activeRemId={activeRemId}
+            isStudying={studyState.active}
             onSelectRem={handleSelectRem}
+            onOpenStudy={handleOpenStudy}
             onOpenSearch={() => setSearchOpen(true)}
           />
         </div>
@@ -70,8 +86,11 @@ export function App() {
           <div className="relative z-50 h-full bg-background shadow-xl flex">
             <Sidebar
               allRems={allRems}
+              dueCount={dueCount}
               activeRemId={activeRemId}
+              isStudying={studyState.active}
               onSelectRem={handleSelectRem}
+              onOpenStudy={handleOpenStudy}
               onOpenSearch={() => {
                 setMobileDrawerOpen(false)
                 setSearchOpen(true)
@@ -145,11 +164,22 @@ export function App() {
           </div>
         </header>
 
-        <DocumentEditor
-          allRems={allRems}
-          activeRemId={activeRemId}
-          onSelectRem={handleSelectRem}
-        />
+        {studyState.active ? (
+          <ReviewView
+            allRems={allRems}
+            allCards={allCards}
+            scopeRemId={studyState.scopeRemId}
+            onExit={() => setStudyState({ active: false, scopeRemId: null })}
+          />
+        ) : (
+          <DocumentEditor
+            allRems={allRems}
+            allCards={allCards}
+            activeRemId={activeRemId}
+            onSelectRem={handleSelectRem}
+            onStudyScope={handleOpenStudy}
+          />
+        )}
       </div>
 
       <CommandPalette

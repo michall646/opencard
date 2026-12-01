@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { parseRemToCards } from '@/lib/cardParser'
+import type { Rem } from '@/types/domain'
+
+function makeRem(content: string, overrides: Partial<Rem> = {}): Rem {
+  return {
+    id: 'r1',
+    parentId: 'doc1',
+    orderKey: 'a0',
+    type: 'bullet',
+    content,
+    portalTargetId: null,
+    isPinned: false,
+    collapsed: false,
+    tags: [],
+    createdAt: 0,
+    updatedHlc: '0',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+describe('cardParser', () => {
+  it('parses ::, >>, and == as forward basic cards', () => {
+    for (const op of ['::', '>>', '==']) {
+      const specs = parseRemToCards(makeRem(`Mitochondria ${op} Powerhouse`))
+      expect(specs).toEqual([
+        {
+          cardType: 'basic',
+          direction: 'forward',
+          clozeIndex: null,
+          prompt: 'Mitochondria',
+          answer: 'Powerhouse',
+        },
+      ])
+    }
+  })
+
+  it('parses << as a reverse card', () => {
+    const specs = parseRemToCards(makeRem('ATP << Energy currency'))
+    expect(specs).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'reverse',
+        clozeIndex: null,
+        prompt: 'Energy currency',
+        answer: 'ATP',
+      },
+    ])
+  })
+
+  it('parses <> as bidirectional forward and reverse cards', () => {
+    const specs = parseRemToCards(makeRem('H2O <> Water'))
+    expect(specs).toHaveLength(2)
+    expect(specs[0]).toMatchObject({
+      direction: 'forward',
+      prompt: 'H2O',
+      answer: 'Water',
+    })
+    expect(specs[1]).toMatchObject({
+      direction: 'reverse',
+      prompt: 'Water',
+      answer: 'H2O',
+    })
+  })
+
+  it('parses ::: multiline cards using non-empty child bullets', () => {
+    const parent = makeRem('Three domains of life :::')
+    const children = [
+      makeRem('Bacteria', { id: 'c1', parentId: 'r1' }),
+      makeRem('   ', { id: 'c2', parentId: 'r1' }),
+      makeRem('Archaea', { id: 'c3', parentId: 'r1' }),
+      makeRem('Eukarya', { id: 'c4', parentId: 'r1' }),
+    ]
+    const specs = parseRemToCards(parent, children)
+    expect(specs).toEqual([
+      {
+        cardType: 'multiline',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Three domains of life',
+        answer: 'Bacteria\nArchaea\nEukarya',
+      },
+    ])
+  })
+
+  it('parses grouped and separate cloze deletions', () => {
+    const specs = parseRemToCards(
+      makeRem('{{c1::DNA}} is transcribed into {{c2::RNA}} by {{c1::polymerase}}'),
+    )
+    expect(specs).toHaveLength(2)
+    expect(specs[0]).toEqual({
+      cardType: 'cloze',
+      direction: 'forward',
+      clozeIndex: 1,
+      prompt: '[...] is transcribed into RNA by [...]',
+      answer: 'DNA, polymerase',
+    })
+    expect(specs[1]).toEqual({
+      cardType: 'cloze',
+      direction: 'forward',
+      clozeIndex: 2,
+      prompt: 'DNA is transcribed into [...] by polymerase',
+      answer: 'RNA',
+    })
+  })
+})

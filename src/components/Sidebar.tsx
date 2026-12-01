@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  BookOpen,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -26,16 +27,22 @@ import type { Rem } from '@/types/domain'
 
 interface SidebarProps {
   allRems: Rem[]
+  dueCount: number
   activeRemId: string | null
+  isStudying: boolean
   onSelectRem: (id: string) => void
+  onOpenStudy: (scopeRemId: string | null) => void
   onOpenSearch: () => void
   onCloseMobile?: () => void
 }
 
 export function Sidebar({
   allRems,
+  dueCount,
   activeRemId,
+  isStudying,
   onSelectRem,
+  onOpenStudy,
   onOpenSearch,
   onCloseMobile,
 }: SidebarProps) {
@@ -233,6 +240,30 @@ export function Sidebar({
       </div>
 
       <div className="p-2 space-y-1 border-b">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenStudy(null)
+            onCloseMobile?.()
+          }}
+          className={cn(
+            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors',
+            isStudying
+              ? 'bg-accent text-accent-foreground font-medium'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+          )}
+        >
+          <span className="flex items-center gap-2">
+            <BookOpen className="size-4" />
+            <span>Flashcards</span>
+          </span>
+          {dueCount > 0 && (
+            <span className="rounded-full bg-primary text-primary-foreground px-1.5 py-0.5 text-[10px] font-medium leading-none">
+              {dueCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => void handleOpenDailyNote()}
