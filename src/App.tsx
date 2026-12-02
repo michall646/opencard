@@ -230,6 +230,7 @@ export function App() {
           <DocumentEditor
             allRems={allRems}
             allCards={allCards}
+            examPlans={examPlans}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
             onStudyScope={handleOpenStudy}

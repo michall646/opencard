@@ -2,6 +2,11 @@ import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import {
+  extractTags,
+  extractWikiLinkTitles,
+  resolveRemByTitle,
+} from '@/lib/referenceParser'
+import {
   collectSubtreeIds,
   computeKeyAfterLast,
   computeKeyBetween,
@@ -10,7 +15,7 @@ import {
   sortRems,
   todayIsoDate,
 } from '@/lib/tree'
-import type { Rem, RemType } from '@/types/domain'
+import type { Rem, RemReference, RemType } from '@/types/domain'
 
 const DAILY_NOTES_FOLDER_TITLE = 'Daily Notes'
 
@@ -141,10 +146,40 @@ async function runWorkspaceSeed(): Promise<string> {
   return welcomeDocId
 }
 
+export async function syncRefsForRem(remId: string): Promise<void> {
+  const rem = await db.rems.get(remId)
+  await db.remRefs.where('sourceRemId').equals(remId).delete()
+  if (!rem || rem.deletedAt !== null || rem.type === 'portal') return
+
+  const titles = extractWikiLinkTitles(rem.content)
+  if (titles.length === 0) return
+
+  const allRems = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const now = Date.now()
+  const refs: RemReference[] = []
+
+  for (const title of titles) {
+    const target = resolveRemByTitle(allRems, title)
+    if (target && target.id !== remId) {
+      refs.push({
+        id: newId(),
+        sourceRemId: remId,
+        targetRemId: target.id,
+        createdAt: now,
+      })
+    }
+  }
+
+  if (refs.length > 0) {
+    await db.remRefs.bulkAdd(refs)
+  }
+}
+
 export async function createRem(params: {
   parentId: string | null
   type: RemType
   content: string
+  portalTargetId?: string | null
   afterOrderKey?: string | null
   beforeOrderKey?: string | null
 }): Promise<Rem> {
@@ -167,10 +202,10 @@ export async function createRem(params: {
     orderKey,
     type: params.type,
     content: params.content,
-    portalTargetId: null,
+    portalTargetId: params.portalTargetId ?? null,
     isPinned: false,
     collapsed: false,
-    tags: [],
+    tags: extractTags(params.content),
     createdAt: Date.now(),
     updatedHlc: nextHlc(),
     deletedAt: null,
@@ -182,6 +217,7 @@ export async function createRem(params: {
     if (rem.parentId) {
       await syncCardsForRem(rem.parentId)
     }
+    await syncRefsForRem(rem.id)
   }
   if (params.parentId) {
     const parent = await db.rems.get(params.parentId)
@@ -193,6 +229,24 @@ export async function createRem(params: {
     }
   }
   return rem
+}
+
+export async function openOrCreateDocumentByTitle(title: string): Promise<string> {
+  const allActive = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const existing = resolveRemByTitle(allActive, title)
+  if (existing) return existing.id
+
+  const doc = await createRem({
+    parentId: null,
+    type: 'document',
+    content: title.trim() || 'Untitled',
+  })
+  await createRem({
+    parentId: doc.id,
+    type: 'bullet',
+    content: '',
+  })
+  return doc.id
 }
 
 export async function insertOutlinePaste(
@@ -264,7 +318,7 @@ export async function insertOutlinePaste(
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
-      tags: [],
+      tags: extractTags(line.content),
       createdAt: now,
       updatedHlc: hlc,
       deletedAt: null,
@@ -285,6 +339,7 @@ export async function insertOutlinePaste(
 
   for (const id of syncIds) {
     await syncCardsForRem(id)
+    await syncRefsForRem(id)
   }
 
   return lastCreatedId
@@ -296,6 +351,7 @@ export async function updateRemContent(id: string, content: string): Promise<voi
 
   await db.rems.update(id, {
     content,
+    tags: extractTags(content),
     updatedHlc: nextHlc(),
   })
 
@@ -304,6 +360,7 @@ export async function updateRemContent(id: string, content: string): Promise<voi
     if (existing.parentId) {
       await syncCardsForRem(existing.parentId)
     }
+    await syncRefsForRem(id)
   }
 }
 

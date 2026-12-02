@@ -8,41 +8,80 @@ interface BulletContentProps {
   isSuspended: boolean
   onStartEdit: () => void
   onOpenConfig: () => void
+  onOpenReference?: (title: string) => void
 }
 
-const CLOZE_SPLIT_REGEX = /(\{\{(?:c\d+::)?[\s\S]+?\}\})/g
+const TOKEN_SPLIT_REGEX =
+  /(\{\{(?:c\d+::)?[\s\S]+?\}\}|\[\[[^\]]+\]\]|(?:^|\s)#[a-zA-Z0-9_-]+)/g
 const CLOZE_INNER_REGEX = /^\{\{(?:c\d+::)?([\s\S]+?)\}\}$/
+const WIKILINK_INNER_REGEX = /^\[\[([^\]]+)\]\]$/
+const TAG_INNER_REGEX = /^(\s*)#([a-zA-Z0-9_-]+)$/
 
-function renderRichPlainText(
+function renderInlineTokens(
   text: string,
   isSuspended: boolean,
   onOpenConfig: () => void,
+  onOpenReference?: (title: string) => void,
 ) {
-  const parts = text.split(CLOZE_SPLIT_REGEX)
+  const parts = text.split(TOKEN_SPLIT_REGEX)
   return parts.map((part, idx) => {
-    const match = part.match(CLOZE_INNER_REGEX)
-    if (!match) {
-      return <span key={idx}>{part}</span>
+    if (!part) return null
+
+    const clozeMatch = part.match(CLOZE_INNER_REGEX)
+    if (clozeMatch) {
+      return (
+        <button
+          key={idx}
+          type="button"
+          title="Click to configure cloze card"
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenConfig()
+          }}
+          className={cn(
+            'inline rounded px-1 py-0.5 mx-0.5 font-medium transition-colors cursor-pointer',
+            isSuspended
+              ? 'bg-muted text-muted-foreground line-through'
+              : 'bg-primary/15 text-foreground hover:bg-primary/25 border border-primary/30',
+          )}
+        >
+          {clozeMatch[1]}
+        </button>
+      )
     }
-    return (
-      <button
-        key={idx}
-        type="button"
-        title="Click to configure cloze card"
-        onClick={(e) => {
-          e.stopPropagation()
-          onOpenConfig()
-        }}
-        className={cn(
-          'inline rounded px-1 py-0.5 mx-0.5 font-medium transition-colors cursor-pointer',
-          isSuspended
-            ? 'bg-muted text-muted-foreground line-through'
-            : 'bg-primary/15 text-foreground hover:bg-primary/25 border border-primary/30',
-        )}
-      >
-        {match[1]}
-      </button>
-    )
+
+    const linkMatch = part.match(WIKILINK_INNER_REGEX)
+    if (linkMatch) {
+      const title = linkMatch[1].trim()
+      return (
+        <button
+          key={idx}
+          type="button"
+          title={`Open [[${title}]]`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenReference?.(title)
+          }}
+          className="inline rounded px-1 py-0.5 mx-0.5 bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 border border-sky-500/30 font-medium transition-colors cursor-pointer"
+        >
+          {title}
+        </button>
+      )
+    }
+
+    const tagMatch = part.match(TAG_INNER_REGEX)
+    if (tagMatch) {
+      return (
+        <span key={idx}>
+          {tagMatch[1]}
+          <span className="inline rounded px-1 py-0.5 bg-muted text-muted-foreground text-xs font-medium">
+            #{tagMatch[2]}
+          </span>
+        </span>
+      )
+    }
+
+    return <span key={idx}>{part}</span>
   })
 }
 
@@ -52,6 +91,7 @@ export function BulletContent({
   isSuspended,
   onStartEdit,
   onOpenConfig,
+  onOpenReference,
 }: BulletContentProps) {
   if (!content) {
     return (
@@ -80,7 +120,14 @@ export function BulletContent({
         onClick={onStartEdit}
         className="flex-1 py-1 text-[15px] leading-relaxed cursor-text whitespace-pre-wrap break-words"
       >
-        <span>{delim.left}</span>{' '}
+        <span>
+          {renderInlineTokens(
+            delim.left,
+            isSuspended,
+            onOpenConfig,
+            onOpenReference,
+          )}
+        </span>{' '}
         <button
           type="button"
           title={
@@ -105,7 +152,17 @@ export function BulletContent({
             <Icon className="size-3.5" />
           )}
         </button>
-        {delim.right && <span> {delim.right}</span>}
+        {delim.right && (
+          <span>
+            {' '}
+            {renderInlineTokens(
+              delim.right,
+              isSuspended,
+              onOpenConfig,
+              onOpenReference,
+            )}
+          </span>
+        )}
       </div>
     )
   }
@@ -115,7 +172,7 @@ export function BulletContent({
       onClick={onStartEdit}
       className="flex-1 py-1 text-[15px] leading-relaxed cursor-text whitespace-pre-wrap break-words"
     >
-      {renderRichPlainText(content, isSuspended, onOpenConfig)}
+      {renderInlineTokens(content, isSuspended, onOpenConfig, onOpenReference)}
     </div>
   )
 }

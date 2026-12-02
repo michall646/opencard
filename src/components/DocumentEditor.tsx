@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowUpRight,
   Ban,
   BookOpen,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
+  Download,
+  FileText,
+  Hash,
   IndentDecrease,
   IndentIncrease,
   Layers,
+  Link2,
   Plus,
+  Trash2,
   ZoomIn,
 } from 'lucide-react'
 import { BulletContent } from '@/components/BulletContent'
@@ -20,19 +26,28 @@ import {
   indentRem,
   insertOutlinePaste,
   moveRemByOffset,
+  openOrCreateDocumentByTitle,
   outdentRem,
   softDeleteRem,
   toggleRemCollapsed,
   updateRemContent,
 } from '@/db/remRepository'
+import {
+  exportRemTreeToMarkdown,
+  exportWorkspaceToJson,
+  exportWorkspaceToMarkdown,
+  triggerFileDownload,
+} from '@/lib/exportWorkspace'
 import { parseOutlinePaste } from '@/lib/pasteParser'
+import { findBacklinks } from '@/lib/referenceParser'
 import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 interface DocumentEditorProps {
   allRems: Rem[]
   allCards: Card[]
+  examPlans: ExamPlan[]
   activeRemId: string | null
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean) => void
@@ -100,6 +115,7 @@ function DocumentTitleInput({
 export function DocumentEditor({
   allRems,
   allCards,
+  examPlans,
   activeRemId,
   onSelectRem,
   onStudyScope,
@@ -107,7 +123,15 @@ export function DocumentEditor({
   const [focusedBulletId, setFocusedBulletId] = useState<string | null>(null)
   const [cursorEndTargetId, setCursorEndTargetId] = useState<string | null>(null)
   const [configRemId, setConfigRemId] = useState<string | null>(null)
+  const [portalPickerOpen, setPortalPickerOpen] = useState(false)
+  const [portalSearch, setPortalSearch] = useState('')
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+
+  const remById = useMemo(
+    () => new Map(allRems.map((r) => [r.id, r])),
+    [allRems],
+  )
 
   const cardsByRem = useMemo(() => {
     const map = new Map<string, Card[]>()
@@ -130,6 +154,25 @@ export function DocumentEditor({
     [allRems, activeRemId],
   )
 
+  const backlinks = useMemo(
+    () => (activeRem ? findBacklinks(allRems, activeRem) : []),
+    [allRems, activeRem],
+  )
+
+  const portalCandidates = useMemo(() => {
+    const q = portalSearch.trim().toLowerCase()
+    return allRems
+      .filter(
+        (r) =>
+          r.deletedAt === null &&
+          r.id !== activeRemId &&
+          (r.type === 'document' || r.type === 'bullet') &&
+          r.content.trim().length > 0 &&
+          (!q || r.content.toLowerCase().includes(q)),
+      )
+      .slice(0, 12)
+  }, [allRems, activeRemId, portalSearch])
+
   const visibleBulletOrder = useMemo(() => {
     const order: string[] = []
     function walk(parentId: string) {
@@ -137,9 +180,11 @@ export function DocumentEditor({
         (r) => r.type === 'bullet' || r.type === 'portal',
       )
       for (const child of children) {
-        order.push(child.id)
-        if (!child.collapsed) {
-          walk(child.id)
+        if (child.type === 'bullet') {
+          order.push(child.id)
+          if (!child.collapsed) {
+            walk(child.id)
+          }
         }
       }
     }
@@ -213,6 +258,23 @@ export function DocumentEditor({
       content: '',
     })
     focusBullet(created.id, true)
+  }
+
+  async function handleInsertPortal(targetRem: Rem) {
+    if (!activeRem) return
+    await createRem({
+      parentId: activeRem.id,
+      type: 'portal',
+      content: '',
+      portalTargetId: targetRem.id,
+    })
+    setPortalPickerOpen(false)
+    setPortalSearch('')
+  }
+
+  async function handleOpenReference(title: string) {
+    const id = await openOrCreateDocumentByTitle(title)
+    onSelectRem(id)
   }
 
   async function handleKeyDown(
@@ -335,7 +397,11 @@ export function DocumentEditor({
     }
   }
 
-  function renderBullets(parentId: string, depth = 0) {
+  function renderBullets(
+    parentId: string,
+    depth = 0,
+    visitedPortals: Set<string> = new Set(),
+  ) {
     const siblings = getActiveChildren(allRems, parentId).filter(
       (r) => r.type === 'bullet' || r.type === 'portal',
     )
@@ -344,6 +410,69 @@ export function DocumentEditor({
     return (
       <div className={cn(depth > 0 && 'ml-5 pl-3 border-l border-border/60')}>
         {siblings.map((rem, idx) => {
+          if (rem.type === 'portal') {
+            const target = rem.portalTargetId
+              ? remById.get(rem.portalTargetId) ?? null
+              : null
+            if (!target || target.deletedAt !== null) {
+              return (
+                <div
+                  key={rem.id}
+                  className="my-2 rounded-lg border border-dashed px-3 py-2 flex items-center justify-between text-xs text-muted-foreground"
+                >
+                  <span>Portal target deleted</span>
+                  <button
+                    type="button"
+                    onClick={() => void softDeleteRem(rem.id)}
+                    className="hover:text-destructive"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )
+            }
+
+            const isCycle = visitedPortals.has(target.id)
+            const nextVisited = new Set(visitedPortals).add(target.id)
+
+            return (
+              <div
+                key={rem.id}
+                className="my-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onSelectRem(target.id)}
+                    className="inline-flex items-center gap-1.5 font-medium text-sky-400 hover:underline cursor-pointer truncate"
+                  >
+                    <Link2 className="size-3.5 shrink-0" />
+                    <span className="truncate">
+                      Portal · {target.content || 'Untitled'}
+                    </span>
+                    <ArrowUpRight className="size-3 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Remove portal"
+                    onClick={() => void softDeleteRem(rem.id)}
+                    className="p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+
+                {isCycle ? (
+                  <p className="text-xs text-muted-foreground italic">
+                    Nested portal cycle hidden
+                  </p>
+                ) : (
+                  <div>{renderBullets(target.id, 0, nextVisited)}</div>
+                )}
+              </div>
+            )
+          }
+
           const children = getActiveChildren(allRems, rem.id).filter(
             (r) => r.type === 'bullet' || r.type === 'portal',
           )
@@ -392,6 +521,7 @@ export function DocumentEditor({
                   <BulletTextInput
                     remId={rem.id}
                     content={rem.content}
+                    allRems={allRems}
                     autoFocusCursorEnd={cursorEndTargetId === rem.id}
                     onRegisterRef={handleRegisterRef}
                     onFocusBullet={handleFocusBullet}
@@ -413,6 +543,7 @@ export function DocumentEditor({
                     onOpenConfig={() =>
                       setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
                     }
+                    onOpenReference={(title) => void handleOpenReference(title)}
                   />
                 )}
 
@@ -456,7 +587,7 @@ export function DocumentEditor({
                 </div>
               )}
 
-              {!rem.collapsed && renderBullets(rem.id, depth + 1)}
+              {!rem.collapsed && renderBullets(rem.id, depth + 1, visitedPortals)}
             </div>
           )
         })}
@@ -496,21 +627,141 @@ export function DocumentEditor({
             </nav>
           )}
 
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <DocumentTitleInput
               key={activeRem.id}
               remId={activeRem.id}
               content={activeRem.content}
             />
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1.5"
-              onClick={() => onStudyScope(activeRem.id, false)}
-            >
-              <BookOpen className="size-3.5" />
-              <span>Study</span>
-            </Button>
+            <div className="flex items-center gap-1.5 shrink-0 relative">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                title="Embed another Rem as a live Portal"
+                onClick={() => {
+                  setExportMenuOpen(false)
+                  setPortalPickerOpen((prev) => !prev)
+                }}
+              >
+                <Link2 className="size-3.5" />
+                <span className="hidden sm:inline">Portal</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                title="Export Markdown or JSON"
+                onClick={() => {
+                  setPortalPickerOpen(false)
+                  setExportMenuOpen((prev) => !prev)
+                }}
+              >
+                <Download className="size-3.5" />
+                <span className="hidden sm:inline">Export</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => onStudyScope(activeRem.id, false)}
+              >
+                <BookOpen className="size-3.5" />
+                <span>Study</span>
+              </Button>
+
+              {portalPickerOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2">
+                  <input
+                    autoFocus
+                    value={portalSearch}
+                    onChange={(e) => setPortalSearch(e.target.value)}
+                    placeholder="Search doc or bullet to embed..."
+                    className="w-full rounded border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                  />
+                  <div className="max-h-48 overflow-y-auto space-y-0.5">
+                    {portalCandidates.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-muted-foreground">
+                        No matching items
+                      </p>
+                    ) : (
+                      portalCandidates.map((cand) => (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() => void handleInsertPortal(cand)}
+                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          {cand.type === 'document' ? (
+                            <FileText className="size-3.5 text-muted-foreground shrink-0" />
+                          ) : (
+                            <Hash className="size-3.5 text-muted-foreground shrink-0" />
+                          )}
+                          <span className="truncate">{cand.content}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {exportMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const md = exportRemTreeToMarkdown(allRems, activeRem)
+                      const slug =
+                        activeRem.content
+                          .trim()
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-') || 'document'
+                      triggerFileDownload(`${slug}.md`, md, 'text/markdown;charset=utf-8')
+                      setExportMenuOpen(false)
+                    }}
+                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                  >
+                    Export Current Doc (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const md = exportWorkspaceToMarkdown(allRems)
+                      triggerFileDownload(
+                        'opencard-workspace.md',
+                        md,
+                        'text/markdown;charset=utf-8',
+                      )
+                      setExportMenuOpen(false)
+                    }}
+                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                  >
+                    Export All Docs (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const json = exportWorkspaceToJson({
+                        rems: allRems,
+                        cards: allCards,
+                        examPlans,
+                      })
+                      triggerFileDownload(
+                        'opencard-backup.json',
+                        json,
+                        'application/json;charset=utf-8',
+                      )
+                      setExportMenuOpen(false)
+                    }}
+                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                  >
+                    Export Full Backup (.json)
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -527,6 +778,39 @@ export function DocumentEditor({
               renderBullets(activeRem.id)
             )}
           </div>
+
+          {/* Backlinks / References */}
+          {backlinks.length > 0 && (
+            <div className="mt-10 border-t pt-5 space-y-2.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                References ({backlinks.length})
+              </div>
+              <div className="space-y-1.5">
+                {backlinks.map((refRem) => {
+                  const trail = buildBreadcrumbs(allRems, refRem.id)
+                  const parentLabel = trail
+                    .slice(0, -1)
+                    .map((t) => t.content || 'Untitled')
+                    .join(' / ')
+                  return (
+                    <button
+                      key={refRem.id}
+                      type="button"
+                      onClick={() => onSelectRem(refRem.id)}
+                      className="w-full rounded-lg border bg-card/50 px-3 py-2 text-left hover:bg-accent/60 transition-colors cursor-pointer space-y-0.5"
+                    >
+                      {parentLabel && (
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {parentLabel}
+                        </div>
+                      )}
+                      <div className="text-sm truncate">{refRem.content}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

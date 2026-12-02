@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import {
+  exportRemTreeToMarkdown,
+  exportWorkspaceToJson,
+} from '@/lib/exportWorkspace'
+import type { Rem } from '@/types/domain'
+
+function makeRem(overrides: Partial<Rem>): Rem {
+  return {
+    id: 'r1',
+    parentId: null,
+    orderKey: 'a0',
+    type: 'bullet',
+    content: '',
+    portalTargetId: null,
+    isPinned: false,
+    collapsed: false,
+    tags: [],
+    createdAt: 0,
+    updatedHlc: '0',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+describe('exportWorkspace', () => {
+  it('exports nested document tree to indented Markdown', () => {
+    const doc = makeRem({ id: 'd1', type: 'document', content: 'Biology' })
+    const b1 = makeRem({ id: 'b1', parentId: 'd1', orderKey: 'a0', content: 'Cell' })
+    const b2 = makeRem({
+      id: 'b2',
+      parentId: 'b1',
+      orderKey: 'a0',
+      content: 'Nucleus :: Stores DNA',
+    })
+
+    const md = exportRemTreeToMarkdown([doc, b1, b2], doc)
+    expect(md).toBe('# Biology\n\n- Cell\n  - Nucleus :: Stores DNA')
+  })
+
+  it('exports active entities to JSON backup', () => {
+    const active = makeRem({ id: 'd1', type: 'document', content: 'Active' })
+    const deleted = makeRem({ id: 'd2', type: 'document', content: 'Gone', deletedAt: 10 })
+
+    const parsed = JSON.parse(
+      exportWorkspaceToJson({ rems: [active, deleted], cards: [], examPlans: [] }),
+    )
+    expect(parsed.app).toBe('openCard')
+    expect(parsed.rems).toHaveLength(1)
+    expect(parsed.rems[0].id).toBe('d1')
+  })
+})
