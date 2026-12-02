@@ -94,6 +94,8 @@ export function App() {
         dailyNewLimit: settings.scheduler.dailyNewLimit,
         dailyReviewLimit: settings.scheduler.dailyReviewLimit,
         reviewOrder: settings.scheduler.reviewOrder,
+        newReviewMix: settings.scheduler.newReviewMix,
+        dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
       }).length,
     [
@@ -105,6 +107,8 @@ export function App() {
       settings.scheduler.dailyNewLimit,
       settings.scheduler.dailyReviewLimit,
       settings.scheduler.reviewOrder,
+      settings.scheduler.newReviewMix,
+      settings.scheduler.dayStartHour,
     ],
   )
 

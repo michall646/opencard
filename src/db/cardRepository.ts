@@ -9,7 +9,47 @@ import {
   type RatingValue,
   type SchedulerPrefs,
 } from '@/lib/fsrsEngine'
-import type { ReviewOrder } from '@/lib/settingsStore'
+import type {
+  LeechAction,
+  NewReviewMix,
+  ReviewOrder,
+} from '@/lib/settingsStore'
+
+export function getLogicalDayStartMs(now: number, dayStartHour = 4): number {
+  const clampedHour = Math.max(0, Math.min(23, Math.floor(dayStartHour)))
+  const d = new Date(now)
+  d.setHours(clampedHour, 0, 0, 0)
+  if (now < d.getTime()) {
+    d.setDate(d.getDate() - 1)
+  }
+  return d.getTime()
+}
+
+function applyNewReviewMix(cards: Card[], mix: NewReviewMix): Card[] {
+  const reviews = cards.filter((c) => c.reps > 0)
+  const fresh = cards.filter((c) => c.reps === 0)
+  if (reviews.length === 0 || fresh.length === 0) return cards
+  if (mix === 'reviews_first') return [...reviews, ...fresh]
+  if (mix === 'new_first') return [...fresh, ...reviews]
+
+  // interleave evenly
+  const result: Card[] = []
+  const total = reviews.length + fresh.length
+  let rIdx = 0
+  let nIdx = 0
+  for (let i = 0; i < total; i++) {
+    const wantNew =
+      nIdx < fresh.length &&
+      (rIdx >= reviews.length ||
+        (nIdx + 1) / (fresh.length + 1) <= (rIdx + 1) / (reviews.length + 1))
+    if (wantNew) {
+      result.push(fresh[nIdx++])
+    } else {
+      result.push(reviews[rIdx++])
+    }
+  }
+  return result
+}
 import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
@@ -152,6 +192,8 @@ export function buildStudyQueue(params: {
   dailyNewLimit?: number
   dailyReviewLimit?: number
   reviewOrder?: ReviewOrder
+  newReviewMix?: NewReviewMix
+  dayStartHour?: number
   todayReviewLogs?: ReviewLog[]
   extraNewLimit?: number
   buriedCardIds?: Set<string>
@@ -164,13 +206,13 @@ export function buildStudyQueue(params: {
   const dailyNewLimit = params.dailyNewLimit ?? 0
   const dailyReviewLimit = params.dailyReviewLimit ?? 0
   const reviewOrder = params.reviewOrder ?? 'due_oldest'
+  const newReviewMix = params.newReviewMix ?? 'reviews_first'
+  const dayStartHour = params.dayStartHour ?? 4
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
 
-  const dayStartDate = new Date(now)
-  dayStartDate.setHours(0, 0, 0, 0)
-  const dayStartMs = dayStartDate.getTime()
+  const dayStartMs = getLogicalDayStartMs(now, dayStartHour)
   const todaysLogs = (params.todayReviewLogs ?? []).filter(
     (l) => l.reviewedAt >= dayStartMs,
   )
@@ -302,7 +344,7 @@ export function buildStudyQueue(params: {
     seenRemIds.add(card.remId)
     queue.push(card)
   }
-  return queue
+  return applyNewReviewMix(queue, newReviewMix)
 }
 
 export async function recordCardReview(
@@ -312,6 +354,7 @@ export async function recordCardReview(
   examConstraint?: ExamScheduleConstraint | null,
   schedulerPrefs?: SchedulerPrefs | null,
   leechThreshold = 0,
+  leechAction: LeechAction = 'suspend',
 ): Promise<{ updatedCard: Card; reviewLogId: string; becameLeech: boolean }> {
   const now = Date.now()
   const { updatedFields, stateBefore, stateAfter } = scheduleCardReview(
@@ -325,6 +368,7 @@ export async function recordCardReview(
   const reviewLogId = newId()
   const becameLeech =
     leechThreshold > 0 && rating === 1 && updatedFields.lapses >= leechThreshold
+  const shouldSuspend = becameLeech && leechAction === 'suspend'
 
   const log: ReviewLog = {
     id: reviewLogId,
@@ -339,14 +383,14 @@ export async function recordCardReview(
   const updatedCard: Card = {
     ...card,
     ...updatedFields,
-    suspended: becameLeech ? true : card.suspended,
+    suspended: shouldSuspend ? true : card.suspended,
     updatedHlc: hlc,
   }
 
   await db.transaction('rw', db.cards, db.reviewLogs, async () => {
     await db.cards.update(card.id, {
       ...updatedFields,
-      suspended: becameLeech ? true : card.suspended,
+      suspended: shouldSuspend ? true : card.suspended,
       updatedHlc: hlc,
     })
     await db.reviewLogs.add(log)

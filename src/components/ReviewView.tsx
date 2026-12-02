@@ -50,8 +50,6 @@ interface RequeueEntry {
   readyAfterStep: number
 }
 
-const IN_SESSION_STEP_MS = 30 * 60_000
-
 export function ReviewView({
   allRems,
   allCards,
@@ -77,6 +75,9 @@ export function ReviewView({
   const [renderNow] = useState(() => Date.now())
   const shownAtRef = useRef<number>(0)
 
+  const inSessionStepMs =
+    Math.max(1, settings.scheduler.inSessionLimitMinutes) * 60_000
+
   const requeueIdSet = useMemo(
     () => new Set(sessionRequeue.map((r) => r.cardId)),
     [sessionRequeue],
@@ -94,6 +95,8 @@ export function ReviewView({
       dailyNewLimit: settings.scheduler.dailyNewLimit,
       dailyReviewLimit: settings.scheduler.dailyReviewLimit,
       reviewOrder: settings.scheduler.reviewOrder,
+      newReviewMix: settings.scheduler.newReviewMix,
+      dayStartHour: settings.scheduler.dayStartHour,
       todayReviewLogs: reviewLogs,
       extraNewLimit,
       buriedCardIds: buriedIds,
@@ -112,6 +115,8 @@ export function ReviewView({
     settings.scheduler.dailyNewLimit,
     settings.scheduler.dailyReviewLimit,
     settings.scheduler.reviewOrder,
+    settings.scheduler.newReviewMix,
+    settings.scheduler.dayStartHour,
     extraNewLimit,
     buriedIds,
     requeueIdSet,
@@ -208,6 +213,7 @@ export function ReviewView({
         activeExamForCard,
         settings.scheduler,
         settings.scheduler.leechThreshold,
+        settings.scheduler.leechAction,
       )
 
       const nextStep = stepCount + 1
@@ -227,7 +233,7 @@ export function ReviewView({
       const staysInSession =
         !cramMode &&
         !updatedCard.suspended &&
-        (rating === 1 || updatedCard.dueAt <= now + IN_SESSION_STEP_MS)
+        (rating === 1 || updatedCard.dueAt <= now + inSessionStepMs)
 
       setSessionRequeue((prev) => {
         const filtered = prev.filter((item) => item.cardId !== currentCard.id)
@@ -246,6 +252,7 @@ export function ReviewView({
       currentCard,
       activeExamForCard,
       settings.scheduler,
+      inSessionStepMs,
       stepCount,
       sessionRequeue,
       cramMode,
@@ -494,6 +501,12 @@ export function ReviewView({
                       Re-learning
                     </span>
                   )}
+                  {settings.scheduler.leechThreshold > 0 &&
+                    currentCard.lapses >= settings.scheduler.leechThreshold && (
+                      <span className="rounded border px-1.5 py-0.5 text-[10px] text-destructive border-destructive/40">
+                        Leech ({currentCard.lapses})
+                      </span>
+                    )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <span className="uppercase tracking-wider text-[10px] border rounded px-1.5 py-0.5">

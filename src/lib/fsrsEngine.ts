@@ -308,6 +308,18 @@ export function scheduleCardReview(
 export function simulateSampleProgression(
   prefs: Partial<SchedulerPrefs>,
 ): string[] {
+  return simulateSchedulerPreview(prefs).goodPath.map((s) => s.interval)
+}
+
+export interface SchedulerPreviewResult {
+  firstReview: Array<{ label: 'Forgot' | 'Hard' | 'Good' | 'Easy'; interval: string }>
+  goodPath: Array<{ interval: string; phase: 'learning' | 'review' }>
+  workloadHint: string
+}
+
+export function simulateSchedulerPreview(
+  prefs: Partial<SchedulerPrefs>,
+): SchedulerPreviewResult {
   let now = 1_700_000_000_000
   let card: Card = {
     id: 'sample',
@@ -323,13 +335,41 @@ export function simulateSampleProgression(
     deletedAt: null,
   }
 
-  const intervals: string[] = []
   const noFuzzPrefs = { ...prefs, enableFuzz: false }
+  const firstOptions = previewCardRatings(card, now, null, noFuzzPrefs)
+  const firstReview = firstOptions.map((opt) => ({
+    label: opt.label,
+    interval: opt.intervalLabel,
+  }))
+
+  const goodPath: Array<{ interval: string; phase: 'learning' | 'review' }> = []
   for (let i = 0; i < 4; i++) {
-    const { updatedFields } = scheduleCardReview(card, 3, now, null, noFuzzPrefs)
-    intervals.push(formatInterval(Math.max(60_000, updatedFields.dueAt - now)))
+    const { updatedFields, stateAfter } = scheduleCardReview(
+      card,
+      3,
+      now,
+      null,
+      noFuzzPrefs,
+    )
+    goodPath.push({
+      interval: formatInterval(Math.max(60_000, updatedFields.dueAt - now)),
+      phase: stateAfter === 'review' ? 'review' : 'learning',
+    })
     card = { ...card, ...updatedFields }
     now = updatedFields.dueAt
   }
-  return intervals
+
+  const r = prefs.requestRetention ?? 0.9
+  let workloadHint = 'Baseline review volume (90%)'
+  if (r <= 0.85) workloadHint = 'Lighter workload (~0.6–0.7× reviews vs 90%)'
+  else if (r <= 0.88) workloadHint = 'Moderate workload (~0.8× reviews vs 90%)'
+  else if (r >= 0.96) workloadHint = 'Very heavy workload (~2.2×+ reviews vs 90%)'
+  else if (r >= 0.93) workloadHint = 'Heavier workload (~1.5–1.8× reviews vs 90%)'
+  else if (r >= 0.91) workloadHint = 'Slightly above baseline (~1.2× reviews vs 90%)'
+
+  return {
+    firstReview,
+    goodPath,
+    workloadHint,
+  }
 }

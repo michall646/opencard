@@ -3,6 +3,8 @@ export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
 export type SupportedLocale = 'en' | 'pl' | 'de' | 'es' | 'fr'
 export type ReviewOrder = 'due_oldest' | 'shortest_interval' | 'random'
+export type NewReviewMix = 'reviews_first' | 'new_first' | 'interleave'
+export type LeechAction = 'suspend' | 'warn'
 
 export interface SchedulerSettings {
   requestRetention: number
@@ -15,7 +17,11 @@ export interface SchedulerSettings {
   dailyNewLimit: number
   dailyReviewLimit: number
   reviewOrder: ReviewOrder
+  newReviewMix: NewReviewMix
+  dayStartHour: number
   leechThreshold: number
+  leechAction: LeechAction
+  inSessionLimitMinutes: number
   customWeights: string
 }
 
@@ -62,11 +68,71 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dailyNewLimit: 0,
     dailyReviewLimit: 0,
     reviewOrder: 'due_oldest',
+    newReviewMix: 'reviews_first',
+    dayStartHour: 4,
     leechThreshold: 8,
+    leechAction: 'suspend',
+    inSessionLimitMinutes: 30,
     customWeights: '',
   },
   language: 'en',
 }
+
+export interface SchedulerPreset {
+  id: string
+  label: string
+  description: string
+  patch: Partial<SchedulerSettings>
+}
+
+export const SCHEDULER_PRESETS: SchedulerPreset[] = [
+  {
+    id: 'balanced',
+    label: 'Balanced (90%)',
+    description: 'Standard FSRS + 1m, 10m steps',
+    patch: {
+      requestRetention: 0.9,
+      enableShortTerm: true,
+      learningSteps: '1m, 10m',
+      relearningSteps: '10m',
+      burySiblings: true,
+    },
+  },
+  {
+    id: 'light',
+    label: 'Light (85%)',
+    description: 'Fewer reviews, longer intervals',
+    patch: {
+      requestRetention: 0.85,
+      enableShortTerm: true,
+      learningSteps: '10m',
+      relearningSteps: '10m',
+      burySiblings: true,
+    },
+  },
+  {
+    id: 'high_recall',
+    label: 'High Recall (94%)',
+    description: 'Tighter reviews for intense study',
+    patch: {
+      requestRetention: 0.94,
+      enableShortTerm: true,
+      learningSteps: '1m, 10m, 1d',
+      relearningSteps: '5m, 20m',
+      burySiblings: true,
+    },
+  },
+  {
+    id: 'pure_fsrs',
+    label: 'Pure FSRS',
+    description: 'No short-term intra-day steps',
+    patch: {
+      requestRetention: 0.9,
+      enableShortTerm: false,
+      burySiblings: true,
+    },
+  },
+]
 
 export type StepUnitToken = `${number}${'m' | 'h' | 'd'}`
 
@@ -92,6 +158,20 @@ export function parseStepUnits(raw: string): StepUnitToken[] {
   return valid
 }
 
+export function formatStepsSummary(raw: string, enabled: boolean): string {
+  if (!enabled) {
+    return 'Short-term steps disabled: first Good immediately graduates to multi-day FSRS.'
+  }
+  const steps = parseStepUnits(raw)
+  if (steps.length === 0) {
+    return 'Enter valid durations like 1m, 10m (m = min, h = hours, d = days).'
+  }
+  if (steps.length === 1) {
+    return `Good checks once at ${steps[0]}, then graduates to multi-day FSRS. Easy skips straight to FSRS.`
+  }
+  return `Good steps ${steps.join(' → ')}, then graduates to multi-day FSRS. Easy skips straight to FSRS.`
+}
+
 export function parseCustomWeights(raw: string): number[] | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
@@ -105,6 +185,35 @@ export function parseCustomWeights(raw: string): number[] | null {
     return null
   }
   return nums
+}
+
+export function inspectCustomWeights(raw: string): {
+  empty: boolean
+  valid: boolean
+  count: number
+  label: string
+} {
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    return { empty: true, valid: true, count: 0, label: 'Using FSRS-6 defaults' }
+  }
+  const parsed = parseCustomWeights(trimmed)
+  if (!parsed) {
+    const roughCount = trimmed.split(/[,\s]+/).filter(Boolean).length
+    return {
+      empty: false,
+      valid: false,
+      count: roughCount,
+      label: `Invalid (${roughCount} values; need 17, 19, or 21 numbers)`,
+    }
+  }
+  const ver =
+    parsed.length >= 21
+      ? 'FSRS-6 (21 weights)'
+      : parsed.length >= 19
+        ? 'FSRS-5 (19 weights)'
+        : 'FSRS-4.5 (17 weights)'
+  return { empty: false, valid: true, count: parsed.length, label: ver }
 }
 
 export function loadAppSettings(): AppSettings {
