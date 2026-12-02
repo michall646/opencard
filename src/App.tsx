@@ -91,8 +91,21 @@ export function App() {
         allCards,
         activeExamPlans,
         burySiblings: settings.scheduler.burySiblings,
+        dailyNewLimit: settings.scheduler.dailyNewLimit,
+        dailyReviewLimit: settings.scheduler.dailyReviewLimit,
+        reviewOrder: settings.scheduler.reviewOrder,
+        todayReviewLogs: reviewLogs,
       }).length,
-    [allRems, allCards, activeExamPlans, settings.scheduler.burySiblings],
+    [
+      allRems,
+      allCards,
+      activeExamPlans,
+      reviewLogs,
+      settings.scheduler.burySiblings,
+      settings.scheduler.dailyNewLimit,
+      settings.scheduler.dailyReviewLimit,
+      settings.scheduler.reviewOrder,
+    ],
   )
 
   const isDark = resolveIsDark(settings.appearance.theme)
@@ -343,6 +356,7 @@ export function App() {
           <ReviewView
             allRems={allRems}
             allCards={allCards}
+            reviewLogs={reviewLogs}
             activeExamPlans={activeExamPlans}
             settings={settings}
             scopeRemId={view.scopeRemId}

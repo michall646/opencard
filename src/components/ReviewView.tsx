@@ -23,11 +23,12 @@ import { t } from '@/lib/i18n'
 import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, ExamPlan, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 interface ReviewViewProps {
   allRems: Rem[]
   allCards: Card[]
+  reviewLogs: ReviewLog[]
   activeExamPlans: ExamPlan[]
   settings: AppSettings
   scopeRemId: string | null
@@ -54,6 +55,7 @@ const IN_SESSION_STEP_MS = 30 * 60_000
 export function ReviewView({
   allRems,
   allCards,
+  reviewLogs,
   activeExamPlans,
   settings,
   scopeRemId,
@@ -89,6 +91,10 @@ export function ReviewView({
       focusedExamPlan,
       cramMode,
       burySiblings: settings.scheduler.burySiblings,
+      dailyNewLimit: settings.scheduler.dailyNewLimit,
+      dailyReviewLimit: settings.scheduler.dailyReviewLimit,
+      reviewOrder: settings.scheduler.reviewOrder,
+      todayReviewLogs: reviewLogs,
       extraNewLimit,
       buriedCardIds: buriedIds,
       excludeCardIds: requeueIdSet,
@@ -97,11 +103,15 @@ export function ReviewView({
   }, [
     allRems,
     allCards,
+    reviewLogs,
     scopeRemId,
     activeExamPlans,
     focusedExamPlan,
     cramMode,
     settings.scheduler.burySiblings,
+    settings.scheduler.dailyNewLimit,
+    settings.scheduler.dailyReviewLimit,
+    settings.scheduler.reviewOrder,
     extraNewLimit,
     buriedIds,
     requeueIdSet,
@@ -197,6 +207,7 @@ export function ReviewView({
         elapsedMs,
         activeExamForCard,
         settings.scheduler,
+        settings.scheduler.leechThreshold,
       )
 
       const nextStep = stepCount + 1
@@ -215,6 +226,7 @@ export function ReviewView({
 
       const staysInSession =
         !cramMode &&
+        !updatedCard.suspended &&
         (rating === 1 || updatedCard.dueAt <= now + IN_SESSION_STEP_MS)
 
       setSessionRequeue((prev) => {

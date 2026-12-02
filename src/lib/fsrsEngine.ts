@@ -4,6 +4,7 @@ import {
   Rating,
   State,
   type Card as FsrsCard,
+  type FSRSParameters,
   type Grade,
 } from 'ts-fsrs'
 import {
@@ -11,6 +12,11 @@ import {
   getCardFinalReviewSlotMs,
   getExamTargetRetention,
 } from '@/lib/examScheduler'
+import {
+  parseCustomWeights,
+  parseStepUnits,
+  type SchedulerSettings,
+} from '@/lib/settingsStore'
 import type { Card, ExamIntensity, FsrsCardState } from '@/types/domain'
 
 const defaultScheduler = fsrs({
@@ -33,26 +39,45 @@ const examSchedulers: Record<ExamIntensity, ReturnType<typeof fsrs>> = {
   }),
 }
 
-export interface SchedulerPrefs {
-  requestRetention: number
-  maximumInterval: number
-  enableFuzz: boolean
-}
+export type SchedulerPrefs = Pick<
+  SchedulerSettings,
+  | 'requestRetention'
+  | 'maximumInterval'
+  | 'enableFuzz'
+  | 'enableShortTerm'
+  | 'learningSteps'
+  | 'relearningSteps'
+  | 'customWeights'
+>
 
 function getScheduler(
   now: number,
   exam?: ExamScheduleConstraint | null,
-  prefs?: SchedulerPrefs | null,
+  prefs?: Partial<SchedulerPrefs> | null,
 ): ReturnType<typeof fsrs> {
   if (exam && exam.examDate > now) {
     return examSchedulers[exam.intensity]
   }
   if (prefs) {
-    return fsrs({
-      request_retention: prefs.requestRetention,
-      maximum_interval: prefs.maximumInterval,
-      enable_fuzz: prefs.enableFuzz,
-    })
+    const params: Partial<FSRSParameters> = {
+      request_retention: prefs.requestRetention ?? 0.9,
+      maximum_interval: prefs.maximumInterval ?? 36500,
+      enable_fuzz: prefs.enableFuzz ?? false,
+      enable_short_term: prefs.enableShortTerm ?? true,
+    }
+    if (prefs.learningSteps !== undefined) {
+      const steps = parseStepUnits(prefs.learningSteps)
+      if (steps.length > 0) params.learning_steps = steps
+    }
+    if (prefs.relearningSteps !== undefined) {
+      const reSteps = parseStepUnits(prefs.relearningSteps)
+      if (reSteps.length > 0) params.relearning_steps = reSteps
+    }
+    if (prefs.customWeights) {
+      const weights = parseCustomWeights(prefs.customWeights)
+      if (weights) params.w = weights
+    }
+    return fsrs(params)
   }
   return defaultScheduler
 }
@@ -156,13 +181,6 @@ export function formatInterval(ms: number): string {
   return `${years}y`
 }
 
-/**
- * In RemNote's 3-phase Exam Scheduler:
- * - During Learning / Practice: FSRS runs with higher retention, and intervals
- *   that would overshoot the Final Review Period are pulled into a distributed
- *   Final Review slot right before the exam.
- * - During Final Review: passing a card schedules naturally past exam day.
- */
 export function clampDueDateForExam(
   cardId: string,
   rawDueAt: number,
@@ -175,13 +193,10 @@ export function clampDueDateForExam(
   }
 
   const phases = computeExamPhases(now, exam.examDate)
-
-  // Once already in the Final Review window, don't loop cards repeatedly before exam day
   if (now >= phases.finalReviewStartMs) {
     return { dueAt: rawDueAt, clamped: false }
   }
 
-  // Only clamp if FSRS schedules past the Final Review window
   if (rawDueAt > phases.finalReviewEndMs) {
     const slotMs = getCardFinalReviewSlotMs(cardId, phases)
     const target =
@@ -198,7 +213,7 @@ export function previewCardRatings(
   card: Card,
   now = Date.now(),
   exam?: ExamScheduleConstraint | null,
-  prefs?: SchedulerPrefs | null,
+  prefs?: Partial<SchedulerPrefs> | null,
 ): RatingOption[] {
   const activeScheduler = getScheduler(now, exam, prefs)
   const preview = activeScheduler.repeat(toFsrsCard(card), new Date(now))
@@ -232,7 +247,7 @@ export function scheduleCardReview(
   rating: RatingValue,
   now = Date.now(),
   exam?: ExamScheduleConstraint | null,
-  prefs?: SchedulerPrefs | null,
+  prefs?: Partial<SchedulerPrefs> | null,
 ): {
   updatedFields: Pick<
     Card,
@@ -284,4 +299,37 @@ export function scheduleCardReview(
       lastReviewedAt: now,
     },
   }
+}
+
+/**
+ * Simulates 4 consecutive "Good" ratings on a fresh card to preview
+ * how current scheduler parameters space out intervals.
+ */
+export function simulateSampleProgression(
+  prefs: Partial<SchedulerPrefs>,
+): string[] {
+  let now = 1_700_000_000_000
+  let card: Card = {
+    id: 'sample',
+    remId: 'sample',
+    cardType: 'basic',
+    direction: 'forward',
+    clozeIndex: null,
+    prompt: 'Q',
+    answer: 'A',
+    ...createInitialCardSchedule(now),
+    suspended: false,
+    updatedHlc: '0',
+    deletedAt: null,
+  }
+
+  const intervals: string[] = []
+  const noFuzzPrefs = { ...prefs, enableFuzz: false }
+  for (let i = 0; i < 4; i++) {
+    const { updatedFields } = scheduleCardReview(card, 3, now, null, noFuzzPrefs)
+    intervals.push(formatInterval(Math.max(60_000, updatedFields.dueAt - now)))
+    card = { ...card, ...updatedFields }
+    now = updatedFields.dueAt
+  }
+  return intervals
 }

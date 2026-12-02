@@ -22,11 +22,15 @@ import {
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
+import { simulateSampleProgression } from '@/lib/fsrsEngine'
 import {
   DEFAULT_SETTINGS,
+  parseCustomWeights,
+  parseStepUnits,
   type AppSettings,
   type EditorDensity,
   type EditorFont,
+  type ReviewOrder,
   type SupportedLocale,
   type ThemeMode,
 } from '@/lib/settingsStore'
@@ -88,6 +92,27 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [showAdvancedFsrs, setShowAdvancedFsrs] = useState(false)
+
+  const sampleProgression = useMemo(
+    () => simulateSampleProgression(settings.scheduler),
+    [settings.scheduler],
+  )
+
+  const parsedLearningSteps = useMemo(
+    () => parseStepUnits(settings.scheduler.learningSteps),
+    [settings.scheduler.learningSteps],
+  )
+  const parsedRelearningSteps = useMemo(
+    () => parseStepUnits(settings.scheduler.relearningSteps),
+    [settings.scheduler.relearningSteps],
+  )
+  const customWeightsValid = useMemo(
+    () =>
+      !settings.scheduler.customWeights.trim() ||
+      parseCustomWeights(settings.scheduler.customWeights) !== null,
+    [settings.scheduler.customWeights],
+  )
 
   const stats = useMemo(() => {
     const docs = allRems.filter(
@@ -470,114 +495,406 @@ export function SettingsModal({
 
             {tab === 'scheduler' && (
               <div className="space-y-5">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-muted-foreground">
-                      FSRS Target Retention
-                    </span>
-                    <span className="font-semibold tabular-nums">
-                      {Math.round(settings.scheduler.requestRetention * 100)}%
-                    </span>
+                {/* Live Interval Preview */}
+                <div className="rounded-lg border bg-card/60 p-3 space-y-1">
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    Live Schedule Preview (4× &quot;Good&quot; on new card)
                   </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={0.97}
-                    step={0.01}
-                    value={settings.scheduler.requestRetention}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        scheduler: {
-                          ...settings.scheduler,
-                          requestRetention: Number(e.target.value),
-                        },
-                      })
-                    }
-                    className="w-full accent-primary"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Higher retention schedules shorter intervals and more frequent
-                    reviews. Default is 90%.
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
+                    {sampleProgression.map((step, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1.5">
+                        {idx > 0 && (
+                          <span className="text-muted-foreground">→</span>
+                        )}
+                        <span className="rounded border bg-background px-2 py-0.5 tabular-nums">
+                          {step}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
-                <label className="block space-y-1">
+                {/* Retention & Max Interval */}
+                <div className="grid sm:grid-cols-2 gap-4 items-end">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-muted-foreground">
+                        Target Retention
+                      </span>
+                      <span className="font-semibold tabular-nums">
+                        {(settings.scheduler.requestRetention * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={0.7}
+                        max={0.99}
+                        step={0.005}
+                        value={settings.scheduler.requestRetention}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...settings,
+                            scheduler: {
+                              ...settings.scheduler,
+                              requestRetention: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="flex-1 accent-primary"
+                      />
+                      <input
+                        type="number"
+                        min={0.7}
+                        max={0.99}
+                        step={0.01}
+                        value={settings.scheduler.requestRetention}
+                        onChange={(e) => {
+                          const v = Math.min(
+                            0.99,
+                            Math.max(0.7, Number(e.target.value) || 0.9),
+                          )
+                          onUpdateSettings({
+                            ...settings,
+                            scheduler: {
+                              ...settings.scheduler,
+                              requestRetention: v,
+                            },
+                          })
+                        }}
+                        className="w-20 rounded-md border bg-background px-2 py-1 text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Maximum Interval (days)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={36500}
+                      value={settings.scheduler.maximumInterval}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            maximumInterval: Math.max(
+                              1,
+                              Math.min(36500, Number(e.target.value) || 36500),
+                            ),
+                          },
+                        })
+                      }
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+                </div>
+
+                {/* Learning & Relearning Steps */}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-muted-foreground">
+                        Learning Steps (e.g. 1m, 10m)
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[10px]',
+                          parsedLearningSteps.length > 0
+                            ? 'text-emerald-500'
+                            : 'text-destructive',
+                        )}
+                      >
+                        {parsedLearningSteps.length > 0
+                          ? `${parsedLearningSteps.length} step(s)`
+                          : 'Invalid'}
+                      </span>
+                    </div>
+                    <input
+                      value={settings.scheduler.learningSteps}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            learningSteps: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="1m, 10m"
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-muted-foreground">
+                        Relearning Steps (on Forgot)
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[10px]',
+                          parsedRelearningSteps.length > 0
+                            ? 'text-emerald-500'
+                            : 'text-destructive',
+                        )}
+                      >
+                        {parsedRelearningSteps.length > 0
+                          ? `${parsedRelearningSteps.length} step(s)`
+                          : 'Invalid'}
+                      </span>
+                    </div>
+                    <input
+                      value={settings.scheduler.relearningSteps}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            relearningSteps: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="10m"
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+                </div>
+
+                {/* Daily Limits & Leech */}
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Daily New Limit (0 = ∞)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      value={settings.scheduler.dailyNewLimit}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            dailyNewLimit: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Daily Review Limit (0 = ∞)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      value={settings.scheduler.dailyReviewLimit}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            dailyReviewLimit: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Leech Suspend (0 = off)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={settings.scheduler.leechThreshold}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            leechThreshold: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </label>
+                </div>
+
+                {/* Queue Order */}
+                <div className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">
-                    Maximum Interval (days)
+                    Queue Sort Order
                   </span>
-                  <input
-                    type="number"
-                    min={7}
-                    max={36500}
-                    value={settings.scheduler.maximumInterval}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        scheduler: {
-                          ...settings.scheduler,
-                          maximumInterval: Math.max(
-                            7,
-                            Math.min(36500, Number(e.target.value) || 36500),
-                          ),
-                        },
-                      })
-                    }
-                    className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
-                  <div>
-                    <div className="text-xs font-medium">
-                      Bury sibling cards until tomorrow
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Avoids showing forward &amp; reverse (or c1 &amp; c2) from the
-                      same bullet in one session.
-                    </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        ['due_oldest', 'Most Overdue'],
+                        ['shortest_interval', 'Shortest Interval'],
+                        ['random', 'Random'],
+                      ] as Array<[ReviewOrder, string]>
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            scheduler: {
+                              ...settings.scheduler,
+                              reviewOrder: val,
+                            },
+                          })
+                        }
+                        className={cn(
+                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                          settings.scheduler.reviewOrder === val
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-background text-muted-foreground hover:bg-accent',
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.scheduler.burySiblings}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        scheduler: {
-                          ...settings.scheduler,
-                          burySiblings: e.target.checked,
-                        },
-                      })
-                    }
-                    className="accent-primary size-4"
-                  />
-                </label>
+                </div>
 
-                <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
-                  <div>
-                    <div className="text-xs font-medium">
-                      Enable FSRS interval fuzzing
+                {/* Toggles */}
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-medium">
+                        Enable short-term intra-day steps
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Applies learning/relearning steps before graduating to full
+                        day intervals.
+                      </div>
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Slightly randomizes long intervals to avoid large review
-                      spikes on the same day.
+                    <input
+                      type="checkbox"
+                      checked={settings.scheduler.enableShortTerm}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            enableShortTerm: e.target.checked,
+                          },
+                        })
+                      }
+                      className="accent-primary size-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-medium">
+                        Bury sibling cards until tomorrow
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Avoids showing forward &amp; reverse (or c1 &amp; c2) from
+                        the same bullet in one session.
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.scheduler.enableFuzz}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        scheduler: {
-                          ...settings.scheduler,
-                          enableFuzz: e.target.checked,
-                        },
-                      })
-                    }
-                    className="accent-primary size-4"
-                  />
-                </label>
+                    <input
+                      type="checkbox"
+                      checked={settings.scheduler.burySiblings}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            burySiblings: e.target.checked,
+                          },
+                        })
+                      }
+                      className="accent-primary size-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-medium">
+                        Enable FSRS interval fuzzing
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Slightly randomizes long intervals to prevent review
+                        clustering.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.scheduler.enableFuzz}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          scheduler: {
+                            ...settings.scheduler,
+                            enableFuzz: e.target.checked,
+                          },
+                        })
+                      }
+                      className="accent-primary size-4"
+                    />
+                  </label>
+                </div>
+
+                {/* Advanced FSRS Weights */}
+                <div className="space-y-2 border-t pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedFsrs((p) => !p)}
+                    className="text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {showAdvancedFsrs
+                      ? '▾ Hide Advanced FSRS Weights (w)'
+                      : '▸ Advanced: Custom FSRS Weights (w)'}
+                  </button>
+
+                  {showAdvancedFsrs && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted-foreground">
+                          Paste 17–21 comma-separated weights (leave blank for
+                          FSRS-6 defaults)
+                        </span>
+                        {!customWeightsValid && (
+                          <span className="text-destructive">
+                            Requires ≥17 numbers
+                          </span>
+                        )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={settings.scheduler.customWeights}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...settings,
+                            scheduler: {
+                              ...settings.scheduler,
+                              customWeights: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder="0.212, 1.2931, 2.3065, ..."
+                        className="w-full rounded-md border bg-background p-2 text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
+                      />
+                    </div>
+                  )}
+                </div>
 
                 <Button
                   variant="outline"

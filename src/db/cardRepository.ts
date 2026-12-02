@@ -1,5 +1,6 @@
 import { db } from '@/db/database'
 import { parseRemToCards } from '@/lib/cardParser'
+import { shuffleArray } from '@/lib/examEngine'
 import { selectDailyExamCards } from '@/lib/examScheduler'
 import {
   createInitialCardSchedule,
@@ -8,6 +9,7 @@ import {
   type RatingValue,
   type SchedulerPrefs,
 } from '@/lib/fsrsEngine'
+import type { ReviewOrder } from '@/lib/settingsStore'
 import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
@@ -147,6 +149,10 @@ export function buildStudyQueue(params: {
   focusedExamPlan?: ExamPlan | null
   cramMode?: boolean
   burySiblings?: boolean
+  dailyNewLimit?: number
+  dailyReviewLimit?: number
+  reviewOrder?: ReviewOrder
+  todayReviewLogs?: ReviewLog[]
   extraNewLimit?: number
   buriedCardIds?: Set<string>
   excludeCardIds?: Set<string>
@@ -155,9 +161,23 @@ export function buildStudyQueue(params: {
   const now = params.now ?? Date.now()
   const cramMode = params.cramMode ?? false
   const burySiblings = params.burySiblings ?? true
+  const dailyNewLimit = params.dailyNewLimit ?? 0
+  const dailyReviewLimit = params.dailyReviewLimit ?? 0
+  const reviewOrder = params.reviewOrder ?? 'due_oldest'
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
+
+  const dayStartDate = new Date(now)
+  dayStartDate.setHours(0, 0, 0, 0)
+  const dayStartMs = dayStartDate.getTime()
+  const todaysLogs = (params.todayReviewLogs ?? []).filter(
+    (l) => l.reviewedAt >= dayStartMs,
+  )
+  const newSeenToday = new Set(
+    todaysLogs.filter((l) => l.stateBefore === 'new').map((l) => l.cardId),
+  ).size
+  const reviewsDoneToday = todaysLogs.length
 
   if (params.focusedExamPlan) {
     const scopedCards = getCardsInScope(
@@ -227,7 +247,7 @@ export function buildStudyQueue(params: {
     for (const id of alloc.newQuotaIds) examAllowedCardIds.add(id)
   }
 
-  const candidates = params.allCards
+  let candidates = params.allCards
     .filter((card) => {
       if (card.deletedAt !== null || card.suspended) return false
       if (buried.has(card.id) || excluded.has(card.id)) return false
@@ -245,14 +265,40 @@ export function buildStudyQueue(params: {
       }
       return card.dueAt <= now
     })
-    .sort((a, b) => a.dueAt - b.dueAt)
 
-  if (cramMode || !burySiblings) return candidates
+  if (reviewOrder === 'shortest_interval') {
+    candidates = [...candidates].sort(
+      (a, b) => a.scheduledDays - b.scheduledDays || a.dueAt - b.dueAt,
+    )
+  } else if (reviewOrder === 'random') {
+    candidates = shuffleArray(candidates)
+  } else {
+    candidates = [...candidates].sort((a, b) => a.dueAt - b.dueAt)
+  }
+
+  if (cramMode) return candidates
 
   const seenRemIds = new Set<string>()
   const queue: Card[] = []
+  let newRemaining =
+    dailyNewLimit > 0 ? Math.max(0, dailyNewLimit - newSeenToday) : Infinity
+  const reviewRemaining =
+    dailyReviewLimit > 0
+      ? Math.max(0, dailyReviewLimit - reviewsDoneToday)
+      : Infinity
+
   for (const card of candidates) {
-    if (seenRemIds.has(card.remId)) continue
+    if (queue.length >= reviewRemaining) break
+    if (burySiblings && seenRemIds.has(card.remId)) continue
+
+    const isNewNonExam =
+      card.reps === 0 &&
+      !findSoonestExamForRem(card.remId, params.allRems, activeUpcomingPlans, now)
+    if (isNewNonExam) {
+      if (newRemaining <= 0) continue
+      newRemaining -= 1
+    }
+
     seenRemIds.add(card.remId)
     queue.push(card)
   }
@@ -265,7 +311,8 @@ export async function recordCardReview(
   elapsedMs: number,
   examConstraint?: ExamScheduleConstraint | null,
   schedulerPrefs?: SchedulerPrefs | null,
-): Promise<{ updatedCard: Card; reviewLogId: string }> {
+  leechThreshold = 0,
+): Promise<{ updatedCard: Card; reviewLogId: string; becameLeech: boolean }> {
   const now = Date.now()
   const { updatedFields, stateBefore, stateAfter } = scheduleCardReview(
     card,
@@ -276,6 +323,8 @@ export async function recordCardReview(
   )
   const hlc = nextHlc()
   const reviewLogId = newId()
+  const becameLeech =
+    leechThreshold > 0 && rating === 1 && updatedFields.lapses >= leechThreshold
 
   const log: ReviewLog = {
     id: reviewLogId,
@@ -290,18 +339,20 @@ export async function recordCardReview(
   const updatedCard: Card = {
     ...card,
     ...updatedFields,
+    suspended: becameLeech ? true : card.suspended,
     updatedHlc: hlc,
   }
 
   await db.transaction('rw', db.cards, db.reviewLogs, async () => {
     await db.cards.update(card.id, {
       ...updatedFields,
+      suspended: becameLeech ? true : card.suspended,
       updatedHlc: hlc,
     })
     await db.reviewLogs.add(log)
   })
 
-  return { updatedCard, reviewLogId }
+  return { updatedCard, reviewLogId, becameLeech }
 }
 
 export async function setRemCardsSuspended(
