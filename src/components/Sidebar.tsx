@@ -12,6 +12,7 @@ import {
   Pin,
   Plus,
   Search,
+  Settings,
   Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,8 @@ import {
   toggleRemPinned,
   updateRemContent,
 } from '@/db/remRepository'
+import { t } from '@/lib/i18n'
+import type { AppSettings } from '@/lib/settingsStore'
 import { collectSubtreeIds, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Rem } from '@/types/domain'
@@ -32,11 +35,13 @@ interface SidebarProps {
   dueCount: number
   activeRemId: string | null
   activeMode: 'editor' | 'study' | 'exam'
+  settings: AppSettings
   onSelectRem: (id: string) => void
   onDeletedActiveRem: (deletedSubtreeIds: Set<string>) => void
   onOpenStudy: (scopeRemId: string | null) => void
   onOpenExam: () => void
   onOpenSearch: () => void
+  onOpenSettings: () => void
   onCloseMobile?: () => void
 }
 
@@ -45,11 +50,13 @@ export function Sidebar({
   dueCount,
   activeRemId,
   activeMode,
+  settings,
   onSelectRem,
   onDeletedActiveRem,
   onOpenStudy,
   onOpenExam,
   onOpenSearch,
+  onOpenSettings,
   onCloseMobile,
 }: SidebarProps) {
   const [creatingInParent, setCreatingInParent] = useState<{
@@ -305,7 +312,7 @@ export function Sidebar({
         >
           <span className="flex items-center gap-2">
             <BookOpen className="size-4" />
-            <span>Flashcards</span>
+            <span>{t(settings.language, 'nav.flashcards')}</span>
           </span>
           {dueCount > 0 && (
             <span className="rounded-full bg-primary text-primary-foreground px-1.5 py-0.5 text-[10px] font-medium leading-none">
@@ -328,7 +335,7 @@ export function Sidebar({
           )}
         >
           <GraduationCap className="size-4" />
-          <span>Exam Mode</span>
+          <span>{t(settings.language, 'nav.examMode')}</span>
         </button>
 
         <button
@@ -337,7 +344,7 @@ export function Sidebar({
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
         >
           <CalendarDays className="size-4" />
-          <span>Today&apos;s Note</span>
+          <span>{t(settings.language, 'nav.todaysNote')}</span>
         </button>
       </div>
 
@@ -345,7 +352,7 @@ export function Sidebar({
         {pinnedRems.length > 0 && (
           <div className="space-y-1">
             <div className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Pinned
+              {t(settings.language, 'nav.pinned')}
             </div>
             {pinnedRems.map((item) => (
               <button
@@ -372,7 +379,7 @@ export function Sidebar({
         <div className="space-y-1">
           <div className="flex items-center justify-between px-2">
             <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Workspace
+              {t(settings.language, 'nav.workspace')}
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -425,6 +432,37 @@ export function Sidebar({
             renderTree(null)
           )}
         </div>
+      </div>
+
+      {/* Profile & Settings Footer */}
+      <div className="border-t p-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSettings()
+            onCloseMobile?.()
+          }}
+          className="flex items-center gap-2 min-w-0 flex-1 rounded-md px-2 py-1.5 text-left hover:bg-accent transition-colors cursor-pointer"
+        >
+          <div
+            style={{ backgroundColor: settings.profile.accentColor }}
+            className="size-6 rounded-full flex items-center justify-center text-white text-[10px] font-semibold shrink-0"
+          >
+            {(settings.profile.displayName || 'S')
+              .trim()
+              .slice(0, 2)
+              .toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium truncate">
+              {settings.profile.displayName || 'Student'}
+            </div>
+            <div className="text-[10px] text-muted-foreground truncate">
+              {t(settings.language, 'nav.settings')}
+            </div>
+          </div>
+          <Settings className="size-3.5 text-muted-foreground shrink-0" />
+        </button>
       </div>
     </aside>
   )

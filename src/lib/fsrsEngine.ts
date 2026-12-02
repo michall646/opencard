@@ -33,6 +33,30 @@ const examSchedulers: Record<ExamIntensity, ReturnType<typeof fsrs>> = {
   }),
 }
 
+export interface SchedulerPrefs {
+  requestRetention: number
+  maximumInterval: number
+  enableFuzz: boolean
+}
+
+function getScheduler(
+  now: number,
+  exam?: ExamScheduleConstraint | null,
+  prefs?: SchedulerPrefs | null,
+): ReturnType<typeof fsrs> {
+  if (exam && exam.examDate > now) {
+    return examSchedulers[exam.intensity]
+  }
+  if (prefs) {
+    return fsrs({
+      request_retention: prefs.requestRetention,
+      maximum_interval: prefs.maximumInterval,
+      enable_fuzz: prefs.enableFuzz,
+    })
+  }
+  return defaultScheduler
+}
+
 export interface ExamScheduleConstraint {
   examDate: number
   intensity: ExamIntensity
@@ -174,9 +198,9 @@ export function previewCardRatings(
   card: Card,
   now = Date.now(),
   exam?: ExamScheduleConstraint | null,
+  prefs?: SchedulerPrefs | null,
 ): RatingOption[] {
-  const activeScheduler =
-    exam && exam.examDate > now ? examSchedulers[exam.intensity] : defaultScheduler
+  const activeScheduler = getScheduler(now, exam, prefs)
   const preview = activeScheduler.repeat(toFsrsCard(card), new Date(now))
   const ratings: RatingValue[] = [1, 2, 3, 4]
 
@@ -208,6 +232,7 @@ export function scheduleCardReview(
   rating: RatingValue,
   now = Date.now(),
   exam?: ExamScheduleConstraint | null,
+  prefs?: SchedulerPrefs | null,
 ): {
   updatedFields: Pick<
     Card,
@@ -225,8 +250,7 @@ export function scheduleCardReview(
   stateBefore: FsrsCardState
   stateAfter: FsrsCardState
 } {
-  const activeScheduler =
-    exam && exam.examDate > now ? examSchedulers[exam.intensity] : defaultScheduler
+  const activeScheduler = getScheduler(now, exam, prefs)
   const grade = RATING_MAP[rating]
   const result = activeScheduler.next(toFsrsCard(card), new Date(now), grade)
   const next = result.card

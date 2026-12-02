@@ -7,6 +7,7 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Search,
+  Settings,
   Sun,
   X,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { DocumentEditor } from '@/components/DocumentEditor'
 import { ExamView } from '@/components/ExamView'
 import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
+import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { SyncModal } from '@/components/SyncModal'
 import { Button } from '@/components/ui/button'
@@ -22,15 +24,21 @@ import { buildStudyQueue } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
+import { t } from '@/lib/i18n'
+import {
+  loadAppSettings,
+  resolveIsDark,
+  saveAppSettings,
+  type AppSettings,
+} from '@/lib/settingsStore'
 import {
   getActiveSyncProviderId,
   getSyncAdapterById,
 } from '@/lib/sync/registry'
 import { runSyncWithAdapter } from '@/lib/sync/syncEngine'
 import { cn } from '@/lib/utils'
-import type { Card, ExamPlan, Rem } from '@/types/domain'
+import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
-const THEME_KEY = 'opencard-theme'
 const ACTIVE_REM_KEY = 'opencard-active-rem'
 const LAST_SYNCED_KEY = 'opencard-last-synced'
 
@@ -45,14 +53,15 @@ type ActiveView =
   | { kind: 'exam' }
 
 export function App() {
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem(THEME_KEY)
-    return saved ? saved === 'dark' : true
-  })
+  const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
+  const [settingsState, setSettingsState] = useState<{
+    open: boolean
+    tab: SettingsTab
+  }>({ open: false, tab: 'profile' })
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(() => {
@@ -67,6 +76,8 @@ export function App() {
   const allRems = useLiveQuery<Rem[]>(() => db.rems.toArray(), [], [])
   const allCards = useLiveQuery<Card[]>(() => db.cards.toArray(), [], [])
   const examPlans = useLiveQuery<ExamPlan[]>(() => db.examPlans.toArray(), [], [])
+  const reviewLogs = useLiveQuery<ReviewLog[]>(() => db.reviewLogs.toArray(), [], [])
+  const pomoLogs = useLiveQuery<PomodoroLog[]>(() => db.pomoLogs.toArray(), [], [])
 
   const activeExamPlans = useMemo(
     () => examPlans.filter((p) => p.isActive),
@@ -74,14 +85,23 @@ export function App() {
   )
 
   const dueCount = useMemo(
-    () => buildStudyQueue({ allRems, allCards, activeExamPlans }).length,
-    [allRems, allCards, activeExamPlans],
+    () =>
+      buildStudyQueue({
+        allRems,
+        allCards,
+        activeExamPlans,
+        burySiblings: settings.scheduler.burySiblings,
+      }).length,
+    [allRems, allCards, activeExamPlans, settings.scheduler.burySiblings],
   )
 
+  const isDark = resolveIsDark(settings.appearance.theme)
+
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
-  }, [dark])
+    saveAppSettings(settings)
+    document.documentElement.classList.toggle('dark', isDark)
+    document.documentElement.lang = settings.language
+  }, [settings, isDark])
 
   const handleRunSync = useCallback(async () => {
     const providerId = getActiveSyncProviderId()
@@ -145,6 +165,16 @@ export function App() {
     setView({ kind: 'exam' })
   }
 
+  function toggleThemeQuick() {
+    setSettings((prev) => ({
+      ...prev,
+      appearance: {
+        ...prev.appearance,
+        theme: resolveIsDark(prev.appearance.theme) ? 'light' : 'dark',
+      },
+    }))
+  }
+
   return (
     <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
@@ -155,11 +185,15 @@ export function App() {
             dueCount={dueCount}
             activeRemId={activeRemId}
             activeMode={view.kind}
+            settings={settings}
             onSelectRem={handleSelectRem}
             onDeletedActiveRem={handleDeletedActiveRem}
             onOpenStudy={handleOpenStudy}
             onOpenExam={handleOpenExam}
             onOpenSearch={() => setSearchOpen(true)}
+            onOpenSettings={() =>
+              setSettingsState({ open: true, tab: 'profile' })
+            }
           />
         </div>
       )}
@@ -177,6 +211,7 @@ export function App() {
               dueCount={dueCount}
               activeRemId={activeRemId}
               activeMode={view.kind}
+              settings={settings}
               onSelectRem={handleSelectRem}
               onDeletedActiveRem={handleDeletedActiveRem}
               onOpenStudy={handleOpenStudy}
@@ -185,6 +220,9 @@ export function App() {
                 setMobileDrawerOpen(false)
                 setSearchOpen(true)
               }}
+              onOpenSettings={() =>
+                setSettingsState({ open: true, tab: 'profile' })
+              }
               onCloseMobile={() => setMobileDrawerOpen(false)}
             />
             <button
@@ -228,7 +266,7 @@ export function App() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -252,12 +290,12 @@ export function App() {
               )}
               <span className="hidden sm:inline">
                 {syncing
-                  ? 'Syncing'
+                  ? t(settings.language, 'sync.syncing')
                   : syncError
-                    ? 'Sync Error'
+                    ? t(settings.language, 'sync.error')
                     : getActiveSyncProviderId()
-                      ? 'Synced'
-                      : 'Local'}
+                      ? t(settings.language, 'sync.synced')
+                      : t(settings.language, 'sync.local')}
               </span>
             </Button>
 
@@ -270,7 +308,9 @@ export function App() {
               onClick={() => setSearchOpen(true)}
             >
               <Search className="size-3.5" />
-              <span className="hidden sm:inline">Search</span>
+              <span className="hidden sm:inline">
+                {t(settings.language, 'nav.search')}
+              </span>
               <kbd className="hidden sm:inline rounded border px-1 text-[10px]">
                 Ctrl+K
               </kbd>
@@ -281,9 +321,20 @@ export function App() {
               size="icon"
               className="size-8"
               aria-label="Toggle theme"
-              onClick={() => setDark((prev) => !prev)}
+              onClick={toggleThemeQuick}
             >
-              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => setSettingsState({ open: true, tab: 'profile' })}
+            >
+              <Settings className="size-4" />
             </Button>
           </div>
         </header>
@@ -293,6 +344,7 @@ export function App() {
             allRems={allRems}
             allCards={allCards}
             activeExamPlans={activeExamPlans}
+            settings={settings}
             scopeRemId={view.scopeRemId}
             focusedExamPlan={view.examPlan ?? null}
             initialCram={view.initialCram ?? false}
@@ -311,6 +363,7 @@ export function App() {
             allRems={allRems}
             allCards={allCards}
             examPlans={examPlans}
+            settings={settings}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
             onStudyScope={handleOpenStudy}
@@ -322,8 +375,8 @@ export function App() {
         open={searchOpen}
         onOpenChange={setSearchOpen}
         allRems={allRems}
-        dark={dark}
-        onToggleTheme={() => setDark((prev) => !prev)}
+        dark={isDark}
+        onToggleTheme={toggleThemeQuick}
         onSelectRem={handleSelectRem}
       />
 
@@ -338,6 +391,24 @@ export function App() {
           setSyncError(null)
           if (msg) setLastSyncedAt(Date.now())
         }}
+      />
+
+      <SettingsModal
+        open={settingsState.open}
+        initialTab={settingsState.tab}
+        onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
+        settings={settings}
+        onUpdateSettings={setSettings}
+        allRems={allRems}
+        allCards={allCards}
+        examPlans={examPlans}
+        reviewLogs={reviewLogs}
+        pomoLogs={pomoLogs}
+        syncing={syncing}
+        lastSyncedAt={lastSyncedAt}
+        onOpenSyncModal={() => setSyncOpen(true)}
+        onRunSync={handleRunSync}
+        onResetComplete={(newDocId) => handleSelectRem(newDocId)}
       />
     </div>
   )

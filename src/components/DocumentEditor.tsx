@@ -40,6 +40,8 @@ import {
 } from '@/lib/exportWorkspace'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 import { findBacklinks } from '@/lib/referenceParser'
+import { t } from '@/lib/i18n'
+import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem } from '@/types/domain'
@@ -48,6 +50,7 @@ interface DocumentEditorProps {
   allRems: Rem[]
   allCards: Card[]
   examPlans: ExamPlan[]
+  settings: AppSettings
   activeRemId: string | null
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean) => void
@@ -116,6 +119,7 @@ export function DocumentEditor({
   allRems,
   allCards,
   examPlans,
+  settings,
   activeRemId,
   onSelectRem,
   onStudyScope,
@@ -547,7 +551,7 @@ export function DocumentEditor({
                   />
                 )}
 
-                {remCards.length > 0 && (
+                {settings.appearance.showInlineCardBadges && remCards.length > 0 && (
                   <button
                     type="button"
                     title={
@@ -595,8 +599,22 @@ export function DocumentEditor({
     )
   }
 
+  const fontClass =
+    settings.appearance.font === 'serif'
+      ? 'font-serif'
+      : settings.appearance.font === 'mono'
+        ? 'font-mono'
+        : 'font-sans'
+
+  const densityClass =
+    settings.appearance.density === 'compact'
+      ? 'text-sm'
+      : settings.appearance.density === 'large'
+        ? 'text-[17px]'
+        : ''
+
   return (
-    <div className="flex-1 flex flex-col min-h-0">
+    <div className={cn('flex-1 flex flex-col min-h-0', fontClass, densityClass)}>
       <div className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-24">
         <div className="max-w-3xl mx-auto space-y-5">
           {breadcrumbs.length > 1 && (
@@ -645,7 +663,7 @@ export function DocumentEditor({
                 }}
               >
                 <Link2 className="size-3.5" />
-                <span className="hidden sm:inline">Portal</span>
+                <span className="hidden sm:inline">{t(settings.language, 'editor.portal')}</span>
               </Button>
 
               <Button
@@ -659,7 +677,7 @@ export function DocumentEditor({
                 }}
               >
                 <Download className="size-3.5" />
-                <span className="hidden sm:inline">Export</span>
+                <span className="hidden sm:inline">{t(settings.language, 'editor.export')}</span>
               </Button>
 
               <Button
@@ -669,7 +687,7 @@ export function DocumentEditor({
                 onClick={() => onStudyScope(activeRem.id, false)}
               >
                 <BookOpen className="size-3.5" />
-                <span>Study</span>
+                <span>{t(settings.language, 'editor.study')}</span>
               </Button>
 
               {portalPickerOpen && (
@@ -772,7 +790,7 @@ export function DocumentEditor({
                 className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground py-2"
               >
                 <Plus className="size-4" />
-                <span>Add a bullet</span>
+                <span>{t(settings.language, 'editor.addBullet')}</span>
               </button>
             ) : (
               renderBullets(activeRem.id)

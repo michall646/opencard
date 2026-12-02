@@ -6,6 +6,7 @@ import {
   scheduleCardReview,
   type ExamScheduleConstraint,
   type RatingValue,
+  type SchedulerPrefs,
 } from '@/lib/fsrsEngine'
 import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
@@ -145,6 +146,7 @@ export function buildStudyQueue(params: {
   activeExamPlans?: ExamPlan[]
   focusedExamPlan?: ExamPlan | null
   cramMode?: boolean
+  burySiblings?: boolean
   extraNewLimit?: number
   buriedCardIds?: Set<string>
   excludeCardIds?: Set<string>
@@ -152,6 +154,7 @@ export function buildStudyQueue(params: {
 }): Card[] {
   const now = params.now ?? Date.now()
   const cramMode = params.cramMode ?? false
+  const burySiblings = params.burySiblings ?? true
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
@@ -187,6 +190,8 @@ export function buildStudyQueue(params: {
         if (aNew !== bNew) return aNew - bNew
         return a.dueAt - b.dueAt
       })
+
+    if (!burySiblings) return selected
 
     const seenRemIds = new Set<string>()
     const queue: Card[] = []
@@ -242,7 +247,7 @@ export function buildStudyQueue(params: {
     })
     .sort((a, b) => a.dueAt - b.dueAt)
 
-  if (cramMode) return candidates
+  if (cramMode || !burySiblings) return candidates
 
   const seenRemIds = new Set<string>()
   const queue: Card[] = []
@@ -259,6 +264,7 @@ export async function recordCardReview(
   rating: RatingValue,
   elapsedMs: number,
   examConstraint?: ExamScheduleConstraint | null,
+  schedulerPrefs?: SchedulerPrefs | null,
 ): Promise<{ updatedCard: Card; reviewLogId: string }> {
   const now = Date.now()
   const { updatedFields, stateBefore, stateAfter } = scheduleCardReview(
@@ -266,6 +272,7 @@ export async function recordCardReview(
     rating,
     now,
     examConstraint,
+    schedulerPrefs,
   )
   const hlc = nextHlc()
   const reviewLogId = newId()

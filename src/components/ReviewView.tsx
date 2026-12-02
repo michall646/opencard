@@ -19,6 +19,8 @@ import {
 } from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
+import { t } from '@/lib/i18n'
+import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem } from '@/types/domain'
@@ -27,6 +29,7 @@ interface ReviewViewProps {
   allRems: Rem[]
   allCards: Card[]
   activeExamPlans: ExamPlan[]
+  settings: AppSettings
   scopeRemId: string | null
   focusedExamPlan?: ExamPlan | null
   initialCram?: boolean
@@ -52,6 +55,7 @@ export function ReviewView({
   allRems,
   allCards,
   activeExamPlans,
+  settings,
   scopeRemId,
   focusedExamPlan = null,
   initialCram = false,
@@ -84,6 +88,7 @@ export function ReviewView({
       activeExamPlans,
       focusedExamPlan,
       cramMode,
+      burySiblings: settings.scheduler.burySiblings,
       extraNewLimit,
       buriedCardIds: buriedIds,
       excludeCardIds: requeueIdSet,
@@ -96,6 +101,7 @@ export function ReviewView({
     activeExamPlans,
     focusedExamPlan,
     cramMode,
+    settings.scheduler.burySiblings,
     extraNewLimit,
     buriedIds,
     requeueIdSet,
@@ -158,9 +164,14 @@ export function ReviewView({
   const ratingOptions = useMemo(
     () =>
       currentCard
-        ? previewCardRatings(currentCard, renderNow, activeExamForCard)
+        ? previewCardRatings(
+            currentCard,
+            renderNow,
+            activeExamForCard,
+            settings.scheduler,
+          )
         : [],
-    [currentCard, renderNow, activeExamForCard],
+    [currentCard, renderNow, activeExamForCard, settings.scheduler],
   )
 
   useEffect(() => {
@@ -185,6 +196,7 @@ export function ReviewView({
         rating,
         elapsedMs,
         activeExamForCard,
+        settings.scheduler,
       )
 
       const nextStep = stepCount + 1
@@ -218,7 +230,15 @@ export function ReviewView({
       }
       advance()
     },
-    [currentCard, activeExamForCard, stepCount, sessionRequeue, cramMode, advance],
+    [
+      currentCard,
+      activeExamForCard,
+      settings.scheduler,
+      stepCount,
+      sessionRequeue,
+      cramMode,
+      advance,
+    ],
   )
 
   const handleBury = useCallback(() => {
@@ -361,7 +381,9 @@ export function ReviewView({
             className="gap-1.5"
           >
             <ArrowLeft className="size-4" />
-            <span className="hidden sm:inline">Previous</span>
+            <span className="hidden sm:inline">
+              {t(settings.language, 'review.previous')}
+            </span>
           </Button>
           <span className="text-sm font-medium truncate">{scopeTitle}</span>
           {cramMode && (
@@ -387,7 +409,9 @@ export function ReviewView({
           <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4">
             <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">Today&apos;s goal complete</h2>
+              <h2 className="text-lg font-semibold">
+                {t(settings.language, 'review.queueComplete')}
+              </h2>
               <p className="text-sm text-muted-foreground">
                 Reviewed {reviewedCount} card{reviewedCount === 1 ? '' : 's'}
                 {reviewedCount > 0 &&
@@ -422,7 +446,7 @@ export function ReviewView({
                 <span>Cram All Cards</span>
               </Button>
               <Button size="sm" onClick={onExit}>
-                Back to Notes
+                {t(settings.language, 'review.backToNotes')}
               </Button>
             </div>
           </div>
@@ -533,36 +557,46 @@ export function ReviewView({
                     className="w-full h-11 text-sm"
                     onClick={() => setRevealed(true)}
                   >
-                    Show Answer
+                    {t(settings.language, 'review.showAnswer')}
                     <kbd className="ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
                       Space
                     </kbd>
                   </Button>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {ratingOptions.map((opt) => (
-                      <button
-                        key={opt.rating}
-                        type="button"
-                        onClick={() => void handleRate(opt.rating)}
-                        className={cn(
-                          'flex flex-col items-center justify-center rounded-lg border bg-card px-3 py-2.5 transition-colors hover:bg-accent cursor-pointer',
-                          opt.rating === 1 && 'hover:border-destructive/60',
-                          opt.rating === 3 && 'border-primary/40',
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5 text-sm font-medium">
-                          <span>{opt.label}</span>
-                          <kbd className="rounded border px-1 text-[10px] text-muted-foreground">
-                            {opt.shortcut}
-                          </kbd>
-                        </div>
-                        <span className="text-xs text-muted-foreground mt-0.5">
-                          {opt.intervalLabel}
-                          {opt.examClamped && ' · Final'}
-                        </span>
-                      </button>
-                    ))}
+                    {ratingOptions.map((opt) => {
+                      const labelKey =
+                        opt.rating === 1
+                          ? 'review.forgot'
+                          : opt.rating === 2
+                            ? 'review.hard'
+                            : opt.rating === 3
+                              ? 'review.good'
+                              : 'review.easy'
+                      return (
+                        <button
+                          key={opt.rating}
+                          type="button"
+                          onClick={() => void handleRate(opt.rating)}
+                          className={cn(
+                            'flex flex-col items-center justify-center rounded-lg border bg-card px-3 py-2.5 transition-colors hover:bg-accent cursor-pointer',
+                            opt.rating === 1 && 'hover:border-destructive/60',
+                            opt.rating === 3 && 'border-primary/40',
+                          )}
+                        >
+                          <div className="flex items-center gap-1.5 text-sm font-medium">
+                            <span>{t(settings.language, labelKey)}</span>
+                            <kbd className="rounded border px-1 text-[10px] text-muted-foreground">
+                              {opt.shortcut}
+                            </kbd>
+                          </div>
+                          <span className="text-xs text-muted-foreground mt-0.5">
+                            {opt.intervalLabel}
+                            {opt.examClamped && ' · Final'}
+                          </span>
+                        </button>
+                      )
+                    })}
                   </div>
                 )}
 
