@@ -6,7 +6,9 @@ export function newId(): string {
 }
 
 export function nextHlc(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const ts = Date.now().toString(36).padStart(9, '0')
+  const rand = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+  return `${ts}-${rand}`
 }
 
 export function todayIsoDate(date = new Date()): string {

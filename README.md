@@ -1,25 +1,41 @@
 # openCard
 
-Open-source, local-first bullet outliner, FSRS spaced repetition engine, exam runner, and Pomodoro PWA.
+Open-source, local-first bullet outliner, FSRS v5 spaced repetition engine, RemNote-style 3-phase Exam Scheduler, Pomodoro timer, and installable PWA.
 
-## Stack
-- **UI:** React, TypeScript, Tailwind CSS v4, shadcn/ui, Lucide Icons
-- **Local Storage:** IndexedDB (`dexie`)
-- **Spaced Repetition:** FSRS v5 (`ts-fsrs`)
-- **Ordering:** `fractional-indexing`
-- **PWA:** `vite-plugin-pwa`
-- **Testing:** Vitest
+No central database, no forced accounts, and zero configuration needed to start.
 
-## Development
+## Quick Start (Zero Config)
 
 ```bash
+git clone https://github.com/michall646/opencard.git
+cd opencard
 npm install
 npm run dev
 ```
 
+Open `http://localhost:5173` — everything is stored locally in IndexedDB and works offline.
+
+## Self-Host with Docker (1 Command)
+
+```bash
+docker compose up -d --build
+```
+
+Then open `http://localhost:8080` (can also be installed as a desktop/mobile PWA).
+
+## BYOS Multi-Device Sync (Bring Your Own Storage)
+
+Click **Local / Synced** in the top bar to connect your own storage with zero backend setup:
+- **GitHub Repository:** Sync `opencard-sync.json` to your own private GitHub repo using a fine-grained Personal Access Token (stored only in your browser).
+- **Cloud Folder / Snapshot Merge:** Link a sync file inside your **Google Drive, Dropbox, iCloud, or Syncthing** folder (Chromium desktop) or export/merge `opencard-sync.json` snapshots on any device/mobile browser using HLC conflict resolution.
+
+### Adding More Sync Providers
+All storage backends implement the `SyncAdapter` interface in `src/lib/sync/types.ts` and register in `src/lib/sync/registry.ts`.
+
 ## Checks
 
 ```bash
-npm run build
+npm run lint
 npm test
+npm run build
 ```

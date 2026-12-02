@@ -1,20 +1,38 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Cloud,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Search,
+  Sun,
+  X,
+} from 'lucide-react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { ExamView } from '@/components/ExamView'
 import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
 import { Sidebar } from '@/components/Sidebar'
+import { SyncModal } from '@/components/SyncModal'
 import { Button } from '@/components/ui/button'
 import { buildStudyQueue } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
+import {
+  getActiveSyncProviderId,
+  getSyncAdapterById,
+} from '@/lib/sync/registry'
+import { runSyncWithAdapter } from '@/lib/sync/syncEngine'
+import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 const THEME_KEY = 'opencard-theme'
 const ACTIVE_REM_KEY = 'opencard-active-rem'
+const LAST_SYNCED_KEY = 'opencard-last-synced'
 
 type ActiveView =
   | { kind: 'editor' }
@@ -34,6 +52,13 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(() => {
+    const raw = localStorage.getItem(LAST_SYNCED_KEY)
+    return raw ? Number(raw) : null
+  })
   const [activeRemId, setActiveRemId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_REM_KEY),
   )
@@ -58,11 +83,34 @@ export function App() {
     localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
   }, [dark])
 
+  const handleRunSync = useCallback(async () => {
+    const providerId = getActiveSyncProviderId()
+    const adapter = getSyncAdapterById(providerId)
+    if (!adapter || !adapter.isConfigured()) return
+
+    setSyncing(true)
+    setSyncError(null)
+    try {
+      const result = await runSyncWithAdapter(adapter)
+      setLastSyncedAt(result.syncedAt)
+      localStorage.setItem(LAST_SYNCED_KEY, String(result.syncedAt))
+      return result
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync failed.')
+    } finally {
+      setSyncing(false)
+    }
+  }, [])
+
   useEffect(() => {
     void ensureWorkspaceSeed().then((defaultId) => {
       setActiveRemId((current) => current ?? defaultId)
+      const providerId = getActiveSyncProviderId()
+      if (providerId === 'github' && navigator.onLine) {
+        void handleRunSync()
+      }
     })
-  }, [])
+  }, [handleRunSync])
 
   function handleSelectRem(id: string) {
     setActiveRemId(id)
@@ -181,6 +229,38 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              title="BYOS Sync Settings"
+              onClick={() => setSyncOpen(true)}
+            >
+              {syncing ? (
+                <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />
+              ) : (
+                <Cloud
+                  className={cn(
+                    'size-3.5',
+                    syncError
+                      ? 'text-destructive'
+                      : getActiveSyncProviderId()
+                        ? 'text-emerald-500'
+                        : 'text-muted-foreground',
+                  )}
+                />
+              )}
+              <span className="hidden sm:inline">
+                {syncing
+                  ? 'Syncing'
+                  : syncError
+                    ? 'Sync Error'
+                    : getActiveSyncProviderId()
+                      ? 'Synced'
+                      : 'Local'}
+              </span>
+            </Button>
+
             <PomodoroWidget activeRemId={activeRemId} />
 
             <Button
@@ -245,6 +325,19 @@ export function App() {
         dark={dark}
         onToggleTheme={() => setDark((prev) => !prev)}
         onSelectRem={handleSelectRem}
+      />
+
+      <SyncModal
+        open={syncOpen}
+        onClose={() => setSyncOpen(false)}
+        syncing={syncing}
+        lastSyncedAt={lastSyncedAt}
+        lastError={syncError}
+        onRunSync={handleRunSync}
+        onStatusMessage={(msg) => {
+          setSyncError(null)
+          if (msg) setLastSyncedAt(Date.now())
+        }}
       />
     </div>
   )

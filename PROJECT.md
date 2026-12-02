@@ -17,7 +17,7 @@ Open-source, local-first RemNote-inspired outliner + FSRS spaced repetition + ex
 - [x] **Slice 2 — Core Study Loop:** Outliner (`Tab`/`Shift+Tab`, `Alt+Up/Down`, reorder, collapse, zoom/hoist, mobile keyboard bar) + flashcard parser (`::`, `>>`, `==`, `<<`, `<>`, `:::`, `{{cloze}}`) + FSRS review queue (`Forgot`/`Hard`/`Good`/`Easy`, `b` bury, `ArrowLeft` previous, edit-in-place).
 - [x] **Slice 3 — Exam & Pomodoro:** Exam Date Scheduler (alters FSRS retention + clamps intervals before exam date, pulls future cards forward) + Practice Quiz tab + persistent Pomodoro pill + study telemetry.
 - [x] **Slice 4 — Power Features:** `[[References]]`, backlinks panel, live Portals (transclusion), Markdown/JSON export.
-- [ ] **Slice 5 — Multi-Device Sync:** Supabase auth + RLS Postgres schema + Outbox push/pull sync + Realtime updates + conflict/tombstone tests.
+- [x] **Slice 5 — Multi-Device Sync (BYOS):** Pluggable `SyncAdapter` architecture, HLC snapshot merge + tombstones, GitHub Private Repo sync adapter, Cloud Folder / Snapshot merge adapter, Docker + README setup.
 
 ## Pure Logic Test Targets (Vitest)
 - Tree operations & fractional index generation

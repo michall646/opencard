@@ -1,0 +1,99 @@
+import type { SyncAdapter, WorkspaceSnapshot } from '@/lib/sync/types'
+
+interface FileSystemFileHandleLike {
+  getFile: () => Promise<File>
+  createWritable: () => Promise<{
+    write: (data: string) => Promise<void>
+    close: () => Promise<void>
+  }>
+}
+
+interface PickerWindow extends Window {
+  showOpenFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandleLike[]>
+  showSaveFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandleLike>
+}
+
+let linkedFileHandle: FileSystemFileHandleLike | null = null
+
+export function supportsFileSystemAccess(): boolean {
+  const win = window as PickerWindow
+  return typeof win.showSaveFilePicker === 'function'
+}
+
+export function getLinkedFileStatus(): boolean {
+  return linkedFileHandle !== null
+}
+
+export async function linkExistingSyncFile(): Promise<boolean> {
+  const win = window as PickerWindow
+  if (!win.showOpenFilePicker) return false
+  const handles = await win.showOpenFilePicker({
+    multiple: false,
+    types: [
+      {
+        description: 'openCard Sync JSON',
+        accept: { 'application/json': ['.json'] },
+      },
+    ],
+  })
+  if (handles[0]) {
+    linkedFileHandle = handles[0]
+    return true
+  }
+  return false
+}
+
+export async function createAndLinkSyncFile(): Promise<boolean> {
+  const win = window as PickerWindow
+  if (!win.showSaveFilePicker) return false
+  const handle = await win.showSaveFilePicker({
+    suggestedName: 'opencard-sync.json',
+    types: [
+      {
+        description: 'openCard Sync JSON',
+        accept: { 'application/json': ['.json'] },
+      },
+    ],
+  })
+  linkedFileHandle = handle
+  return true
+}
+
+export function unlinkSyncFile(): void {
+  linkedFileHandle = null
+}
+
+export function createLocalFileSyncAdapter(): SyncAdapter {
+  return {
+    id: 'local-file',
+    name: 'Cloud Folder File (Drive / Dropbox / iCloud)',
+    description:
+      'Link a sync file inside your Google Drive, Dropbox, iCloud, or Syncthing folder.',
+
+    isConfigured() {
+      return linkedFileHandle !== null
+    },
+
+    async pull() {
+      if (!linkedFileHandle) {
+        return { snapshot: null }
+      }
+      const file = await linkedFileHandle.getFile()
+      const text = await file.text()
+      if (!text.trim()) {
+        return { snapshot: null }
+      }
+      const snapshot = JSON.parse(text) as WorkspaceSnapshot
+      return { snapshot }
+    },
+
+    async push(snapshot) {
+      if (!linkedFileHandle) {
+        throw new Error('No sync file linked.')
+      }
+      const writable = await linkedFileHandle.createWritable()
+      await writable.write(JSON.stringify(snapshot, null, 2))
+      await writable.close()
+    },
+  }
+}
