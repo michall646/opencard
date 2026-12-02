@@ -34,11 +34,11 @@ interface SidebarProps {
   allRems: Rem[]
   dueCount: number
   activeRemId: string | null
-  activeMode: 'editor' | 'study' | 'exam'
+  activeMode: 'editor' | 'flashcards' | 'study' | 'exam'
   settings: AppSettings
   onSelectRem: (id: string) => void
   onDeletedActiveRem: (deletedSubtreeIds: Set<string>) => void
-  onOpenStudy: (scopeRemId: string | null) => void
+  onOpenFlashcards: () => void
   onOpenExam: () => void
   onOpenSearch: () => void
   onOpenSettings: () => void
@@ -53,7 +53,7 @@ export function Sidebar({
   settings,
   onSelectRem,
   onDeletedActiveRem,
-  onOpenStudy,
+  onOpenFlashcards,
   onOpenExam,
   onOpenSearch,
   onOpenSettings,
@@ -300,12 +300,12 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => {
-            onOpenStudy(null)
+            onOpenFlashcards()
             onCloseMobile?.()
           }}
           className={cn(
-            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors',
-            activeMode === 'study'
+            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors cursor-pointer',
+            activeMode === 'flashcards' || activeMode === 'study'
               ? 'bg-accent text-accent-foreground font-medium'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           )}

@@ -14,6 +14,7 @@ import {
 import { CommandPalette } from '@/components/CommandPalette'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { ExamView } from '@/components/ExamView'
+import { FlashcardsHome } from '@/components/FlashcardsHome'
 import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
@@ -44,11 +45,13 @@ const LAST_SYNCED_KEY = 'opencard-last-synced'
 
 type ActiveView =
   | { kind: 'editor' }
+  | { kind: 'flashcards' }
   | {
       kind: 'study'
       scopeRemId: string | null
       examPlan?: ExamPlan | null
       initialCram?: boolean
+      returnTo?: 'editor' | 'flashcards' | 'exam'
     }
   | { kind: 'exam' }
 
@@ -170,12 +173,25 @@ export function App() {
     }
   }
 
-  function handleOpenStudy(scopeRemId: string | null, initialCram = false) {
-    setView({ kind: 'study', scopeRemId, examPlan: null, initialCram })
+  function handleOpenFlashcards() {
+    setView({ kind: 'flashcards' })
+  }
+
+  function handleOpenStudy(
+    scopeRemId: string | null,
+    initialCram = false,
+    returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
+  ) {
+    setView({ kind: 'study', scopeRemId, examPlan: null, initialCram, returnTo })
   }
 
   function handleStudyExamPlan(plan: ExamPlan) {
-    setView({ kind: 'study', scopeRemId: null, examPlan: plan })
+    setView({
+      kind: 'study',
+      scopeRemId: null,
+      examPlan: plan,
+      returnTo: 'exam',
+    })
   }
 
   function handleOpenExam() {
@@ -205,7 +221,7 @@ export function App() {
             settings={settings}
             onSelectRem={handleSelectRem}
             onDeletedActiveRem={handleDeletedActiveRem}
-            onOpenStudy={handleOpenStudy}
+            onOpenFlashcards={handleOpenFlashcards}
             onOpenExam={handleOpenExam}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() =>
@@ -231,7 +247,7 @@ export function App() {
               settings={settings}
               onSelectRem={handleSelectRem}
               onDeletedActiveRem={handleDeletedActiveRem}
-              onOpenStudy={handleOpenStudy}
+              onOpenFlashcards={handleOpenFlashcards}
               onOpenExam={handleOpenExam}
               onOpenSearch={() => {
                 setMobileDrawerOpen(false)
@@ -366,7 +382,21 @@ export function App() {
             scopeRemId={view.scopeRemId}
             focusedExamPlan={view.examPlan ?? null}
             initialCram={view.initialCram ?? false}
-            onExit={() => setView({ kind: 'editor' })}
+            onExit={() => setView({ kind: view.returnTo ?? 'editor' })}
+          />
+        ) : view.kind === 'flashcards' ? (
+          <FlashcardsHome
+            allRems={allRems}
+            allCards={allCards}
+            reviewLogs={reviewLogs}
+            activeExamPlans={activeExamPlans}
+            settings={settings}
+            onStartStudy={(scopeRemId, cram = false) =>
+              handleOpenStudy(scopeRemId, cram, 'flashcards')
+            }
+            onOpenSchedulerSettings={() =>
+              setSettingsState({ open: true, tab: 'scheduler' })
+            }
           />
         ) : view.kind === 'exam' ? (
           <ExamView
@@ -411,23 +441,25 @@ export function App() {
         }}
       />
 
-      <SettingsModal
-        open={settingsState.open}
-        initialTab={settingsState.tab}
-        onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
-        settings={settings}
-        onUpdateSettings={setSettings}
-        allRems={allRems}
-        allCards={allCards}
-        examPlans={examPlans}
-        reviewLogs={reviewLogs}
-        pomoLogs={pomoLogs}
-        syncing={syncing}
-        lastSyncedAt={lastSyncedAt}
-        onOpenSyncModal={() => setSyncOpen(true)}
-        onRunSync={handleRunSync}
-        onResetComplete={(newDocId) => handleSelectRem(newDocId)}
-      />
+      {settingsState.open && (
+        <SettingsModal
+          open={settingsState.open}
+          initialTab={settingsState.tab}
+          onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
+          settings={settings}
+          onUpdateSettings={setSettings}
+          allRems={allRems}
+          allCards={allCards}
+          examPlans={examPlans}
+          reviewLogs={reviewLogs}
+          pomoLogs={pomoLogs}
+          syncing={syncing}
+          lastSyncedAt={lastSyncedAt}
+          onOpenSyncModal={() => setSyncOpen(true)}
+          onRunSync={handleRunSync}
+          onResetComplete={(newDocId) => handleSelectRem(newDocId)}
+        />
+      )}
     </div>
   )
 }
