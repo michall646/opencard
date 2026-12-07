@@ -25,6 +25,19 @@ export interface SchedulerSettings {
   customWeights: string
 }
 
+export interface StatsSettings {
+  trackingEnabled: boolean
+  trackResponseTime: boolean
+  trackSessionAnalytics: boolean
+  trackPomodoroAndExams: boolean
+  showStreaksAndGoals: boolean
+  dailyMinutesGoal: number
+  weeklyDaysGoal: number
+  targetRetentionPercent: number
+  idleCapSeconds: number
+  sessionGapMinutes: number
+}
+
 export interface AppSettings {
   profile: {
     displayName: string
@@ -36,9 +49,9 @@ export interface AppSettings {
     theme: ThemeMode
     font: EditorFont
     density: EditorDensity
-    showInlineCardBadges: boolean
   }
   scheduler: SchedulerSettings
+  stats: StatsSettings
   language: SupportedLocale
 }
 
@@ -55,7 +68,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     theme: 'dark',
     font: 'sans',
     density: 'comfortable',
-    showInlineCardBadges: true,
   },
   scheduler: {
     requestRetention: 0.9,
@@ -74,6 +86,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     leechAction: 'suspend',
     inSessionLimitMinutes: 30,
     customWeights: '',
+  },
+  stats: {
+    trackingEnabled: true,
+    trackResponseTime: true,
+    trackSessionAnalytics: true,
+    trackPomodoroAndExams: true,
+    showStreaksAndGoals: true,
+    dailyMinutesGoal: 20,
+    weeklyDaysGoal: 5,
+    targetRetentionPercent: 90,
+    idleCapSeconds: 90,
+    sessionGapMinutes: 15,
   },
   language: 'en',
 }
@@ -225,6 +249,7 @@ export function loadAppSettings(): AppSettings {
       profile: { ...DEFAULT_SETTINGS.profile, ...parsed.profile },
       appearance: { ...DEFAULT_SETTINGS.appearance, ...parsed.appearance },
       scheduler: { ...DEFAULT_SETTINGS.scheduler, ...parsed.scheduler },
+      stats: { ...DEFAULT_SETTINGS.stats, ...parsed.stats },
       language: parsed.language ?? DEFAULT_SETTINGS.language,
     }
   } catch {

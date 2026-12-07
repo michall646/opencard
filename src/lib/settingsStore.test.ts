@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   formatStepsSummary,
   inspectCustomWeights,
+  loadAppSettings,
   parseCustomWeights,
   parseStepUnits,
 } from '@/lib/settingsStore'
@@ -190,5 +191,197 @@ describe('settings, i18n & precision scheduler', () => {
     })
     expect(newFirst).toHaveLength(4)
     expect(newFirst.slice(0, 2).every((c) => c.reps === 0)).toBe(true)
+  })
+
+  it('merges StatsSettings defaults cleanly in loadAppSettings for backwards compatibility', () => {
+    const originalStorage = (globalThis as { localStorage?: Storage })
+      .localStorage
+    const store = new Map<string, string>()
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      },
+      key: () => null,
+      length: 0,
+    } as Storage
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: mockStorage,
+      configurable: true,
+    })
+
+    try {
+      // Legacy settings without `stats`
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          profile: { displayName: 'Alex' },
+        }),
+      )
+      const legacyLoaded = loadAppSettings()
+      expect(legacyLoaded.profile.displayName).toBe('Alex')
+      expect(legacyLoaded.stats).toEqual(DEFAULT_SETTINGS.stats)
+
+      // Partial `stats` overrides
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          stats: { trackingEnabled: false, dailyMinutesGoal: 45 },
+        }),
+      )
+      const partialLoaded = loadAppSettings()
+      expect(partialLoaded.stats.trackingEnabled).toBe(false)
+      expect(partialLoaded.stats.dailyMinutesGoal).toBe(45)
+      expect(partialLoaded.stats.idleCapSeconds).toBe(
+        DEFAULT_SETTINGS.stats.idleCapSeconds,
+      )
+      expect(partialLoaded.stats.showStreaksAndGoals).toBe(true)
+    } finally {
+      if (originalStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        })
+      }
+    }
+  })
+
+  it('counts unlogged reviewed cards today without double-counting logged cards in buildStudyQueue', () => {
+    const now = new Date(2026, 11, 2, 12, 0, 0).getTime()
+    const rems: Rem[] = [
+      {
+        id: 'd1',
+        parentId: null,
+        orderKey: 'a0',
+        type: 'document',
+        content: 'Doc',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      },
+    ]
+
+    const makeCard = (
+      id: string,
+      remId: string,
+      overrides: Partial<Card>,
+    ): Card => ({
+      id,
+      remId,
+      cardType: 'basic',
+      direction: 'forward',
+      clozeIndex: null,
+      prompt: `Q-${id}`,
+      answer: `A-${id}`,
+      ...createInitialCardSchedule(now),
+      dueAt: now - 1000,
+      suspended: false,
+      updatedHlc: '0',
+      deletedAt: null,
+      ...overrides,
+    })
+
+    for (let i = 0; i < 6; i++) {
+      rems.push({
+        id: `r${i}`,
+        parentId: 'd1',
+        orderKey: `a${i}`,
+        type: 'bullet',
+        content: `Q${i} :: A${i}`,
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: 0,
+        updatedHlc: '0',
+        deletedAt: null,
+      })
+    }
+
+    const cards: Card[] = [
+      // Logged today as new -> already scheduled tomorrow, should NOT be double-counted
+      makeCard('c-logged-new', 'r0', {
+        reps: 1,
+        fsrsState: 'learning',
+        lastReviewedAt: now - 60_000,
+        dueAt: now + 86_400_000,
+      }),
+      // Unlogged today (tracking paused), first review today -> counts as 1 new + 1 review
+      makeCard('c-paused-new', 'r1', {
+        reps: 1,
+        fsrsState: 'learning',
+        lastReviewedAt: now - 30_000,
+        dueAt: now + 86_400_000,
+      }),
+      // Unlogged today (tracking paused), existing review card -> counts as 1 review only
+      makeCard('c-paused-review', 'r2', {
+        reps: 4,
+        elapsedDays: 5,
+        fsrsState: 'review',
+        lastReviewedAt: now - 20_000,
+        dueAt: now + 86_400_000,
+      }),
+      // Two remaining new cards due now
+      makeCard('c-due-new-1', 'r3', { reps: 0 }),
+      makeCard('c-due-new-2', 'r4', { reps: 0 }),
+      // One remaining due review card (more overdue than new cards)
+      makeCard('c-due-review', 'r5', {
+        reps: 3,
+        fsrsState: 'review',
+        dueAt: now - 5000,
+      }),
+    ]
+
+    const todayLogs: ReviewLog[] = [
+      {
+        id: 'log-1',
+        cardId: 'c-logged-new',
+        rating: 3,
+        elapsedMs: 1200,
+        reviewedAt: now - 60_000,
+        stateBefore: 'new',
+        stateAfter: 'learning',
+      },
+    ]
+
+    // dailyNewLimit = 3: 1 logged new + 1 paused new = 2 seen -> 1 new slot left
+    // dailyReviewLimit = 4: 1 logged + 2 paused unlogged = 3 done -> 1 review slot left
+    const queue = buildStudyQueue({
+      allRems: rems,
+      allCards: cards,
+      dailyNewLimit: 3,
+      dailyReviewLimit: 4,
+      newReviewMix: 'reviews_first',
+      todayReviewLogs: todayLogs,
+      now,
+    })
+
+    expect(queue.map((c) => c.id)).toEqual(['c-due-review'])
+
+    // With higher review limit (5), 1 review + 1 remaining new (out of dailyNewLimit 3) = 2 cards
+    const queue2 = buildStudyQueue({
+      allRems: rems,
+      allCards: cards,
+      dailyNewLimit: 3,
+      dailyReviewLimit: 5,
+      newReviewMix: 'reviews_first',
+      todayReviewLogs: todayLogs,
+      now,
+    })
+
+    expect(queue2.map((c) => c.id)).toEqual(['c-due-review', 'c-due-new-1'])
   })
 })
