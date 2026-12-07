@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { MathFormula } from '@/components/MathFormula'
 import { getHighlightConfig } from '@/lib/highlights'
 import { parseInlineMarkdown, type InlineNode } from '@/lib/markdownParser'
 import { cn } from '@/lib/utils'
@@ -8,6 +9,7 @@ interface FormattedTextProps {
   baseOffset?: number
   isSuspended?: boolean
   interactive?: boolean
+  compact?: boolean
   onOpenConfig?: () => void
   onOpenReference?: (title: string) => void
 }
@@ -17,6 +19,7 @@ function renderNodes(
   opts: {
     isSuspended: boolean
     interactive: boolean
+    compact: boolean
     onOpenConfig?: () => void
     onOpenReference?: (title: string) => void
   },
@@ -46,7 +49,8 @@ function renderNodes(
           </code>
         )
 
-      case 'cloze':
+      case 'cloze': {
+        const clozeChildren = renderNodes(parseInlineMarkdown(node.value), opts)
         if (opts.interactive && opts.onOpenConfig) {
           return (
             <button
@@ -66,7 +70,7 @@ function renderNodes(
                   : 'bg-primary/15 text-foreground hover:bg-primary/25 border border-primary/30',
               )}
             >
-              {node.value}
+              {clozeChildren}
             </button>
           )
         }
@@ -77,7 +81,40 @@ function renderNodes(
             data-raw-end={node.rawEnd}
             className="inline rounded px-1 py-0.5 mx-0.5 bg-primary/15 text-foreground border border-primary/30 font-medium"
           >
-            {node.value}
+            {clozeChildren}
+          </span>
+        )
+      }
+
+      case 'math_inline':
+        return (
+          <span
+            key={idx}
+            data-raw-start={node.rawStart}
+            data-raw-end={node.rawEnd}
+            className="inline-flex align-baseline"
+          >
+            <MathFormula
+              latex={node.value}
+              displayMode={false}
+              compact={opts.compact}
+            />
+          </span>
+        )
+
+      case 'math_display':
+        return (
+          <span
+            key={idx}
+            data-raw-start={node.rawStart}
+            data-raw-end={node.rawEnd}
+            className={opts.compact ? 'inline-flex align-baseline' : 'block'}
+          >
+            <MathFormula
+              latex={node.value}
+              displayMode
+              compact={opts.compact}
+            />
           </span>
         )
 
@@ -209,6 +246,7 @@ export function FormattedText({
   baseOffset = 0,
   isSuspended = false,
   interactive = true,
+  compact = false,
   onOpenConfig,
   onOpenReference,
 }: FormattedTextProps) {
@@ -218,6 +256,7 @@ export function FormattedText({
       {renderNodes(nodes, {
         isSuspended,
         interactive,
+        compact,
         onOpenConfig,
         onOpenReference,
       })}

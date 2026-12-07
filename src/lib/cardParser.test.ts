@@ -214,4 +214,54 @@ describe('cardParser', () => {
     expect(swapCardSides('## Front :: Back')).toBe('## Back :: Front')
     expect(swapCardSides('Left << Right')).toBe('Right << Left')
   })
+
+  it('parses flashcards containing LaTeX math and ignores delimiters inside math spans', () => {
+    expect(
+      parseRemToCards(makeRem('Euler identity :: $e^{i\\pi} + 1 = 0$')),
+    ).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Euler identity',
+        answer: '$e^{i\\pi} + 1 = 0$',
+      },
+    ])
+
+    expect(
+      parseRemToCards(makeRem('$$a^2$$ <> $$b^2$$')),
+    ).toHaveLength(2)
+
+    expect(
+      parseRemToCards(makeRem('Inequality $a << b$ and $f :: A \\to B$ and $x == y$')),
+    ).toEqual([])
+
+    expect(
+      parseRemToCards(
+        makeRem('Area of circle is {{c1::$\\pi r^{2}$}} where $r$ is radius'),
+      ),
+    ).toEqual([
+      {
+        cardType: 'cloze',
+        direction: 'forward',
+        clozeIndex: 1,
+        prompt: 'Area of circle is [...] where $r$ is radius',
+        answer: '$\\pi r^{2}$',
+      },
+    ])
+
+    expect(
+      parseRemToCards(
+        makeRem('Fraction {{c1::$\\frac{a}{b^{2}}$}}'),
+      ),
+    ).toEqual([
+      {
+        cardType: 'cloze',
+        direction: 'forward',
+        clozeIndex: 1,
+        prompt: 'Fraction [...]',
+        answer: '$\\frac{a}{b^{2}}$',
+      },
+    ])
+  })
 })

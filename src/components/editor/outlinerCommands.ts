@@ -492,7 +492,11 @@ export function splitRemBlockOnEnter(editor: Editor): boolean {
 
   const { remBlock, paragraph, bulletTodo } = state.schema.nodes
 
-  if (bodyNode.type.name === 'portalBlock' || bodyNode.type.name === 'horizontalRule') {
+  if (
+    bodyNode.type.name === 'portalBlock' ||
+    bodyNode.type.name === 'horizontalRule' ||
+    bodyNode.type.name === 'mathBlock'
+  ) {
     const newRem = remBlock.create(
       { id: newId(), collapsed: false, highlightColor: null },
       [paragraph.create()],
@@ -605,7 +609,10 @@ export function backspaceInRemBlock(editor: Editor): boolean {
     return false
   }
 
-  if (bodyNode.type.name === 'horizontalRule') {
+  if (
+    bodyNode.type.name === 'horizontalRule' ||
+    bodyNode.type.name === 'mathBlock'
+  ) {
     const tr = state.tr.replaceWith(
       bodyPos,
       bodyPos + bodyNode.nodeSize,
@@ -743,6 +750,7 @@ export type BlockTurnIntoType =
   | 'toggle_done'
   | 'quote'
   | 'code'
+  | 'math'
   | 'divider'
 
 export function turnRemBlocksInto(
@@ -752,8 +760,15 @@ export function turnRemBlocksInto(
 ): void {
   if (blockIds.length === 0) return
   const { state, view } = editor
-  const { paragraph, heading, bulletTodo, blockquote, codeBlock, horizontalRule } =
-    state.schema.nodes
+  const {
+    paragraph,
+    heading,
+    bulletTodo,
+    blockquote,
+    codeBlock,
+    mathBlock,
+    horizontalRule,
+  } = state.schema.nodes
   let tr = state.tr
 
   for (const id of blockIds) {
@@ -767,7 +782,7 @@ export function turnRemBlocksInto(
     const inlineContent =
       body.type.name === 'blockquote'
         ? body.firstChild?.content ?? Fragment.empty
-        : body.type.name === 'horizontalRule'
+        : body.type.name === 'horizontalRule' || body.type.name === 'mathBlock'
           ? Fragment.empty
           : body.content
 
@@ -775,8 +790,19 @@ export function turnRemBlocksInto(
       tr.replaceWith(bodyPos, bodyEnd, horizontalRule.create())
       continue
     }
+    if (targetType === 'math') {
+      const latex =
+        body.type.name === 'mathBlock'
+          ? String(body.attrs.latex ?? '').trim()
+          : body.textContent.trim()
+      tr.replaceWith(bodyPos, bodyEnd, mathBlock.create({ latex }))
+      continue
+    }
     if (targetType === 'code') {
-      const text = body.textContent
+      const text =
+        body.type.name === 'mathBlock'
+          ? String(body.attrs.latex ?? '')
+          : body.textContent
       tr.replaceWith(
         bodyPos,
         bodyEnd,
@@ -785,13 +811,19 @@ export function turnRemBlocksInto(
       continue
     }
 
-    // If coming from codeBlock, convert plain text into inline paragraph text
+    // If coming from codeBlock or mathBlock, convert plain text into inline paragraph text
     const safeInline =
       body.type.name === 'codeBlock'
         ? body.textContent
           ? Fragment.from(state.schema.text(body.textContent))
           : Fragment.empty
-        : inlineContent
+        : body.type.name === 'mathBlock'
+          ? String(body.attrs.latex ?? '').trim()
+            ? Fragment.from(
+                state.schema.text(String(body.attrs.latex ?? '').trim()),
+              )
+            : Fragment.empty
+          : inlineContent
 
     if (targetType === 'paragraph') {
       if (body.isTextblock && body.type.name !== 'codeBlock') {

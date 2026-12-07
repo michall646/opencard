@@ -75,4 +75,23 @@ describe('exportWorkspace', () => {
     expect(parsed.reviewLogs).toHaveLength(1)
     expect(parsed.pomoLogs).toHaveLength(1)
   })
+
+  it('preserves inline and display LaTeX math in Markdown export', () => {
+    const doc = makeRem({ id: 'd1', type: 'document', content: 'Physics' })
+    const b1 = makeRem({
+      id: 'b1',
+      parentId: 'd1',
+      orderKey: 'a0',
+      content: 'Energy :: $E=mc^2$',
+    })
+    const b2 = makeRem({
+      id: 'b2',
+      parentId: 'd1',
+      orderKey: 'a1',
+      content: '$$\nF = ma\n$$',
+    })
+
+    const md = exportRemTreeToMarkdown([doc, b1, b2], doc)
+    expect(md).toBe('# Physics\n\n- Energy :: $E=mc^2$\n- $$\nF = ma\n$$')
+  })
 })

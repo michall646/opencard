@@ -76,6 +76,21 @@ function inlineNodesToTipTap(
         out.push({
           type: 'wikiLink',
           attrs: { title: node.title },
+          ...(activeMarks.length > 0 ? { marks: [...activeMarks] } : {}),
+        })
+        break
+      case 'math_inline':
+        out.push({
+          type: 'mathInline',
+          attrs: { latex: node.value, display: false },
+          ...(activeMarks.length > 0 ? { marks: [...activeMarks] } : {}),
+        })
+        break
+      case 'math_display':
+        out.push({
+          type: 'mathInline',
+          attrs: { latex: node.value, display: true },
+          ...(activeMarks.length > 0 ? { marks: [...activeMarks] } : {}),
         })
         break
       case 'cloze': {
@@ -166,6 +181,11 @@ export function remContentToBlockNode(content: string): JSONContent {
         type: 'codeBlock',
         attrs: { language: block.language || null },
         content: block.text ? [{ type: 'text', text: block.text }] : [],
+      }
+    case 'math':
+      return {
+        type: 'mathBlock',
+        attrs: { latex: block.text },
       }
     case 'h1':
     case 'h2':
@@ -322,6 +342,21 @@ function serializePlainMarks(text: string, marks: MarkJSON[]): string {
   return out
 }
 
+function serializeInlineAtom(node: JSONContent, marks: MarkJSON[]): string {
+  let raw = ''
+  if (node.type === 'wikiLink') {
+    const title = String(node.attrs?.title ?? '').trim()
+    raw = title ? `[[${title}]]` : ''
+  } else if (node.type === 'mathInline') {
+    const latex = String(node.attrs?.latex ?? '').trim()
+    if (!latex) return ''
+    raw = node.attrs?.display ? `$$${latex}$$` : `$${latex}$`
+  }
+  if (!raw) return ''
+  const nonCodeMarks = marks.filter((m) => m.type !== 'code')
+  return serializePlainMarks(raw, nonCodeMarks)
+}
+
 function serializeNonDelimiterRun(nodes: JSONContent[]): string {
   let result = ''
   let i = 0
@@ -335,38 +370,48 @@ function serializeNonDelimiterRun(nodes: JSONContent[]): string {
       continue
     }
 
-    if (node.type === 'wikiLink') {
-      const title = String(node.attrs?.title ?? '').trim()
-      if (title) result += `[[${title}]]`
+    const clozeMark =
+      node.type === 'text' ||
+      node.type === 'mathInline' ||
+      node.type === 'wikiLink'
+        ? getMark(node, 'cloze')
+        : undefined
+    if (clozeMark) {
+      const clozeIdx = Number(clozeMark.attrs?.clozeIndex ?? 1)
+      const grouped: string[] = []
+      while (i < nodes.length) {
+        const cur = nodes[i]
+        const curCloze =
+          cur.type === 'text' ||
+          cur.type === 'mathInline' ||
+          cur.type === 'wikiLink'
+            ? getMark(cur, 'cloze')
+            : undefined
+        if (!curCloze || Number(curCloze.attrs?.clozeIndex ?? 1) !== clozeIdx) {
+          break
+        }
+        const innerMarks = (cur.marks ?? []).filter((m) => m.type !== 'cloze')
+        if (cur.type === 'text') {
+          grouped.push(serializePlainMarks(cur.text ?? '', innerMarks))
+        } else {
+          grouped.push(serializeInlineAtom(cur, innerMarks))
+        }
+        i += 1
+      }
+      const innerText = grouped.join('')
+      if (innerText) {
+        result += `{{c${clozeIdx}::${innerText}}}`
+      }
+      continue
+    }
+
+    if (node.type === 'wikiLink' || node.type === 'mathInline') {
+      result += serializeInlineAtom(node, node.marks ?? [])
       i += 1
       continue
     }
 
     if (node.type === 'text') {
-      const clozeMark = getMark(node, 'cloze')
-      if (clozeMark) {
-        const clozeIdx = Number(clozeMark.attrs?.clozeIndex ?? 1)
-        const grouped: string[] = []
-        while (i < nodes.length) {
-          const cur = nodes[i]
-          const curCloze = cur.type === 'text' ? getMark(cur, 'cloze') : undefined
-          if (
-            !curCloze ||
-            Number(curCloze.attrs?.clozeIndex ?? 1) !== clozeIdx
-          ) {
-            break
-          }
-          const innerMarks = (cur.marks ?? []).filter((m) => m.type !== 'cloze')
-          grouped.push(serializePlainMarks(cur.text ?? '', innerMarks))
-          i += 1
-        }
-        const innerText = grouped.join('')
-        if (innerText) {
-          result += `{{c${clozeIdx}::${innerText}}}`
-        }
-        continue
-      }
-
       const hlMark = getMark(node, 'highlight')
       if (hlMark && (node.marks?.length ?? 0) > 1) {
         const color = (hlMark.attrs?.color as HighlightColor) ?? 'yellow'
@@ -429,6 +474,12 @@ export function serializeBlockNode(node: JSONContent): string {
       const lang = String(node.attrs?.language ?? '')
       const text = (node.content ?? []).map((c) => c.text ?? '').join('')
       return `\`\`\`${lang}\n${text}\n\`\`\``
+    }
+    case 'mathBlock': {
+      const latex = String(node.attrs?.latex ?? '').trim()
+      if (!latex) return '$$\n$$'
+      if (latex.includes('\n')) return `$$\n${latex}\n$$`
+      return `$$${latex}$$`
     }
     case 'heading': {
       const level = Number(node.attrs?.level ?? 1)

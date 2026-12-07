@@ -242,4 +242,47 @@ describe('NotionDocumentEditor React integration', () => {
     })
     container.remove()
   })
+
+  it('mounts inline and block LaTeX math nodes in TipTap and renders KaTeX', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({
+        id: 'b1',
+        orderKey: 'a0',
+        content: 'Inline $E = mc^2$ formula',
+      }),
+      makeRem({
+        id: 'b2',
+        orderKey: 'a1',
+        content: '$$\\int_0^1 x^2 \\, dx$$',
+      }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.querySelectorAll('[data-math-inline-node]').length).toBe(1)
+    expect(container.querySelectorAll('[data-math-block-node]').length).toBe(1)
+    expect(container.querySelectorAll('.katex').length).toBe(2)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
 })

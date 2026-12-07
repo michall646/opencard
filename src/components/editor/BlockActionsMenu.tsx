@@ -98,6 +98,7 @@ export function BlockActionsMenu({
             ['todo', 'To-do'],
             ['quote', 'Quote'],
             ['code', 'Code'],
+            ['math', 'Math'],
             ['divider', 'Divider'],
           ] as Array<[BlockTurnIntoType, string]>
         ).map(([type, label]) => (

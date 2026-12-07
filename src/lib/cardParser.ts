@@ -1,3 +1,8 @@
+import {
+  findNextClozeMatch,
+  maskClozeSpans,
+  maskMathSpans,
+} from '@/lib/math'
 import type { CardDirection, CardType, Rem } from '@/types/domain'
 
 export interface ParsedCardSpec {
@@ -8,28 +13,40 @@ export interface ParsedCardSpec {
   answer: string
 }
 
-const CLOZE_REGEX = /\{\{(?:c(\d+)::)?([\s\S]+?)\}\}/g
-
 function renderClozePrompt(text: string, targetIndex: number): string {
+  let out = ''
+  let pos = 0
   let autoIndex = 0
-  return text.replace(CLOZE_REGEX, (_match, rawIdx: string | undefined, inner: string) => {
+  while (pos < text.length) {
+    const match = findNextClozeMatch(text, pos)
+    if (!match) {
+      out += text.slice(pos)
+      break
+    }
+    out += text.slice(pos, match.start)
     autoIndex += 1
-    const idx = rawIdx ? Number.parseInt(rawIdx, 10) : autoIndex
-    return idx === targetIndex ? '[...]' : inner
-  })
+    const idx = match.index ?? autoIndex
+    out += idx === targetIndex ? '[...]' : match.inner
+    pos = match.end
+  }
+  return out
 }
 
 export function parseClozeCards(content: string): ParsedCardSpec[] {
   const matches: Array<{ index: number; answer: string }> = []
   let autoIndex = 0
+  let pos = 0
 
-  for (const match of content.matchAll(CLOZE_REGEX)) {
+  while (pos < content.length) {
+    const match = findNextClozeMatch(content, pos)
+    if (!match) break
     autoIndex += 1
-    const idx = match[1] ? Number.parseInt(match[1], 10) : autoIndex
-    const answer = match[2].trim()
+    const idx = match.index ?? autoIndex
+    const answer = match.inner.trim()
     if (answer) {
       matches.push({ index: idx, answer })
     }
+    pos = match.end
   }
 
   if (matches.length === 0) return []
@@ -96,16 +113,16 @@ const INLINE_OPS: ReadonlyArray<CardOperator> = [
 const CODE_SPAN_MASK_REGEX = /```[\s\S]*?```|`[^`\n]+`/g
 const HIGHLIGHT_SPAN_MASK_REGEX =
   /==(?:(?:yellow|red|green|blue|purple|orange):)?(?:\S|\S[^=\n]*?\S)==/g
-const CLOZE_MASK_REGEX = /\{\{(?:c\d+::)?[\s\S]+?\}\}/g
 const WIKILINK_MASK_REGEX = /\[\[[^\]]+\]\]/g
 const MD_LINK_MASK_REGEX = /\[[^\]]+\]\([^)\s]+\)/g
 const BLOCK_PREFIX_STRIP_REGEX = /^(?:#{1,3}\s+|-\s+\[[ xX]\]\s*|>\s+)/
 
 function maskNonDelimiterSpans(content: string): string {
-  return content
-    .replace(CODE_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
-    .replace(HIGHLIGHT_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
-    .replace(CLOZE_MASK_REGEX, (m) => ' '.repeat(m.length))
+  let masked = content.replace(CODE_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
+  masked = maskMathSpans(masked)
+  masked = masked.replace(HIGHLIGHT_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
+  masked = maskClozeSpans(masked)
+  return masked
     .replace(WIKILINK_MASK_REGEX, (m) => ' '.repeat(m.length))
     .replace(MD_LINK_MASK_REGEX, (m) => ' '.repeat(m.length))
 }

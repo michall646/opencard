@@ -241,6 +241,29 @@ export function parseMarkdownToDocument(
       continue
     }
 
+    // Preserve multi-line $$ ... $$ display math blocks as a single bullet
+    const strippedForMath = trimmedStart
+      .replace(PLAIN_LIST_PREFIX_REGEX, '')
+      .trim()
+    if (
+      strippedForMath.startsWith('$$') &&
+      !strippedForMath.slice(2).includes('$$')
+    ) {
+      const mathLines = [strippedForMath]
+      i += 1
+      while (i < rawLines.length) {
+        const nextLine = rawLines[i]
+        const nextTrimmed = nextLine.trim()
+        mathLines.push(nextLine.trimEnd())
+        i += 1
+        if (nextTrimmed.endsWith('$$') || nextTrimmed === '$$') {
+          break
+        }
+      }
+      collected.push({ indentCols, content: mathLines.join('\n') })
+      continue
+    }
+
     // Keep Markdown block prefixes intact (##, ###, >, - [ ] / - [x]),
     // while stripping plain list markers (-, *, +, 1.)
     let content = trimmedStart.trim()

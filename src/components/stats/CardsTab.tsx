@@ -7,6 +7,7 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react'
+import { FormattedText } from '@/components/FormattedText'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -435,7 +436,11 @@ export function CardsTab({
                             card.suspended && 'text-muted-foreground',
                           )}
                         >
-                          {cleanPrompt}
+                          <FormattedText
+                            text={cleanPrompt}
+                            interactive={false}
+                            compact
+                          />
                         </span>
                         {card.suspended && (
                           <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -450,7 +455,11 @@ export function CardsTab({
                       </div>
 
                       <p className="text-xs text-muted-foreground/85 truncate">
-                        {cleanAnswer}
+                        <FormattedText
+                          text={cleanAnswer}
+                          interactive={false}
+                          compact
+                        />
                       </p>
 
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
