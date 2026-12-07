@@ -1,5 +1,11 @@
 import { getActiveChildren } from '@/lib/tree'
-import type { Card, ExamPlan, Rem } from '@/types/domain'
+import type {
+  Card,
+  ExamPlan,
+  PomodoroLog,
+  Rem,
+  ReviewLog,
+} from '@/types/domain'
 
 export function exportRemTreeToMarkdown(
   allRems: Rem[],
@@ -41,6 +47,8 @@ export function exportWorkspaceToJson(params: {
   rems: Rem[]
   cards: Card[]
   examPlans: ExamPlan[]
+  reviewLogs?: ReviewLog[]
+  pomoLogs?: PomodoroLog[]
 }): string {
   return JSON.stringify(
     {
@@ -50,6 +58,8 @@ export function exportWorkspaceToJson(params: {
       rems: params.rems.filter((r) => r.deletedAt === null),
       cards: params.cards.filter((c) => c.deletedAt === null),
       examPlans: params.examPlans,
+      reviewLogs: params.reviewLogs ?? [],
+      pomoLogs: params.pomoLogs ?? [],
     },
     null,
     2,

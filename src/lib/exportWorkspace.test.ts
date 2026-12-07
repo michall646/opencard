@@ -38,15 +38,41 @@ describe('exportWorkspace', () => {
     expect(md).toBe('# Biology\n\n- Cell\n  - Nucleus :: Stores DNA')
   })
 
-  it('exports active entities to JSON backup', () => {
+  it('exports active entities and logs to JSON backup', () => {
     const active = makeRem({ id: 'd1', type: 'document', content: 'Active' })
     const deleted = makeRem({ id: 'd2', type: 'document', content: 'Gone', deletedAt: 10 })
 
     const parsed = JSON.parse(
-      exportWorkspaceToJson({ rems: [active, deleted], cards: [], examPlans: [] }),
+      exportWorkspaceToJson({
+        rems: [active, deleted],
+        cards: [],
+        examPlans: [],
+        reviewLogs: [
+          {
+            id: 'log-1',
+            cardId: 'c1',
+            rating: 3,
+            elapsedMs: 1200,
+            reviewedAt: 500,
+            stateBefore: 'new',
+            stateAfter: 'learning',
+          },
+        ],
+        pomoLogs: [
+          {
+            id: 'pomo-1',
+            targetRemId: 'd1',
+            durationSec: 1500,
+            cardsReviewed: 5,
+            completedAt: 1000,
+          },
+        ],
+      }),
     )
     expect(parsed.app).toBe('openCard')
     expect(parsed.rems).toHaveLength(1)
     expect(parsed.rems[0].id).toBe('d1')
+    expect(parsed.reviewLogs).toHaveLength(1)
+    expect(parsed.pomoLogs).toHaveLength(1)
   })
 })

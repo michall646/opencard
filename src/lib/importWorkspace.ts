@@ -1,0 +1,355 @@
+import { syncCardsForRem } from '@/db/cardRepository'
+import { db } from '@/db/database'
+import { createRem, syncRefsForRem } from '@/db/remRepository'
+import type { ParsedOutlineLine } from '@/lib/pasteParser'
+import { extractTags } from '@/lib/referenceParser'
+import { mergeHlcLists, unionById } from '@/lib/sync/syncMerge'
+import { computeKeyBetween, newId, nextHlc } from '@/lib/tree'
+import type {
+  Card,
+  ExamPlan,
+  PomodoroLog,
+  Rem,
+  ReviewLog,
+} from '@/types/domain'
+
+export interface ParsedBackupPayload {
+  rems: Rem[]
+  cards: Card[]
+  examPlans: ExamPlan[]
+  reviewLogs: ReviewLog[]
+  pomoLogs: PomodoroLog[]
+}
+
+export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawJson)
+  } catch {
+    throw new Error('Invalid JSON file.')
+  }
+
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    (parsed as { app?: unknown }).app !== 'openCard' ||
+    !Array.isArray((parsed as { rems?: unknown }).rems) ||
+    !Array.isArray((parsed as { cards?: unknown }).cards)
+  ) {
+    throw new Error(
+      'Not a valid openCard JSON backup (missing app, rems, or cards).',
+    )
+  }
+
+  const obj = parsed as {
+    rems: Rem[]
+    cards: Card[]
+    examPlans?: ExamPlan[]
+    reviewLogs?: ReviewLog[]
+    pomoLogs?: PomodoroLog[]
+  }
+
+  return {
+    rems: obj.rems,
+    cards: obj.cards,
+    examPlans: Array.isArray(obj.examPlans) ? obj.examPlans : [],
+    reviewLogs: Array.isArray(obj.reviewLogs) ? obj.reviewLogs : [],
+    pomoLogs: Array.isArray(obj.pomoLogs) ? obj.pomoLogs : [],
+  }
+}
+
+export async function importJsonBackup(
+  rawJson: string,
+  mode: 'merge' | 'replace' = 'merge',
+): Promise<{
+  rems: number
+  cards: number
+  reviewLogs: number
+  examPlans: number
+  pomoLogs: number
+}> {
+  const payload = parseJsonBackup(rawJson)
+  const fallbackHlc = nextHlc()
+
+  const normalizedRems: Rem[] = payload.rems.map((r) => ({
+    ...r,
+    updatedHlc: typeof r.updatedHlc === 'string' && r.updatedHlc ? r.updatedHlc : fallbackHlc,
+    deletedAt: r.deletedAt === undefined ? null : r.deletedAt,
+    tags: Array.isArray(r.tags) ? r.tags : extractTags(r.content ?? ''),
+  }))
+
+  const normalizedCards: Card[] = payload.cards.map((c) => ({
+    ...c,
+    updatedHlc: typeof c.updatedHlc === 'string' && c.updatedHlc ? c.updatedHlc : fallbackHlc,
+    deletedAt: c.deletedAt === undefined ? null : c.deletedAt,
+  }))
+
+  if (mode === 'replace') {
+    await db.transaction(
+      'rw',
+      [
+        db.rems,
+        db.remRefs,
+        db.cards,
+        db.reviewLogs,
+        db.examPlans,
+        db.pomoLogs,
+        db.syncOutbox,
+      ],
+      async () => {
+        await Promise.all([
+          db.rems.clear(),
+          db.remRefs.clear(),
+          db.cards.clear(),
+          db.reviewLogs.clear(),
+          db.examPlans.clear(),
+          db.pomoLogs.clear(),
+          db.syncOutbox.clear(),
+        ])
+        if (normalizedRems.length > 0) await db.rems.bulkPut(normalizedRems)
+        if (normalizedCards.length > 0) await db.cards.bulkPut(normalizedCards)
+        if (payload.reviewLogs.length > 0) {
+          await db.reviewLogs.bulkPut(payload.reviewLogs)
+        }
+        if (payload.examPlans.length > 0) {
+          await db.examPlans.bulkPut(payload.examPlans)
+        }
+        if (payload.pomoLogs.length > 0) {
+          await db.pomoLogs.bulkPut(payload.pomoLogs)
+        }
+      },
+    )
+  } else {
+    const [localRems, localCards, localReviews, localPlans, localPomos] =
+      await Promise.all([
+        db.rems.toArray(),
+        db.cards.toArray(),
+        db.reviewLogs.toArray(),
+        db.examPlans.toArray(),
+        db.pomoLogs.toArray(),
+      ])
+
+    const mergedRems = mergeHlcLists(localRems, normalizedRems)
+    const mergedCards = mergeHlcLists(localCards, normalizedCards)
+    const mergedReviews = unionById(localReviews, payload.reviewLogs)
+    const mergedPlans = unionById(localPlans, payload.examPlans)
+    const mergedPomos = unionById(localPomos, payload.pomoLogs)
+
+    await db.transaction(
+      'rw',
+      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+      async () => {
+        if (mergedRems.length > 0) await db.rems.bulkPut(mergedRems)
+        if (mergedCards.length > 0) await db.cards.bulkPut(mergedCards)
+        if (mergedReviews.length > 0) await db.reviewLogs.bulkPut(mergedReviews)
+        if (mergedPlans.length > 0) await db.examPlans.bulkPut(mergedPlans)
+        if (mergedPomos.length > 0) await db.pomoLogs.bulkPut(mergedPomos)
+      },
+    )
+  }
+
+  for (const rem of normalizedRems) {
+    if (rem.deletedAt === null && rem.type === 'bullet') {
+      await syncRefsForRem(rem.id)
+    }
+  }
+
+  return {
+    rems: normalizedRems.length,
+    cards: normalizedCards.length,
+    reviewLogs: payload.reviewLogs.length,
+    examPlans: payload.examPlans.length,
+    pomoLogs: payload.pomoLogs.length,
+  }
+}
+
+const TODO_LINE_REGEX = /^[-*+]\s+\[[ xX]\]\s+/
+const PLAIN_LIST_PREFIX_REGEX = /^(?:[-*•+]|\d+[.)])\s+/
+
+function countLeadingIndentCols(rawLine: string): {
+  indentCols: number
+  trimmedStart: string
+} {
+  let indentCols = 0
+  let pos = 0
+  while (pos < rawLine.length) {
+    const ch = rawLine[pos]
+    if (ch === '\t') {
+      indentCols += 2
+      pos += 1
+    } else if (ch === ' ') {
+      indentCols += 1
+      pos += 1
+    } else {
+      break
+    }
+  }
+  return { indentCols, trimmedStart: rawLine.slice(pos) }
+}
+
+export function parseMarkdownToDocument(
+  filename: string,
+  rawMarkdown: string,
+): { title: string; lines: ParsedOutlineLine[] } {
+  const fallbackTitle =
+    filename.replace(/\.(?:md|markdown|txt)$/i, '').trim() || 'Imported Note'
+  const normalized = rawMarkdown.replace(/\r\n?/g, '\n')
+  const rawLines = normalized.split('\n')
+
+  let title = fallbackTitle
+  let startIdx = 0
+
+  while (startIdx < rawLines.length && !rawLines[startIdx].trim()) {
+    startIdx += 1
+  }
+
+  if (startIdx < rawLines.length) {
+    const firstTrimmed = rawLines[startIdx].trim()
+    if (firstTrimmed.startsWith('# ')) {
+      const h1 = firstTrimmed.slice(2).trim()
+      if (h1) title = h1
+      startIdx += 1
+    }
+  }
+
+  const collected: Array<{ indentCols: number; content: string }> = []
+  let i = startIdx
+
+  while (i < rawLines.length) {
+    const rawLine = rawLines[i]
+    if (!rawLine.trim()) {
+      i += 1
+      continue
+    }
+
+    const { indentCols, trimmedStart } = countLeadingIndentCols(rawLine)
+
+    // Preserve fenced code blocks as a single bullet
+    if (trimmedStart.startsWith('```')) {
+      const fenceLines = [trimmedStart.trimEnd()]
+      i += 1
+      while (i < rawLines.length) {
+        const nextLine = rawLines[i]
+        const nextTrimmed = nextLine.trim()
+        fenceLines.push(nextLine.trimEnd())
+        i += 1
+        if (nextTrimmed.startsWith('```')) {
+          break
+        }
+      }
+      collected.push({ indentCols, content: fenceLines.join('\n') })
+      continue
+    }
+
+    // Keep Markdown block prefixes intact (##, ###, >, - [ ] / - [x]),
+    // while stripping plain list markers (-, *, +, 1.)
+    let content = trimmedStart.trim()
+    if (!TODO_LINE_REGEX.test(content)) {
+      content = content.replace(PLAIN_LIST_PREFIX_REGEX, '').trim()
+    } else {
+      // Normalize `* [ ]` / `+ [ ]` into `- [ ]`
+      content = content.replace(/^[*+]\s+\[/, '- [')
+    }
+
+    if (content) {
+      collected.push({ indentCols, content })
+    }
+    i += 1
+  }
+
+  if (collected.length === 0) {
+    return { title, lines: [] }
+  }
+
+  const lines: ParsedOutlineLine[] = []
+  const indentStack: number[] = [collected[0].indentCols]
+
+  for (const item of collected) {
+    const top = indentStack[indentStack.length - 1]
+    if (item.indentCols > top) {
+      indentStack.push(item.indentCols)
+    } else if (item.indentCols < top) {
+      while (
+        indentStack.length > 1 &&
+        indentStack[indentStack.length - 1] > item.indentCols
+      ) {
+        indentStack.pop()
+      }
+    }
+
+    lines.push({
+      depth: indentStack.length - 1,
+      content: item.content,
+    })
+  }
+
+  return { title, lines }
+}
+
+export async function importMarkdownFile(
+  filename: string,
+  rawMarkdown: string,
+  parentId: string | null = null,
+): Promise<{ docId: string; title: string; bulletCount: number }> {
+  const parsed = parseMarkdownToDocument(filename, rawMarkdown)
+  const doc = await createRem({
+    parentId,
+    type: 'document',
+    content: parsed.title,
+  })
+
+  if (parsed.lines.length === 0) {
+    await createRem({
+      parentId: doc.id,
+      type: 'bullet',
+      content: '',
+    })
+    return { docId: doc.id, title: parsed.title, bulletCount: 0 }
+  }
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  const toAdd: Rem[] = []
+  const lastKeyByParent = new Map<string, string>()
+  const parentStack: string[] = []
+
+  for (const line of parsed.lines) {
+    const depth = Math.max(0, Math.min(line.depth, parentStack.length))
+    const targetParentId = depth === 0 ? doc.id : parentStack[depth - 1] ?? doc.id
+    const prevKey = lastKeyByParent.get(targetParentId) ?? null
+    const orderKey = computeKeyBetween(prevKey, null)
+    lastKeyByParent.set(targetParentId, orderKey)
+
+    const id = newId()
+    toAdd.push({
+      id,
+      parentId: targetParentId,
+      orderKey,
+      type: 'bullet',
+      content: line.content,
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: extractTags(line.content),
+      createdAt: now,
+      updatedHlc: hlc,
+      deletedAt: null,
+    })
+
+    parentStack[depth] = id
+    parentStack.length = depth + 1
+  }
+
+  await db.rems.bulkAdd(toAdd)
+
+  for (const rem of toAdd) {
+    await syncCardsForRem(rem.id)
+    await syncRefsForRem(rem.id)
+  }
+
+  return {
+    docId: doc.id,
+    title: parsed.title,
+    bulletCount: toAdd.length,
+  }
+}
