@@ -1,7 +1,46 @@
-import { describe, expect, it } from 'vitest'
-import { buildStudyQueue, getCardsForTag } from '@/db/cardRepository'
-import { createInitialCardSchedule } from '@/lib/fsrsEngine'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Card, Rem } from '@/types/domain'
+
+const { remStore, cardStore } = vi.hoisted(() => ({
+  remStore: new Map<string, Rem>(),
+  cardStore: new Map<string, Card>(),
+}))
+
+vi.mock('@/db/database', () => ({
+  db: {
+    transaction: async (_mode: string, _table: unknown, fn: () => Promise<void>) => fn(),
+    rems: {
+      get: async (id: string) => remStore.get(id),
+      filter: (pred: (r: Rem) => boolean) => ({
+        toArray: async () => [...remStore.values()].filter(pred),
+      }),
+    },
+    cards: {
+      where: (field: string) => ({
+        equals: (val: string) => ({
+          toArray: async () =>
+            [...cardStore.values()].filter(
+              (c) => (field === 'remId' ? c.remId === val : false),
+            ),
+        }),
+      }),
+      add: async (card: Card) => {
+        cardStore.set(card.id, card)
+      },
+      update: async (id: string, changes: Partial<Card>) => {
+        const cur = cardStore.get(id)
+        if (cur) cardStore.set(id, { ...cur, ...changes })
+      },
+    },
+  },
+}))
+
+import {
+  buildStudyQueue,
+  getCardsForTag,
+  syncCardsForRem,
+} from '@/db/cardRepository'
+import { createInitialCardSchedule } from '@/lib/fsrsEngine'
 
 function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
   return {
@@ -77,5 +116,77 @@ describe('tag-scoped cards & study queue', () => {
       now: now + 10_000,
     })
     expect(queue.map((c) => c.id).sort()).toEqual(['c1', 'c2'])
+  })
+
+  describe('image occlusion sync & sibling burying', () => {
+    beforeEach(() => {
+      remStore.clear()
+      cardStore.clear()
+    })
+
+    it('creates occlusion cards per group, preserves FSRS history on mask updates, and buries siblings', async () => {
+      const rem: Rem = makeRem({
+        id: 'img-rem',
+        parentId: 'doc1',
+        content: '![Diagram](media:m1)',
+        occlusion: {
+          imageSrc: 'media:m1',
+          imageAlt: 'Diagram',
+          mode: 'hide_all_guess_one',
+          masks: [
+            { id: 'm1', groupIndex: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.2, label: 'Part A' },
+            { id: 'm2', groupIndex: 2, x: 0.5, y: 0.5, width: 0.2, height: 0.2, label: 'Part B' },
+          ],
+        },
+      })
+      remStore.set(rem.id, rem)
+
+      await syncCardsForRem(rem.id)
+      const created = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(created).toHaveLength(2)
+      expect(created[0].cardType).toBe('image_occlusion')
+      expect(created[0].occlusion?.targetGroupIndex).toBe(1)
+
+      // Simulate review history on c1
+      cardStore.set(created[0].id, {
+        ...created[0],
+        reps: 4,
+        stability: 12,
+        fsrsState: 'review',
+      })
+
+      // Update mask geometry & label without resetting FSRS state
+      remStore.set(rem.id, {
+        ...rem,
+        occlusion: {
+          ...rem.occlusion!,
+          masks: [
+            { id: 'm1', groupIndex: 1, x: 0.15, y: 0.15, width: 0.25, height: 0.2, label: 'Part A Updated' },
+            { id: 'm2', groupIndex: 2, x: 0.5, y: 0.5, width: 0.2, height: 0.2, label: 'Part B' },
+          ],
+        },
+      })
+
+      await syncCardsForRem(rem.id)
+      const updated = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(updated[0].id).toBe(created[0].id)
+      expect(updated[0].reps).toBe(4)
+      expect(updated[0].stability).toBe(12)
+      expect(updated[0].answer).toBe('Part A Updated')
+      expect(updated[0].occlusion?.masks[0].x).toBe(0.15)
+
+      // Sibling burying keeps only 1 occlusion card per rem in a single queue pass
+      const queueWithBury = buildStudyQueue({
+        allRems: [rem],
+        allCards: updated,
+        burySiblings: true,
+        now: Date.now() + 1_000_000,
+      })
+      expect(queueWithBury).toHaveLength(1)
+    })
   })
 })

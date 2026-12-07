@@ -1,6 +1,32 @@
 export type RemType = 'folder' | 'document' | 'bullet' | 'portal'
 
-export type CardType = 'basic' | 'multiline' | 'cloze'
+export type CardType = 'basic' | 'multiline' | 'cloze' | 'image_occlusion'
+
+export type ImageOcclusionMode = 'hide_all_guess_one' | 'hide_one_guess_one'
+
+export interface OcclusionMask {
+  id: string
+  groupIndex: number
+  x: number
+  y: number
+  width: number
+  height: number
+  label?: string
+}
+
+export interface ImageOcclusionData {
+  imageSrc: string
+  imageAlt?: string
+  mode: ImageOcclusionMode
+  masks: OcclusionMask[]
+}
+
+export interface CardOcclusionMeta {
+  imageSrc: string
+  mode: ImageOcclusionMode
+  masks: OcclusionMask[]
+  targetGroupIndex: number
+}
 
 export type CardDirection = 'forward' | 'reverse' | 'bidirectional'
 
@@ -42,6 +68,7 @@ export interface Rem {
   collapsed: boolean
   tags: string[]
   highlightColor?: HighlightColor | null
+  occlusion?: ImageOcclusionData | null
   createdAt: number
   updatedHlc: string
   deletedAt: number | null
@@ -62,6 +89,7 @@ export interface Card {
   clozeIndex: number | null
   prompt: string
   answer: string
+  occlusion?: CardOcclusionMeta | null
   fsrsState: FsrsCardState
   stability: number
   difficulty: number

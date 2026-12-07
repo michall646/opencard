@@ -61,7 +61,7 @@ export function formatImageAltAndWidth(
   alt: string,
   width?: number | null,
 ): string {
-  const cleanAlt = alt.replace(/[\[\]\n\r]/g, ' ').trim()
+  const cleanAlt = alt.replace(/[[\]\n\r]/g, ' ').trim()
   const clamped = clampImageWidth(width)
   if (clamped !== null) {
     return cleanAlt ? `${cleanAlt}|${clamped}` : `|${clamped}`

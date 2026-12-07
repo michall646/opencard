@@ -19,6 +19,7 @@ export interface EditorHostApi {
   onOpenBlockMenu: (remId: string, anchorRect: DOMRect) => void
   onInsertBlockBelow: (remId: string, openSlash?: boolean) => void
   onRemovePortal: (remId: string) => void
+  onOpenOcclusionEditor?: (remId: string, imageSrc: string, imageAlt?: string) => void
 }
 
 export const EditorHostContext = createContext<EditorHostApi | null>(null)
