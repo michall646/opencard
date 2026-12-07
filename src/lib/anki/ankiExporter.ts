@@ -162,17 +162,39 @@ export function exportCardsToAnkiDelimited(params: {
       }
     }
 
-    const multilineCards = exportable.filter((c) => c.cardType === 'multiline')
-    for (const card of multilineCards) {
-      const backHtml = convertOpenCardMathToAnki(card.answer).replace(/\n/g, '<br>')
+    const structuredCards = exportable.filter(
+      (c) =>
+        c.cardType === 'multiline' ||
+        c.cardType === 'list' ||
+        c.cardType === 'ordered_list',
+    )
+    if (structuredCards.length > 0) {
+      const forward = structuredCards.find((c) => c.direction === 'forward')
+      const reverse = structuredCards.find((c) => c.direction === 'reverse')
+      const sample = forward ?? structuredCards[0]
+      const noteType =
+        forward && reverse ? 'Basic (and reversed card)' : 'Basic'
+      const rawPrompt = forward ? forward.prompt : sample.answer
+      const rawAnswerLines = (forward ? forward.answer : sample.prompt)
+        .split('\n')
+        .filter((l) => l.trim().length > 0)
+      const backHtml =
+        sample.cardType === 'ordered_list'
+          ? rawAnswerLines
+              .map((line, i) => `${i + 1}. ${convertOpenCardMathToAnki(line.trim())}`)
+              .join('<br>')
+          : rawAnswerLines
+              .map((line) => convertOpenCardMathToAnki(line.trim()))
+              .join('<br>')
+
       pushRow(
-        'Basic',
+        noteType,
         deck,
-        convertOpenCardMathToAnki(card.prompt),
+        convertOpenCardMathToAnki(rawPrompt),
         backHtml,
         tags,
       )
-      cardCount += 1
+      cardCount += forward && reverse ? 2 : structuredCards.length
     }
   }
 

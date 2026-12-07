@@ -3,6 +3,7 @@ import {
   extractCardDelimiter,
   parseRemToCards,
   rewriteCardDirection,
+  rewriteCardKindAndDirection,
   swapCardSides,
 } from '@/lib/cardParser'
 import type { Rem } from '@/types/domain'
@@ -85,6 +86,11 @@ describe('cardParser', () => {
         clozeIndex: null,
         prompt: 'Three domains of life',
         answer: 'Bacteria\nArchaea\nEukarya',
+        items: [
+          { remId: 'c1', text: 'Bacteria', depth: 0 },
+          { remId: 'c3', text: 'Archaea', depth: 0 },
+          { remId: 'c4', text: 'Eukarya', depth: 0 },
+        ],
       },
     ])
   })
@@ -165,6 +171,10 @@ describe('cardParser', () => {
         clozeIndex: null,
         prompt: 'Glial cells',
         answer: 'Astrocytes\nOligodendrocytes',
+        items: [
+          { remId: 'c1', text: 'Astrocytes', depth: 0 },
+          { remId: 'c2', text: 'Oligodendrocytes', depth: 0 },
+        ],
       },
     ])
   })
@@ -270,9 +280,8 @@ describe('cardParser', () => {
       parseRemToCards(makeRem('![Heart::diagram](media:heart1)')),
     ).toEqual([])
 
-    expect(
-      parseRemToCards(makeRem('What is this? ![Diagram|320](media:d1) :: Atrium')),
-    ).toEqual([
+    const blockDocExpect = makeRem('What is this? ![Diagram|320](media:d1) :: Atrium')
+    expect(parseRemToCards(blockDocExpect)).toEqual([
       {
         cardType: 'basic',
         direction: 'forward',
@@ -281,5 +290,76 @@ describe('cardParser', () => {
         answer: 'Atrium',
       },
     ])
+  })
+
+  it('parses directional multiline, unordered list, and ordered list cards with nested hierarchy', () => {
+    const parent = makeRem('Mitosis phases <>1')
+    const subtree = [
+      makeRem('Prophase', { id: 'p', parentId: 'r1', orderKey: 'a0' }),
+      makeRem('Chromatin condenses', { id: 'p1', parentId: 'p', orderKey: 'a0' }),
+      makeRem('Metaphase', { id: 'm', parentId: 'r1', orderKey: 'a1' }),
+    ]
+    const orderedBidi = parseRemToCards(parent, subtree)
+    expect(orderedBidi).toHaveLength(2)
+    expect(orderedBidi[0]).toMatchObject({
+      cardType: 'ordered_list',
+      direction: 'forward',
+      prompt: 'Mitosis phases',
+      answer: 'Prophase\n  Chromatin condenses\nMetaphase',
+      items: [
+        { remId: 'p', text: 'Prophase', depth: 0 },
+        { remId: 'p1', text: 'Chromatin condenses', depth: 1 },
+        { remId: 'm', text: 'Metaphase', depth: 0 },
+      ],
+    })
+    expect(orderedBidi[1]).toMatchObject({
+      cardType: 'ordered_list',
+      direction: 'reverse',
+      prompt: 'Prophase\n  Chromatin condenses\nMetaphase',
+      answer: 'Mitosis phases',
+    })
+
+    const listRev = parseRemToCards(makeRem('Noble gases <<*'), [
+      makeRem('Helium', { id: 'h', parentId: 'r1' }),
+      makeRem('Neon', { id: 'n', parentId: 'r1' }),
+    ])
+    expect(listRev).toHaveLength(1)
+    expect(listRev[0]).toMatchObject({
+      cardType: 'list',
+      direction: 'reverse',
+      prompt: 'Helium\nNeon',
+      answer: 'Noble gases',
+    })
+
+    const multiBidi = parseRemToCards(makeRem('Layers <>>'), [
+      makeRem('Top', { id: 't', parentId: 'r1' }),
+    ])
+    expect(multiBidi).toHaveLength(2)
+    expect(multiBidi[0].cardType).toBe('multiline')
+    expect(multiBidi[1].cardType).toBe('multiline')
+  })
+
+  it('rewrites direction and kind cleanly for multiline and list cards', () => {
+    expect(rewriteCardDirection('Steps ::1', 'reverse')).toBe('Steps <<1')
+    expect(rewriteCardDirection('Steps <<1', 'bidirectional')).toBe('Steps <>1')
+    expect(rewriteCardDirection('Items <>*', 'forward')).toBe('Items ::*')
+    expect(rewriteCardDirection('Concept :::', 'bidirectional')).toBe('Concept <>>')
+    expect(rewriteCardDirection('Concept <<<', 'forward')).toBe('Concept :::')
+
+    expect(rewriteCardKindAndDirection('Steps :::', 'ordered_list', 'bidirectional')).toBe(
+      'Steps <>1',
+    )
+    expect(rewriteCardKindAndDirection('Steps <>1', 'list', 'reverse')).toBe(
+      'Steps <<*',
+    )
+    expect(rewriteCardKindAndDirection('Steps <<*', 'multiline', 'forward')).toBe(
+      'Steps :::',
+    )
+
+    const dottedOrdered = parseRemToCards(makeRem('Steps ::1.'), [
+      makeRem('Step A', { id: 'sa', parentId: 'r1' }),
+    ])
+    expect(dottedOrdered).toHaveLength(1)
+    expect(dottedOrdered[0].cardType).toBe('ordered_list')
   })
 })

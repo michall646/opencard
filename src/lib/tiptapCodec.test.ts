@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildTipTapDocFromRems,
+  flattenRemsDirectForSignature,
   flattenTipTapDocToRems,
   remContentToTipTapDoc,
   tipTapDocToRemContent,
@@ -169,5 +170,50 @@ describe('tiptapCodec', () => {
 
     const blockDoc = remContentToTipTapDoc('![Anatomy|480](media:img1)')
     expect(blockDoc.content?.[0]?.type).toBe('imageBlock')
+  })
+
+  it('round-trips directional multiline, unordered list, and ordered list delimiters', () => {
+    const samples = [
+      'Concept :::',
+      'Concept >>>',
+      'Concept <<<',
+      'Concept <>>',
+      'Set ::*',
+      'Set <<*',
+      'Set <>*',
+      'Sequence ::1',
+      'Sequence <<1',
+      'Sequence <>1',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+  })
+
+  it('keeps trailing unfinished basic delimiters as plain text and matches direct signatures', () => {
+    const bareDoc = remContentToTipTapDoc('Hello ::')
+    expect(bareDoc.content?.[0]?.content?.some((n) => n.type === 'cardDelimiter')).toBe(
+      false,
+    )
+    expect(tipTapDocToRemContent(bareDoc)).toBe('Hello ::')
+
+    const spacedDoc = remContentToTipTapDoc('Hello :: ')
+    expect(spacedDoc.content?.[0]?.content?.some((n) => n.type === 'cardDelimiter')).toBe(
+      true,
+    )
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', parentId: 'doc1', orderKey: 'a0', content: 'Hello ::' }),
+      makeRem({ id: 'b2', parentId: 'b1', orderKey: 'a0', content: 'Child item' }),
+    ]
+    const direct = flattenRemsDirectForSignature(rems, 'doc1')
+    const builtFlat = flattenTipTapDocToRems(
+      buildTipTapDocFromRems(rems, 'doc1'),
+      'doc1',
+    )
+    expect(JSON.stringify(direct)).toBe(JSON.stringify(builtFlat))
   })
 })

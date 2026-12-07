@@ -160,7 +160,11 @@ export function buildExamItems(params: {
     let itemMode: ExamQuestionMode
     let choices: string[] | null = null
 
-    if (card.cardType === 'image_occlusion') {
+    if (
+      card.cardType === 'image_occlusion' ||
+      card.cardType === 'list' ||
+      card.cardType === 'ordered_list'
+    ) {
       itemMode = 'recall'
     } else if (params.mode === 'multiple_choice') {
       choices = generateMultipleChoiceOptions(

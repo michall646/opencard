@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
+import { StructuredCardList } from '@/components/StructuredCardList'
 import { Button } from '@/components/ui/button'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
@@ -53,6 +54,7 @@ import {
   newId,
   todayIsoDate,
 } from '@/lib/tree'
+import { countTopLevelSteps, isChildCardType } from '@/lib/structuredCard'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -134,6 +136,7 @@ export function ExamView({
   const [items, setItems] = useState<ExamItem[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [recallRevealed, setRecallRevealed] = useState(false)
+  const [orderedRevealCount, setOrderedRevealCount] = useState(0)
   const [typeInDraft, setTypeInDraft] = useState('')
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null)
   const [srsAppliedCount, setSrsAppliedCount] = useState<number | null>(null)
@@ -313,6 +316,7 @@ export function ExamView({
     setItems(created.items)
     setCurrentIndex(0)
     setRecallRevealed(false)
+    setOrderedRevealCount(0)
     setTypeInDraft('')
     setSecondsRemaining(created.exam.timeLimitSec)
     setSrsAppliedCount(null)
@@ -324,6 +328,7 @@ export function ExamView({
     if (!target) return
     setCurrentIndex(idx)
     setRecallRevealed(target.isCorrect !== null)
+    setOrderedRevealCount(0)
     setTypeInDraft(target.userAnswer ?? '')
   }
 
@@ -953,6 +958,14 @@ export function ExamView({
                       revealed={recallRevealed}
                     />
                   </div>
+                ) : currentItemCard &&
+                  isChildCardType(currentItemCard.cardType) &&
+                  currentItemCard.direction === 'reverse' ? (
+                  <StructuredCardList
+                    items={currentItemCard.items}
+                    fallbackText={currentItem.prompt}
+                    variant={currentItemCard.cardType}
+                  />
                 ) : (
                   <FormattedText text={currentItem.prompt} interactive={false} />
                 )}
@@ -1017,45 +1030,107 @@ export function ExamView({
                 </form>
               )}
 
-              {currentItem.mode === 'recall' && (
-                <div className="space-y-4">
-                  {!recallRevealed ? (
-                    <Button
-                      className="w-full"
-                      onClick={() => setRecallRevealed(true)}
-                    >
-                      Reveal Answer
-                    </Button>
-                  ) : (
-                    <>
-                      <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
-                        <FormattedText
-                          text={currentItem.expectedAnswer}
-                          interactive={false}
+              {currentItem.mode === 'recall' && (() => {
+                const isForwardOrdered =
+                  currentItemCard?.cardType === 'ordered_list' &&
+                  currentItemCard.direction === 'forward'
+                const totalSteps = isForwardOrdered
+                  ? countTopLevelSteps(
+                      currentItemCard.items,
+                      currentItem.expectedAnswer,
+                    )
+                  : 0
+                const hasStepReveal = isForwardOrdered && totalSteps > 1
+
+                return (
+                  <div className="space-y-4">
+                    {hasStepReveal && !recallRevealed && (
+                      <div className="border-t pt-4 text-base text-foreground/90">
+                        <StructuredCardList
+                          items={currentItemCard?.items}
+                          fallbackText={currentItem.expectedAnswer}
+                          variant="ordered_list"
+                          revealedStepCount={orderedRevealCount}
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                    )}
+
+                    {!recallRevealed ? (
+                      hasStepReveal ? (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            className="flex-1"
+                            onClick={() => {
+                              const next = orderedRevealCount + 1
+                              if (next >= totalSteps) {
+                                setOrderedRevealCount(totalSteps)
+                                setRecallRevealed(true)
+                              } else {
+                                setOrderedRevealCount(next)
+                              }
+                            }}
+                          >
+                            Reveal Step {orderedRevealCount + 1} of {totalSteps}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setOrderedRevealCount(totalSteps)
+                              setRecallRevealed(true)
+                            }}
+                          >
+                            Reveal All
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
-                          variant="outline"
-                          className="gap-1.5 border-destructive/40 hover:bg-destructive/10"
-                          onClick={() => void recordAnswer('Incorrect', false)}
+                          className="w-full"
+                          onClick={() => setRecallRevealed(true)}
                         >
-                          <XCircle className="size-4 text-destructive" />
-                          <span>Incorrect</span>
+                          Reveal Answer
                         </Button>
-                        <Button
-                          variant="outline"
-                          className="gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10"
-                          onClick={() => void recordAnswer('Correct', true)}
-                        >
-                          <CheckCircle2 className="size-4 text-emerald-500" />
-                          <span>Correct</span>
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+                      )
+                    ) : (
+                      <>
+                        <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
+                          {currentItemCard &&
+                          isChildCardType(currentItemCard.cardType) &&
+                          currentItemCard.direction === 'forward' ? (
+                            <StructuredCardList
+                              items={currentItemCard.items}
+                              fallbackText={currentItem.expectedAnswer}
+                              variant={currentItemCard.cardType}
+                            />
+                          ) : (
+                            <FormattedText
+                              text={currentItem.expectedAnswer}
+                              interactive={false}
+                            />
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            variant="outline"
+                            className="gap-1.5 border-destructive/40 hover:bg-destructive/10"
+                            onClick={() => void recordAnswer('Incorrect', false)}
+                          >
+                            <XCircle className="size-4 text-destructive" />
+                            <span>Incorrect</span>
+                          </Button>
+                          <Button
+                            variant="outline"
+                            className="gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10"
+                            onClick={() => void recordAnswer('Correct', true)}
+                          >
+                            <CheckCircle2 className="size-4 text-emerald-500" />
+                            <span>Correct</span>
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
 
             <div className="flex items-center justify-between">
@@ -1201,14 +1276,27 @@ export function ExamView({
                           compact
                         />
                       )}
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs text-muted-foreground space-y-1">
                       <span>Expected: </span>
-                      <span className="text-foreground">
-                        <FormattedText
-                          text={item.expectedAnswer}
-                          interactive={false}
-                        />
-                      </span>
+                      {itemCard &&
+                      isChildCardType(itemCard.cardType) &&
+                      itemCard.direction === 'forward' ? (
+                        <div className="text-foreground pt-0.5">
+                          <StructuredCardList
+                            items={itemCard.items}
+                            fallbackText={item.expectedAnswer}
+                            variant={itemCard.cardType}
+                            compact
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-foreground">
+                          <FormattedText
+                            text={item.expectedAnswer}
+                            interactive={false}
+                          />
+                        </span>
+                      )}
                     </div>
                     {item.userAnswer && item.isCorrect !== true && (
                       <div className="text-xs text-destructive">

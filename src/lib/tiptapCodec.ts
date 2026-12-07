@@ -1,5 +1,9 @@
 import type { JSONContent } from '@tiptap/core'
-import { extractEditorCardDelimiter, type CardOperator } from '@/lib/cardParser'
+import {
+  extractEditorCardDelimiter,
+  isChildCardOperator,
+  type CardOperator,
+} from '@/lib/cardParser'
 import { formatInlineHighlight } from '@/lib/highlights'
 import { formatImageAltAndWidth } from '@/lib/media'
 import {
@@ -167,6 +171,9 @@ function inlineTextToTipTap(text: string): JSONContent[] {
   if (!text) return []
   const delim = extractEditorCardDelimiter(text)
   if (!delim) {
+    return inlineNodesToTipTap(parseInlineMarkdown(text))
+  }
+  if (!delim.isMultiline && !delim.right && !text.endsWith(`${delim.operator} `)) {
     return inlineNodesToTipTap(parseInlineMarkdown(text))
   }
 
@@ -493,7 +500,7 @@ export function serializeTipTapInline(nodes: JSONContent[] = []): string {
   const left = serializeNonDelimiterRun(nodes.slice(0, delimIdx)).trimEnd()
   const right = serializeNonDelimiterRun(nodes.slice(delimIdx + 1)).trimStart()
 
-  if (op === ':::' || op === '↓') {
+  if (isChildCardOperator(op)) {
     return right ? `${left} ${op} ${right}` : `${left} ${op}`
   }
 
@@ -604,5 +611,45 @@ export function flattenTipTapDocToRems(
   }
 
   walkBlockList(doc.content, rootRemId)
+  return out
+}
+
+export function flattenRemsDirectForSignature(
+  allRems: Rem[],
+  rootRemId: string,
+): FlattenedTipTapRem[] {
+  const out: FlattenedTipTapRem[] = []
+
+  function walk(parentId: string) {
+    const children = getActiveChildren(allRems, parentId).filter(
+      (r) => r.type === 'bullet' || r.type === 'portal',
+    )
+    for (const rem of children) {
+      if (rem.type === 'portal') {
+        out.push({
+          id: rem.id,
+          parentId,
+          content: '',
+          collapsed: false,
+          highlightColor: rem.highlightColor ?? null,
+          portalTargetId: rem.portalTargetId ?? null,
+          type: 'portal',
+        })
+      } else {
+        out.push({
+          id: rem.id,
+          parentId,
+          content: rem.content,
+          collapsed: rem.collapsed,
+          highlightColor: rem.highlightColor ?? null,
+          portalTargetId: null,
+          type: 'bullet',
+        })
+        walk(rem.id)
+      }
+    }
+  }
+
+  walk(rootRemId)
   return out
 }

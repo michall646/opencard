@@ -7,10 +7,16 @@ vi.mock('@/db/remRepository', () => ({
   syncDocumentTreeFromEditor: vi.fn().mockResolvedValue(undefined),
 }))
 
-import type { Editor } from '@tiptap/core'
+import { Editor } from '@tiptap/core'
 import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
+import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
+import {
+  flattenTipTapDocToRems,
+  remContentToTipTapDoc,
+  tipTapDocToRemContent,
+} from '@/lib/tiptapCodec'
 import type { Card, Rem } from '@/types/domain'
 
 function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
@@ -284,5 +290,258 @@ describe('NotionDocumentEditor React integration', () => {
       root.unmount()
     })
     container.remove()
+  })
+
+  it('deletes cardDelimiter cleanly on Backspace and absorbs trailing dot on ::1', () => {
+    const editor = new Editor({
+      extensions: createNotionExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'remBlock',
+            attrs: { id: 'b1', collapsed: false, highlightColor: null },
+            content: [remContentToTipTapDoc('Term :: Def').content![0]],
+          },
+        ],
+      },
+    })
+
+    // Position cursor right after the cardDelimiter node
+    let afterDelimPos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        afterDelimPos = pos + node.nodeSize
+        return false
+      }
+    })
+    expect(afterDelimPos).toBeGreaterThan(0)
+    editor.commands.setTextSelection(afterDelimPos)
+    expect(editor.commands.keyboardShortcut('Backspace')).toBe(true)
+
+    const contentAfterBackspace = tipTapDocToRemContent({
+      type: 'doc',
+      content: [editor.state.doc.firstChild!.firstChild!.toJSON()],
+    })
+    expect(contentAfterBackspace).toBe('Term Def')
+
+    // Ordered list delimiter ::1 followed by '.' absorbs '.'
+    const orderedEditor = new Editor({
+      extensions: createNotionExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'remBlock',
+            attrs: { id: 'b2', collapsed: false, highlightColor: null },
+            content: [remContentToTipTapDoc('Steps ::1').content![0]],
+          },
+        ],
+      },
+    })
+    let endPos = -1
+    orderedEditor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        endPos = pos + node.nodeSize
+        return false
+      }
+    })
+    let handledDot = false
+    orderedEditor.view.someProp('handleTextInput', (fn) => {
+      if (fn(orderedEditor.view, endPos, endPos, '.', () => orderedEditor.state.tr)) {
+        handledDot = true
+        return true
+      }
+      return false
+    })
+    expect(handledDot).toBe(true)
+
+    editor.destroy()
+    orderedEditor.destroy()
+  })
+
+  it('does not resurrect trailing :: as a delimiter button when allRems updates', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Hello ::' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.querySelectorAll('[data-card-delimiter-btn]')).toHaveLength(0)
+    expect(container.textContent).toContain('Hello ::')
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('auto-indents into child bullets on multiline/list delimiters, collapses cleanly on Backspace, and keeps inline cards single-line', () => {
+    const typeChar = (ed: Editor, ch: string) => {
+      const { from, to } = ed.state.selection
+      let handled = false
+      ed.view.someProp('handleTextInput', (fn) => {
+        if (fn(ed.view, from, to, ch, () => ed.state.tr)) {
+          handled = true
+          return true
+        }
+        return false
+      })
+      if (!handled) {
+        ed.view.dispatch(ed.state.tr.insertText(ch, from, to))
+      }
+    }
+
+    const pressKey = (ed: Editor, key: 'Enter' | 'Backspace') => {
+      const ev = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      })
+      let handled = false
+      ed.view.someProp('handleKeyDown', (fn) => {
+        if (fn(ed.view, ev)) {
+          handled = true
+          return true
+        }
+        return false
+      })
+      return handled
+    }
+
+    const typeString = (ed: Editor, text: string) => {
+      for (const ch of text) {
+        typeChar(ed, ch)
+      }
+    }
+
+    const makeTestEditor = (initialContent?: string) =>
+      new Editor({
+        extensions: createNotionExtensions(),
+        content: {
+          type: 'doc',
+          content: [
+            {
+              type: 'remBlock',
+              attrs: { id: 'b1', collapsed: false, highlightColor: null },
+              content: [
+                initialContent
+                  ? remContentToTipTapDoc(initialContent).content![0]
+                  : { type: 'paragraph' },
+              ],
+            },
+          ],
+        },
+      })
+
+    // 1. Mitosis >>> auto-indents into child bullet; typing + Enter + empty Enter outdents
+    const edMulti = makeTestEditor()
+    edMulti.commands.setTextSelection(2)
+    typeString(edMulti, 'Mitosis >>>')
+    let flat = flattenTipTapDocToRems(edMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+      { parentId: 'b1', content: '' },
+    ])
+
+    typeString(edMulti, 'Prophase')
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    typeString(edMulti, 'Metaphase')
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    // Enter on empty nested bullet outdents to top level
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    typeString(edMulti, 'Next topic')
+
+    flat = flattenTipTapDocToRems(edMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+      { parentId: 'b1', content: 'Prophase' },
+      { parentId: 'b1', content: 'Metaphase' },
+      { parentId: 'doc1', content: 'Next topic' },
+    ])
+    edMulti.destroy()
+
+    // 2. Ordered list ::1. absorbs trailing '.' and auto-indents child bullet
+    const edOrdered = makeTestEditor()
+    edOrdered.commands.setTextSelection(2)
+    typeString(edOrdered, 'Steps ::1.First')
+    expect(pressKey(edOrdered, 'Enter')).toBe(true)
+    typeString(edOrdered, 'Second')
+    flat = flattenTipTapDocToRems(edOrdered.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Steps ::1' },
+      { parentId: 'b1', content: 'First' },
+      { parentId: 'b1', content: 'Second' },
+    ])
+    edOrdered.destroy()
+
+    // 3. Backspace right after Mitosis >>> collapses empty child group, 2nd Backspace deletes delimiter pill
+    const edBackspace = makeTestEditor()
+    edBackspace.commands.setTextSelection(2)
+    typeString(edBackspace, 'Mitosis >>>')
+    expect(pressKey(edBackspace, 'Backspace')).toBe(true)
+    flat = flattenTipTapDocToRems(edBackspace.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+    ])
+    expect(pressKey(edBackspace, 'Backspace')).toBe(true)
+    flat = flattenTipTapDocToRems(edBackspace.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis' },
+    ])
+    edBackspace.destroy()
+
+    // 4. Enter at end of existing 'Concept :::' (with 0 children) creates indented child bullet
+    const edExistingMulti = makeTestEditor('Concept :::')
+    let endOfPara = -1
+    edExistingMulti.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        endOfPara = pos + node.nodeSize
+        return false
+      }
+    })
+    edExistingMulti.commands.setTextSelection(endOfPara)
+    expect(pressKey(edExistingMulti, 'Enter')).toBe(true)
+    typeString(edExistingMulti, 'Child point')
+    flat = flattenTipTapDocToRems(edExistingMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Concept :::' },
+      { parentId: 'b1', content: 'Child point' },
+    ])
+    edExistingMulti.destroy()
+
+    // 5. Normal inline >> and spaced :: keep single-line flat structure
+    const edInline = makeTestEditor()
+    edInline.commands.setTextSelection(2)
+    typeString(edInline, 'Question >>Answer')
+    flat = flattenTipTapDocToRems(edInline.getJSON(), 'doc1')
+    expect(flat).toHaveLength(1)
+    expect(flat[0].content).toBe('Question >> Answer')
+    edInline.destroy()
+
+    const edSpacedNum = makeTestEditor()
+    edSpacedNum.commands.setTextSelection(2)
+    typeString(edSpacedNum, 'H :: 1')
+    flat = flattenTipTapDocToRems(edSpacedNum.getJSON(), 'doc1')
+    expect(flat).toHaveLength(1)
+    expect(flat[0].content).toBe('H :: 1')
+    edSpacedNum.destroy()
   })
 })
