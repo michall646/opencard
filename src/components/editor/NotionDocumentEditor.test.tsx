@@ -7,6 +7,8 @@ vi.mock('@/db/remRepository', () => ({
   syncDocumentTreeFromEditor: vi.fn().mockResolvedValue(undefined),
 }))
 
+import type { Editor } from '@tiptap/core'
+import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
 import type { Card, Rem } from '@/types/domain'
@@ -161,6 +163,79 @@ describe('NotionDocumentEditor React integration', () => {
       expect(svg?.querySelector('[data-disabled-strike]')).toBeTruthy()
       expect(btn.querySelector('svg.lucide-ban')).toBeNull()
     })
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('renders enable/disable card toggle button in FloatingBubbleMenu', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const fakeEditor = {
+      isActive: () => false,
+      state: { doc: { content: { size: 10 } } },
+    } as unknown as Editor
+
+    const onToggle = vi.fn()
+
+    await act(async () => {
+      root.render(
+        <FloatingBubbleMenu
+          editor={fakeEditor}
+          position={{ top: 100, left: 200 }}
+          selectionRange={{ from: 1, to: 5 }}
+          touchedBlockIds={['b1']}
+          hasBasicDelimiterCards={true}
+          hasCards={true}
+          allCardsSuspended={false}
+          onToggleCardsSuspended={onToggle}
+          onOpenMoreMenu={vi.fn()}
+        />,
+      )
+    })
+
+    const disableBtn = container.querySelector(
+      '[data-bubble-toggle-suspend]',
+    ) as HTMLButtonElement
+    expect(disableBtn).toBeTruthy()
+    expect(disableBtn.getAttribute('aria-label')).toBe('Disable cards')
+    expect(disableBtn.querySelector('svg.lucide-ban')).toBeTruthy()
+
+    await act(async () => {
+      disableBtn.click()
+    })
+    expect(onToggle).toHaveBeenCalledWith(['b1'], true)
+
+    await act(async () => {
+      root.render(
+        <FloatingBubbleMenu
+          editor={fakeEditor}
+          position={{ top: 100, left: 200 }}
+          selectionRange={{ from: 1, to: 5 }}
+          touchedBlockIds={['b1']}
+          hasBasicDelimiterCards={true}
+          hasCards={true}
+          allCardsSuspended={true}
+          onToggleCardsSuspended={onToggle}
+          onOpenMoreMenu={vi.fn()}
+        />,
+      )
+    })
+
+    const enableBtn = container.querySelector(
+      '[data-bubble-toggle-suspend]',
+    ) as HTMLButtonElement
+    expect(enableBtn.getAttribute('aria-label')).toBe('Enable cards')
+    expect(enableBtn.querySelector('svg.lucide-circle-check-big, svg.lucide-check-circle-2, svg.lucide-circle-check')).toBeTruthy()
+
+    await act(async () => {
+      enableBtn.click()
+    })
+    expect(onToggle).toHaveBeenCalledWith(['b1'], false)
 
     await act(async () => {
       root.unmount()
