@@ -128,19 +128,19 @@ function buildPharmacologyMatrix(): RemTableData {
 describe('tableData', () => {
   it('defaults every column to enabled flashcards and turns every labeled row x column square into a flashcard', () => {
     const def = createDefaultTable('Spanish Conjugations')
-    expect(def.columns).toHaveLength(3)
-    expect(def.columns.every((c) => c.srEnabled)).toBe(true)
+    expect(def.columns).toHaveLength(2)
+    expect(def.columns.every((c) => c.srEnabled && c.title === '')).toBe(true)
 
-    const colYo = def.columns[0]
-    const colTu = def.columns[1]
+    const colYo = { ...def.columns[0], title: 'Yo' }
+    const colTu = { ...def.columns[1], title: 'Tú' }
     const rowPresent = createTableRow(
-      def.columns,
+      [colYo, colTu],
       { [colYo.id]: 'hablo', [colTu.id]: 'hablas' },
       'r_pres',
       'Present',
     )
     const rowPreterite = createTableRow(
-      def.columns,
+      [colYo, colTu],
       { [colYo.id]: 'hablé', [colTu.id]: 'hablaste' },
       'r_pret',
       'Preterite',
@@ -155,10 +155,10 @@ describe('tableData', () => {
 
     expect(specs).toHaveLength(4)
     expect(specs.map((s) => `${s.prompt} -> ${s.answer}`)).toEqual([
-      'Present × Column 1 -> hablo',
-      'Present × Column 2 -> hablas',
-      'Preterite × Column 1 -> hablé',
-      'Preterite × Column 2 -> hablaste',
+      'Present × Yo -> hablo',
+      'Present × Tú -> hablas',
+      'Preterite × Yo -> hablé',
+      'Preterite × Tú -> hablaste',
     ])
   })
 
@@ -273,6 +273,65 @@ describe('tableData', () => {
     expect(migrated?.columns.map((c) => c.id)).toEqual(['c_cls'])
     expect(migrated?.rows[0].label).toBe('Atenolol')
     expect(migrated?.rows[0].cells.c_cls.value).toBe('Beta-1 blocker')
+
+    const untouchedLegacy = {
+      title: 'Study Table',
+      keyColumnId: 'c_term',
+      highlightKeyColumn: true,
+      showHeaderRow: true,
+      density: 'comfortable' as const,
+      columns: [
+        {
+          id: 'c_term',
+          title: 'Term',
+          type: 'text' as const,
+          align: 'left' as const,
+          width: 190,
+          srEnabled: false,
+          srDirection: 'forward' as const,
+          srPattern: 'key_to_cell' as const,
+        },
+        {
+          id: 'c_def',
+          title: 'Definition',
+          type: 'text' as const,
+          align: 'left' as const,
+          width: 240,
+          srEnabled: true,
+          srDirection: 'forward' as const,
+          srPattern: 'key_to_cell' as const,
+        },
+        {
+          id: 'c_notes',
+          title: 'Notes',
+          type: 'text' as const,
+          align: 'left' as const,
+          width: 200,
+          srEnabled: false,
+          srDirection: 'forward' as const,
+          srPattern: 'key_to_cell' as const,
+        },
+      ],
+      rows: [
+        {
+          id: 'r1',
+          cells: {
+            c_term: { value: '' },
+            c_def: { value: '' },
+            c_notes: { value: '' },
+          },
+        },
+      ],
+    }
+
+    const cleanMigrated = normalizeTableData(
+      untouchedLegacy as unknown as RemTableData,
+    )
+    expect(cleanMigrated?.rowHeaderLabel).toBe('')
+    expect(cleanMigrated?.columns).toHaveLength(2)
+    expect(
+      cleanMigrated?.columns.every((c) => c.title === '' && c.srEnabled),
+    ).toBe(true)
   })
 
   it('filters by row label or cell value and sorts numerically and by row label', () => {

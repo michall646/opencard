@@ -17,7 +17,7 @@ import type {
 export const TABLE_MIN_COL_WIDTH = 80
 export const TABLE_MAX_COL_WIDTH = 600
 export const TABLE_DEFAULT_COL_WIDTH = 180
-export const TABLE_DEFAULT_ROW_HEADER_WIDTH = 160
+export const TABLE_DEFAULT_ROW_HEADER_WIDTH = 136
 export const TABLE_ROW_LABEL_COL_ID = '__row_label__'
 
 export interface TableViewFilter {
@@ -76,25 +76,17 @@ export function createTableRow(
 export function createDefaultTable(title = 'Study Table'): RemTableData {
   const columns = [
     createTableColumn({
-      title: 'Column 1',
+      title: '',
       type: 'text',
-      width: 190,
+      width: 180,
       srEnabled: true,
       srDirection: 'forward',
       srPattern: 'key_to_cell',
     }),
     createTableColumn({
-      title: 'Column 2',
+      title: '',
       type: 'text',
-      width: 190,
-      srEnabled: true,
-      srDirection: 'forward',
-      srPattern: 'key_to_cell',
-    }),
-    createTableColumn({
-      title: 'Column 3',
-      type: 'text',
-      width: 190,
+      width: 180,
       srEnabled: true,
       srDirection: 'forward',
       srPattern: 'key_to_cell',
@@ -145,17 +137,38 @@ export function normalizeTableData(
     const keyColIdx = rawColumns.findIndex((c) => c.id === raw.keyColumnId)
     if (keyColIdx !== -1) {
       const keyCol = rawColumns[keyColIdx]
-      if (!migratedRowHeaderLabel) {
-        migratedRowHeaderLabel = keyCol.title ?? ''
+      const remaining = rawColumns.filter((c) => c.id !== keyCol.id)
+      const allRowsEmpty = rawRows.every((r) =>
+        rawColumns.every((c) => !(r.cells?.[c.id]?.value ?? '').trim()),
+      )
+      const isUntouchedLegacyTemplate =
+        allRowsEmpty &&
+        (keyCol.title ?? '') === 'Term' &&
+        remaining.every(
+          (c) => c.title === 'Definition' || c.title === 'Notes',
+        )
+
+      if (isUntouchedLegacyTemplate) {
+        migratedRowHeaderLabel = ''
+        rawColumns = remaining.map((c) => ({
+          ...c,
+          title: '',
+          srEnabled: true,
+        }))
+      } else {
+        if (!migratedRowHeaderLabel) {
+          migratedRowHeaderLabel = keyCol.title ?? ''
+        }
+        if (raw.rowHeaderWidth === undefined && typeof keyCol.width === 'number') {
+          migratedRowHeaderWidth = keyCol.width
+        }
+        rawColumns = remaining
       }
-      if (raw.rowHeaderWidth === undefined && typeof keyCol.width === 'number') {
-        migratedRowHeaderWidth = keyCol.width
-      }
+
       rawRows = rawRows.map((row) => ({
         ...row,
         label: row.cells?.[keyCol.id]?.value ?? '',
       }))
-      rawColumns = rawColumns.filter((c) => c.id !== keyCol.id)
     }
   }
 

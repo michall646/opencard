@@ -9,19 +9,16 @@ import {
   ArrowUpDown,
   Ban,
   Check,
-  Columns3,
   Copy,
   Download,
   ExternalLink,
   EyeOff,
-  Filter,
   GripHorizontal,
   GripVertical,
   MoreHorizontal,
   Plus,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEditorHost } from '@/components/editor/useEditorHost'
@@ -55,6 +52,26 @@ import type {
   TableColumnType,
   TableRow,
 } from '@/types/domain'
+
+interface AnchorCoords {
+  top: number
+  left: number
+}
+
+function getFixedPopoverCoords(
+  rect: DOMRect,
+  menuWidth: number,
+  estimatedHeight: number,
+): AnchorCoords {
+  const margin = 8
+  const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin)
+  const left = Math.max(margin, Math.min(rect.right - menuWidth, maxLeft))
+  const fitsBelow = rect.bottom + 6 + estimatedHeight <= window.innerHeight - margin
+  const top = fitsBelow
+    ? rect.bottom + 6
+    : Math.max(margin, rect.top - estimatedHeight - 6)
+  return { top, left }
+}
 
 function getCellSurfaceClass(color?: HighlightColor | null): string {
   if (!color) return ''
@@ -106,15 +123,19 @@ export function TableBlockView(props: NodeViewProps) {
     createEmptyTableViewFilter(),
   )
   const [filterBarOpen, setFilterBarOpen] = useState(false)
-  const [columnsMenuOpen, setColumnsMenuOpen] = useState(false)
-  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
-  const [activeColConfigId, setActiveColConfigId] = useState<string | null>(null)
-  const [editingCell, setEditingCell] = useState<{
+  const [optionsMenuAnchor, setOptionsMenuAnchor] =
+    useState<AnchorCoords | null>(null)
+  const [rowMenuState, setRowMenuState] = useState<{
     rowId: string
-    colId: string
+    coords: AnchorCoords
   } | null>(null)
   const [cellMetaMenu, setCellMetaMenu] = useState<{
+    rowId: string
+    colId: string
+    coords: AnchorCoords
+  } | null>(null)
+  const [activeColConfigId, setActiveColConfigId] = useState<string | null>(null)
+  const [editingCell, setEditingCell] = useState<{
     rowId: string
     colId: string
   } | null>(null)
@@ -127,6 +148,12 @@ export function TableBlockView(props: NodeViewProps) {
 
   const commitTable = (next: RemTableData) => {
     props.updateAttributes({ tableData: next })
+  }
+
+  const closeAllMenus = () => {
+    setOptionsMenuAnchor(null)
+    setRowMenuState(null)
+    setCellMetaMenu(null)
   }
 
   const visibleColumns = useMemo(
@@ -143,6 +170,10 @@ export function TableBlockView(props: NodeViewProps) {
     Boolean(viewFilter.search.trim()) ||
     Boolean(viewFilter.value.trim()) ||
     viewFilter.sortDir !== 'none'
+
+  const hasActiveFilter = Boolean(
+    viewFilter.search.trim() || viewFilter.value.trim(),
+  )
 
   const activeColConfig = useMemo(
     () => table.columns.find((c) => c.id === activeColConfigId) ?? null,
@@ -170,7 +201,6 @@ export function TableBlockView(props: NodeViewProps) {
     else cellFocusRefs.current.delete(key)
   }
 
-  // gridColIdx === -1 targets the Row Label input; 0..visibleColumns.length-1 target data squares
   const focusGridCell = (rowIdx: number, gridColIdx: number) => {
     const targetRow = visibleRows[rowIdx]
     if (!targetRow) return
@@ -318,7 +348,8 @@ export function TableBlockView(props: NodeViewProps) {
 
   const addColumn = () => {
     const newCol = createTableColumn({
-      title: `Column ${table.columns.length + 1}`,
+      title: '',
+      width: 220,
       srEnabled: true,
       srPattern: tablePatternMode,
     })
@@ -336,7 +367,6 @@ export function TableBlockView(props: NodeViewProps) {
     window.requestAnimationFrame(() => {
       const input = colLabelRefs.current.get(newCol.id)
       input?.focus()
-      input?.select()
     })
   }
 
@@ -347,7 +377,7 @@ export function TableBlockView(props: NodeViewProps) {
     const copy = createTableColumn({
       ...src,
       id: `col_${newId()}`,
-      title: `${src.title} Copy`,
+      title: src.title ? `${src.title} Copy` : '',
     })
     const nextCols = [...table.columns]
     nextCols.splice(idx + 1, 0, copy)
@@ -487,256 +517,101 @@ export function TableBlockView(props: NodeViewProps) {
   }
 
   const cellPadClass =
-    table.density === 'compact' ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm'
+    table.density === 'compact' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2.5 text-sm'
+  const headerPadClass =
+    table.density === 'compact' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2.5 text-xs'
+  const rowHeaderWidth =
+    table.rowHeaderWidth ?? TABLE_DEFAULT_ROW_HEADER_WIDTH
+  const rowHeaderMinWidth = rowHeaderWidth > 136 ? rowHeaderWidth : 104
   const isRowSorted = viewFilter.sortColumnId === TABLE_ROW_LABEL_COL_ID
+  const anyMenuOpen = Boolean(optionsMenuAnchor || rowMenuState || cellMetaMenu)
+
+  const rowMenuTarget = rowMenuState
+    ? table.rows.find((r) => r.id === rowMenuState.rowId) ?? null
+    : null
+  const cellMenuTargetRow = cellMetaMenu
+    ? table.rows.find((r) => r.id === cellMetaMenu.rowId) ?? null
+    : null
+  const cellMenuTargetCol = cellMetaMenu
+    ? table.columns.find((c) => c.id === cellMetaMenu.colId) ?? null
+    : null
 
   return (
-    <NodeViewWrapper className="my-2 select-none" data-table-interactive="">
+    <NodeViewWrapper className="my-3 select-none" data-table-interactive="">
       <div
         className={cn(
-          'rounded-xl border bg-card/60 shadow-xs overflow-visible',
-          props.selected && 'ring-2 ring-primary/50',
+          'rounded-lg border border-border/80 bg-card/30 transition-shadow',
+          props.selected && 'ring-2 ring-ring/40',
         )}
       >
-        {/* Table Toolbar Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/80 px-3 py-2 rounded-t-xl">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        {/* Minimal, Never-Clumped Toolbar */}
+        <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <input
               value={table.title}
               onChange={(e) => commitTable({ ...table, title: e.target.value })}
-              placeholder="Table title..."
+              placeholder="Untitled table"
               aria-label="Table title"
-              className="bg-transparent text-sm font-semibold text-foreground outline-none focus:underline min-w-[120px] max-w-xs truncate"
+              className="min-w-0 flex-1 max-w-xs truncate bg-transparent text-sm font-semibold text-foreground caret-foreground placeholder:text-muted-foreground/70 outline-none focus:underline"
             />
             <span
               title="Every labeled row × labeled column square with content automatically generates an FSRS flashcard"
-              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary shrink-0 tabular-nums"
+              className={cn(
+                'text-xs tabular-nums shrink-0',
+                activeCardCount > 0
+                  ? 'text-primary font-medium'
+                  : 'text-muted-foreground',
+              )}
             >
-              <Sparkles className="size-3" />
-              <span>
-                {activeCardCount} flashcard{activeCardCount === 1 ? '' : 's'}
-              </span>
+              {activeCardCount} card{activeCardCount === 1 ? '' : 's'}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 relative">
-            <div
-              className="hidden sm:inline-flex rounded-md border bg-background overflow-hidden text-[11px]"
-              title="Default flashcard study style for squares"
-            >
-              <button
-                type="button"
-                onClick={() => setAllColumnsPattern('key_to_cell')}
-                className={cn(
-                  'px-2 py-1 transition-colors cursor-pointer',
-                  tablePatternMode === 'key_to_cell'
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-accent',
-                )}
-              >
-                Row × Col
-              </button>
-              <button
-                type="button"
-                onClick={() => setAllColumnsPattern('cell_cloze')}
-                className={cn(
-                  'px-2 py-1 transition-colors cursor-pointer',
-                  tablePatternMode === 'cell_cloze'
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-accent',
-                )}
-              >
-                Cloze Grid
-              </button>
-            </div>
-
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              aria-label="Filter and search table"
+              aria-expanded={filterBarOpen}
               onClick={() => setFilterBarOpen((v) => !v)}
               className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer',
-                filterBarOpen || viewFilter.search || viewFilter.value
-                  ? 'border-primary/40 bg-primary/10 text-primary'
-                  : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                'inline-flex size-7 items-center justify-center rounded-md transition-colors cursor-pointer',
+                filterBarOpen || hasActiveFilter
+                  ? 'bg-accent text-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
-              <Filter className="size-3" />
-              <span className="hidden sm:inline">Filter</span>
+              <Search className="size-3.5" />
             </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setColumnsMenuOpen((v) => !v)
-                  setSettingsMenuOpen(false)
-                  setExportMenuOpen(false)
-                }}
-                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-              >
-                <Columns3 className="size-3" />
-                <span className="hidden sm:inline">Columns</span>
-              </button>
-              {columnsMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-40 w-52 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl space-y-1">
-                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Visible Columns
-                  </div>
-                  {table.columns.map((col) => (
-                    <label
-                      key={col.id}
-                      className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-xs hover:bg-accent cursor-pointer"
-                    >
-                      <span className="truncate">{col.title || 'Column'}</span>
-                      <input
-                        type="checkbox"
-                        checked={!col.hidden}
-                        onChange={(e) =>
-                          updateColumn(col.id, { hidden: !e.target.checked })
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setSettingsMenuOpen((v) => !v)
-                  setColumnsMenuOpen(false)
-                  setExportMenuOpen(false)
-                }}
-                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-              >
-                <SlidersHorizontal className="size-3" />
-                <span className="hidden sm:inline">View</span>
-              </button>
-              {settingsMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-40 w-56 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-xl space-y-2 text-xs">
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span>Show column header row</span>
-                    <input
-                      type="checkbox"
-                      checked={table.showHeaderRow}
-                      onChange={(e) =>
-                        commitTable({
-                          ...table,
-                          showHeaderRow: e.target.checked,
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span>Highlight row labels</span>
-                    <input
-                      type="checkbox"
-                      checked={table.highlightRowHeaders}
-                      onChange={(e) =>
-                        commitTable({
-                          ...table,
-                          highlightRowHeaders: e.target.checked,
-                        })
-                      }
-                    />
-                  </label>
-                  <div className="flex items-center justify-between pt-1 border-t">
-                    <span className="text-muted-foreground">Density</span>
-                    <div className="inline-flex rounded border overflow-hidden">
-                      {(['compact', 'comfortable'] as const).map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => commitTable({ ...table, density: d })}
-                          className={cn(
-                            'px-2 py-0.5 text-[11px] capitalize cursor-pointer',
-                            table.density === d
-                              ? 'bg-primary text-primary-foreground'
-                              : 'bg-background text-muted-foreground hover:bg-accent',
-                          )}
-                        >
-                          {d}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setExportMenuOpen((v) => !v)
-                  setColumnsMenuOpen(false)
-                  setSettingsMenuOpen(false)
-                }}
-                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-              >
-                <Download className="size-3" />
-                <span className="hidden sm:inline">Export</span>
-              </button>
-              {exportMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-40 w-44 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl space-y-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const slug =
-                        table.title
-                          .trim()
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, '-') || 'table'
-                      triggerFileDownload(
-                        `${slug}.csv`,
-                        tableToCsv(table),
-                        'text/csv;charset=utf-8',
-                      )
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left hover:bg-accent cursor-pointer"
-                  >
-                    Export CSV (.csv)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const slug =
-                        table.title
-                          .trim()
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, '-') || 'table'
-                      triggerFileDownload(
-                        `${slug}.md`,
-                        tableToMarkdown(table),
-                        'text/markdown;charset=utf-8',
-                      )
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left hover:bg-accent cursor-pointer"
-                  >
-                    Export Markdown (.md)
-                  </button>
-                </div>
-              )}
-            </div>
-
             <button
               type="button"
-              onClick={addColumn}
-              className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-accent cursor-pointer"
+              aria-label="Table options"
+              aria-expanded={Boolean(optionsMenuAnchor)}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (optionsMenuAnchor) {
+                  setOptionsMenuAnchor(null)
+                } else {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  setRowMenuState(null)
+                  setCellMetaMenu(null)
+                  setOptionsMenuAnchor(getFixedPopoverCoords(rect, 256, 360))
+                }
+              }}
+              className={cn(
+                'inline-flex size-7 items-center justify-center rounded-md transition-colors cursor-pointer',
+                optionsMenuAnchor
+                  ? 'bg-accent text-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+              )}
             >
-              <Plus className="size-3" />
-              <span>Column</span>
+              <SlidersHorizontal className="size-3.5" />
             </button>
           </div>
         </div>
 
-        {/* Optional Search & Filter Bar */}
+        {/* Collapsible Search & Filter Bar */}
         {filterBarOpen && (
-          <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-muted/20 px-3 py-2 text-xs">
             <div className="relative flex-1 min-w-[160px]">
               <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -744,12 +619,14 @@ export function TableBlockView(props: NodeViewProps) {
                 onChange={(e) =>
                   setViewFilter((prev) => ({ ...prev, search: e.target.value }))
                 }
-                placeholder="Search row labels and squares..."
-                className="w-full rounded-md border bg-background pl-8 pr-2.5 py-1 outline-none focus:ring-1 focus:ring-ring"
+                placeholder="Filter rows or squares..."
+                aria-label="Search table"
+                className="w-full rounded-md border border-border/80 bg-background pl-8 pr-2.5 py-1 text-foreground caret-foreground placeholder:text-muted-foreground/70 outline-none focus:ring-1 focus:ring-ring"
               />
             </div>
 
             <select
+              aria-label="Filter by axis"
               value={viewFilter.columnId ?? ''}
               onChange={(e) =>
                 setViewFilter((prev) => ({
@@ -757,15 +634,15 @@ export function TableBlockView(props: NodeViewProps) {
                   columnId: e.target.value || null,
                 }))
               }
-              className="rounded-md border bg-background px-2 py-1 outline-none"
+              className="rounded-md border border-border/80 bg-background px-2 py-1 outline-none"
             >
-              <option value="">Any axis</option>
+              <option value="">Any column</option>
               <option value={TABLE_ROW_LABEL_COL_ID}>
                 {table.rowHeaderLabel.trim() || 'Row labels'}
               </option>
-              {table.columns.map((c) => (
+              {table.columns.map((c, idx) => (
                 <option key={c.id} value={c.id}>
-                  {c.title}
+                  {c.title.trim() || `Column ${idx + 1}`}
                 </option>
               ))}
             </select>
@@ -776,8 +653,9 @@ export function TableBlockView(props: NodeViewProps) {
                 onChange={(e) =>
                   setViewFilter((prev) => ({ ...prev, value: e.target.value }))
                 }
-                placeholder="Contains value..."
-                className="w-36 rounded-md border bg-background px-2 py-1 outline-none focus:ring-1 focus:ring-ring"
+                placeholder="Contains..."
+                aria-label="Filter value"
+                className="w-36 rounded-md border border-border/80 bg-background px-2 py-1 caret-foreground placeholder:text-muted-foreground/70 outline-none focus:ring-1 focus:ring-ring"
               />
             )}
 
@@ -793,24 +671,27 @@ export function TableBlockView(props: NodeViewProps) {
           </div>
         )}
 
-        {/* Row × Column Matrix Grid */}
+        {/* Row Label × Column Label Matrix Grid */}
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse table-fixed">
+          <table className="w-full border-collapse">
             {table.showHeaderRow && (
               <thead>
-                <tr className="border-b bg-muted/50">
+                <tr className="border-b border-border/70 bg-muted/30">
                   {/* Top-left Row Axis Header Corner */}
                   <th
                     style={{
-                      width: `${table.rowHeaderWidth ?? TABLE_DEFAULT_ROW_HEADER_WIDTH}px`,
+                      width: `${rowHeaderWidth}px`,
+                      minWidth: `${rowHeaderMinWidth}px`,
                     }}
                     className={cn(
-                      'relative border-r px-2.5 py-1.5 align-middle text-left text-xs font-medium text-muted-foreground',
-                      table.highlightRowHeaders && 'bg-muted/70',
+                      'relative group/corner border-r border-border/60 text-left align-middle font-medium',
+                      headerPadClass,
+                      table.highlightRowHeaders && 'bg-muted/45',
                     )}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <input
+                        spellCheck={false}
                         value={table.rowHeaderLabel}
                         onChange={(e) =>
                           commitTable({
@@ -818,19 +699,19 @@ export function TableBlockView(props: NodeViewProps) {
                             rowHeaderLabel: e.target.value,
                           })
                         }
-                        placeholder="Row \ Col"
+                        placeholder="Label"
                         aria-label="Row axis label"
-                        className="w-full min-w-0 bg-transparent text-xs font-semibold text-muted-foreground placeholder:text-muted-foreground/50 outline-none focus:text-foreground"
+                        className="w-full min-w-0 bg-transparent text-xs font-medium text-muted-foreground caret-foreground placeholder:text-muted-foreground/70 outline-none focus:text-foreground"
                       />
                       <button
                         type="button"
                         aria-label="Sort by row labels"
                         onClick={() => toggleSortColumn(TABLE_ROW_LABEL_COL_ID)}
                         className={cn(
-                          'rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0',
-                          isRowSorted &&
-                            viewFilter.sortDir !== 'none' &&
-                            'text-primary',
+                          'rounded p-0.5 transition-opacity cursor-pointer shrink-0',
+                          isRowSorted && viewFilter.sortDir !== 'none'
+                            ? 'opacity-100 text-primary'
+                            : 'opacity-0 group-hover/corner:opacity-75 focus-visible:opacity-100 text-muted-foreground hover:bg-accent hover:text-foreground',
                         )}
                       >
                         {isRowSorted && viewFilter.sortDir === 'asc' ? (
@@ -838,7 +719,7 @@ export function TableBlockView(props: NodeViewProps) {
                         ) : isRowSorted && viewFilter.sortDir === 'desc' ? (
                           <ArrowDown className="size-3" />
                         ) : (
-                          <ArrowUpDown className="size-3 opacity-50 hover:opacity-100" />
+                          <ArrowUpDown className="size-3" />
                         )}
                       </button>
                     </div>
@@ -846,13 +727,24 @@ export function TableBlockView(props: NodeViewProps) {
                     <div
                       onMouseDown={startResizeRowHeader}
                       title="Drag to resize row label width"
-                      className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/50"
+                      className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/40"
                     />
                   </th>
 
                   {/* Column Label Headers */}
-                  {visibleColumns.map((col) => {
+                  {visibleColumns.map((col, colIdx) => {
                     const isSorted = viewFilter.sortColumnId === col.id
+                    const colPlaceholder = `Column ${colIdx + 1}`
+                    const statusBadge = !col.srEnabled
+                      ? 'off'
+                      : col.srPattern === 'cell_cloze'
+                        ? 'grid'
+                        : col.srDirection === 'reverse'
+                          ? '←'
+                          : col.srDirection === 'bidirectional'
+                            ? '↔'
+                            : null
+
                     return (
                       <th
                         key={col.id}
@@ -869,9 +761,13 @@ export function TableBlockView(props: NodeViewProps) {
                           moveColumn(dragColId, col.id)
                           setDragColId(null)
                         }}
-                        style={{ width: `${col.width}px` }}
+                        style={{
+                          width: `${col.width}px`,
+                          minWidth: `${col.width > 180 ? col.width : 120}px`,
+                        }}
                         className={cn(
-                          'relative group/col border-r px-2.5 py-1.5 font-medium text-xs text-foreground align-middle',
+                          'relative group/col border-r border-border/60 font-medium text-xs text-foreground align-middle',
+                          headerPadClass,
                           getCellSurfaceClass(col.color),
                         )}
                       >
@@ -880,18 +776,19 @@ export function TableBlockView(props: NodeViewProps) {
                             <button
                               type="button"
                               draggable
+                              aria-label={`Reorder ${col.title || colPlaceholder}`}
                               onDragStart={(e) => {
                                 e.stopPropagation()
                                 setDragColId(col.id)
                                 e.dataTransfer.effectAllowed = 'move'
                               }}
                               onDragEnd={() => setDragColId(null)}
-                              title="Drag column to reorder"
-                              className="text-muted-foreground/45 hover:text-foreground shrink-0 cursor-grab active:cursor-grabbing"
+                              className="opacity-0 group-hover/col:opacity-75 focus-visible:opacity-100 text-muted-foreground hover:text-foreground shrink-0 cursor-grab active:cursor-grabbing transition-opacity"
                             >
                               <GripHorizontal className="size-3" />
                             </button>
                             <input
+                              spellCheck={false}
                               ref={(el) => {
                                 if (el) colLabelRefs.current.set(col.id, el)
                                 else colLabelRefs.current.delete(col.id)
@@ -900,51 +797,39 @@ export function TableBlockView(props: NodeViewProps) {
                               onChange={(e) =>
                                 updateColumn(col.id, { title: e.target.value })
                               }
-                              placeholder="Column label..."
-                              aria-label={`Column label ${col.title || col.id}`}
-                              className="w-full min-w-0 bg-transparent font-semibold text-foreground placeholder:text-muted-foreground/45 outline-none focus:underline"
+                              placeholder={colPlaceholder}
+                              aria-label={colPlaceholder}
+                              className="w-full min-w-0 bg-transparent font-semibold text-foreground caret-foreground placeholder:font-medium placeholder:text-muted-foreground/70 outline-none focus:underline"
                             />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateColumn(col.id, {
-                                  srEnabled: !col.srEnabled,
-                                })
-                              }
-                              title={
-                                col.srEnabled
-                                  ? `FSRS enabled (${col.srPattern === 'cell_cloze' ? 'Cell Cloze' : col.srDirection}) — click to pause`
-                                  : 'Flashcards paused for this column — click to enable'
-                              }
-                              className={cn(
-                                'rounded px-1 py-0.2 text-[10px] shrink-0 cursor-pointer transition-colors',
-                                col.srEnabled
-                                  ? 'bg-primary/15 text-primary hover:bg-primary/25'
-                                  : 'bg-muted text-muted-foreground hover:bg-accent',
-                              )}
-                            >
-                              {!col.srEnabled
-                                ? 'off'
-                                : col.srPattern === 'cell_cloze'
-                                  ? '[…]'
-                                  : col.srDirection === 'reverse'
-                                    ? '←'
-                                    : col.srDirection === 'bidirectional'
-                                      ? '↔'
-                                      : '→'}
-                            </button>
+                            {statusBadge && (
+                              <span
+                                title={
+                                  col.srEnabled
+                                    ? `Study pattern: ${col.srPattern === 'cell_cloze' ? 'Cloze Grid' : col.srDirection}`
+                                    : 'Flashcards paused for this column'
+                                }
+                                className={cn(
+                                  'rounded px-1 py-0.2 text-[10px] shrink-0',
+                                  col.srEnabled
+                                    ? 'bg-primary/15 text-primary'
+                                    : 'bg-muted text-muted-foreground',
+                                )}
+                              >
+                                {statusBadge}
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
-                              aria-label={`Sort by ${col.title}`}
+                              aria-label={`Sort by ${col.title || colPlaceholder}`}
                               onClick={() => toggleSortColumn(col.id)}
                               className={cn(
-                                'rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer',
-                                isSorted &&
-                                  viewFilter.sortDir !== 'none' &&
-                                  'text-primary',
+                                'rounded p-0.5 transition-opacity cursor-pointer',
+                                isSorted && viewFilter.sortDir !== 'none'
+                                  ? 'opacity-100 text-primary'
+                                  : 'opacity-0 group-hover/col:opacity-75 focus-visible:opacity-100 text-muted-foreground hover:bg-accent hover:text-foreground',
                               )}
                             >
                               {isSorted && viewFilter.sortDir === 'asc' ? (
@@ -952,18 +837,18 @@ export function TableBlockView(props: NodeViewProps) {
                               ) : isSorted && viewFilter.sortDir === 'desc' ? (
                                 <ArrowDown className="size-3" />
                               ) : (
-                                <ArrowUpDown className="size-3 opacity-50 group-hover/col:opacity-100" />
+                                <ArrowUpDown className="size-3" />
                               )}
                             </button>
                             <button
                               type="button"
-                              aria-label={`Configure column ${col.title}`}
+                              aria-label={`Column settings for ${col.title || colPlaceholder}`}
                               onClick={() =>
                                 setActiveColConfigId((cur) =>
                                   cur === col.id ? null : col.id,
                                 )
                               }
-                              className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                              className="rounded p-0.5 opacity-0 group-hover/col:opacity-75 focus-visible:opacity-100 group-focus-within/col:opacity-75 text-muted-foreground hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
                             >
                               <MoreHorizontal className="size-3.5" />
                             </button>
@@ -974,19 +859,22 @@ export function TableBlockView(props: NodeViewProps) {
                         <div
                           onMouseDown={(e) => startResizeColumn(e, col)}
                           title="Drag to resize column"
-                          className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/50"
+                          className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/40"
                         />
                       </th>
                     )
                   })}
 
-                  <th className="w-16 px-1.5 py-1.5 text-[11px] font-normal text-muted-foreground text-center">
+                  <th
+                    style={{ width: '36px', minWidth: '36px' }}
+                    className="px-1 py-1.5 text-center align-middle"
+                  >
                     <button
                       type="button"
                       onClick={addColumn}
                       title="Add column"
                       aria-label="Add column"
-                      className="inline-flex items-center justify-center rounded p-1 hover:bg-accent hover:text-foreground cursor-pointer"
+                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
                     >
                       <Plus className="size-3.5" />
                     </button>
@@ -997,8 +885,8 @@ export function TableBlockView(props: NodeViewProps) {
 
             <tbody>
               {visibleRows.map((row, rowIdx) => {
-                const rowHasSquareValue = visibleColumns.some(
-                  (col) => Boolean((row.cells[col.id]?.value ?? '').trim()),
+                const rowHasSquareValue = visibleColumns.some((col) =>
+                  Boolean((row.cells[col.id]?.value ?? '').trim()),
                 )
                 const missingRowLabel =
                   !row.label.trim() && rowHasSquareValue && !row.excludeCards
@@ -1024,7 +912,7 @@ export function TableBlockView(props: NodeViewProps) {
                       setDragRowId(null)
                     }}
                     className={cn(
-                      'border-b last:border-b-0 group/row transition-colors hover:bg-muted/15',
+                      'border-b border-border/60 last:border-b-0 group/row transition-colors',
                       row.excludeCards && 'opacity-65',
                     )}
                   >
@@ -1032,36 +920,36 @@ export function TableBlockView(props: NodeViewProps) {
                     <th
                       scope="row"
                       style={{
-                        width: `${table.rowHeaderWidth ?? TABLE_DEFAULT_ROW_HEADER_WIDTH}px`,
+                        width: `${rowHeaderWidth}px`,
+                        minWidth: `${rowHeaderMinWidth}px`,
                       }}
                       className={cn(
-                        'border-r text-left align-middle font-semibold',
-                        table.density === 'compact'
-                          ? 'px-2 py-1 text-xs'
-                          : 'px-2.5 py-2 text-sm',
+                        'border-r border-border/60 text-left align-middle font-medium',
+                        cellPadClass,
                         table.highlightRowHeaders
-                          ? 'bg-muted/40'
-                          : 'bg-background/30',
+                          ? 'bg-muted/25'
+                          : 'bg-transparent',
                       )}
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         {!isFilteredOrSorted && (
                           <button
                             type="button"
                             draggable
+                            aria-label={`Reorder row ${rowIdx + 1}`}
                             onDragStart={(e) => {
                               e.stopPropagation()
                               setDragRowId(row.id)
                               e.dataTransfer.effectAllowed = 'move'
                             }}
                             onDragEnd={() => setDragRowId(null)}
-                            title="Drag row to reorder"
-                            className="opacity-35 group-hover/row:opacity-100 text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
+                            className="opacity-0 group-hover/row:opacity-75 focus-visible:opacity-100 text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing shrink-0 transition-opacity"
                           >
                             <GripVertical className="size-3" />
                           </button>
                         )}
                         <input
+                          spellCheck={false}
                           ref={(el) =>
                             registerCellRef(
                               row.id,
@@ -1076,7 +964,7 @@ export function TableBlockView(props: NodeViewProps) {
                           }
                           placeholder={`Row ${rowIdx + 1}`}
                           aria-label={`Row ${rowIdx + 1} label`}
-                          className="w-full min-w-0 bg-transparent font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/45 outline-none focus:underline"
+                          className="w-full min-w-0 bg-transparent font-medium text-foreground caret-foreground placeholder:font-normal placeholder:text-muted-foreground/70 outline-none focus:underline"
                         />
                         {missingRowLabel && (
                           <span
@@ -1093,26 +981,19 @@ export function TableBlockView(props: NodeViewProps) {
                       const isEditing =
                         editingCell?.rowId === row.id &&
                         editingCell?.colId === col.id
-                      const isCellMenuOpen =
-                        cellMetaMenu?.rowId === row.id &&
-                        cellMetaMenu?.colId === col.id
                       const bgClass =
                         getCellSurfaceClass(cell.color) ||
                         getCellSurfaceClass(col.color)
-                      const isSquareCardActive =
-                        col.srEnabled &&
-                        !row.excludeCards &&
-                        !cell.excludeCard &&
-                        Boolean(row.label.trim()) &&
-                        Boolean(col.title.trim()) &&
-                        Boolean(cell.value.trim())
 
                       return (
                         <td
                           key={col.id}
-                          style={{ width: `${col.width}px` }}
+                          style={{
+                            width: `${col.width}px`,
+                            minWidth: `${col.width > 180 ? col.width : 120}px`,
+                          }}
                           className={cn(
-                            'relative border-r align-top group/cell',
+                            'relative border-r border-border/60 align-top group/cell transition-colors hover:bg-muted/20 focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/50',
                             cellPadClass,
                             getAlignClass(col.align),
                             bgClass,
@@ -1133,7 +1014,7 @@ export function TableBlockView(props: NodeViewProps) {
                                       cell.value === 'true' ? 'false' : 'true',
                                   })
                                 }
-                                aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title}`}
+                                aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title || `Column ${colIdx + 1}`}`}
                                 className={cn(
                                   'size-4 rounded border flex items-center justify-center cursor-pointer',
                                   cell.value === 'true'
@@ -1147,36 +1028,35 @@ export function TableBlockView(props: NodeViewProps) {
                               </button>
                             </div>
                           ) : col.type === 'select' ? (
-                            <div className="space-y-1">
-                              <select
-                                ref={(el) => registerCellRef(row.id, col.id, el)}
-                                value={cell.value}
-                                onKeyDown={(e) =>
-                                  handleCellKeyDown(e, rowIdx, colIdx)
-                                }
-                                onChange={(e) =>
-                                  updateCell(row.id, col.id, {
-                                    value: e.target.value,
-                                  })
-                                }
-                                className="w-full rounded border bg-background/80 px-1.5 py-0.5 text-xs outline-none"
-                              >
-                                <option value="">Select...</option>
-                                {(col.options ?? []).map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
+                            <select
+                              ref={(el) => registerCellRef(row.id, col.id, el)}
+                              aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title || `Column ${colIdx + 1}`}`}
+                              value={cell.value}
+                              onKeyDown={(e) =>
+                                handleCellKeyDown(e, rowIdx, colIdx)
+                              }
+                              onChange={(e) =>
+                                updateCell(row.id, col.id, {
+                                  value: e.target.value,
+                                })
+                              }
+                              className="w-full rounded border border-border/80 bg-background/80 px-1.5 py-0.5 text-xs outline-none"
+                            >
+                              <option value="">Select...</option>
+                              {(col.options ?? []).map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                              {cell.value &&
+                                !(col.options ?? []).includes(cell.value) && (
+                                  <option value={cell.value}>
+                                    {cell.value}
                                   </option>
-                                ))}
-                                {cell.value &&
-                                  !(col.options ?? []).includes(cell.value) && (
-                                    <option value={cell.value}>
-                                      {cell.value}
-                                    </option>
-                                  )}
-                              </select>
-                            </div>
+                                )}
+                            </select>
                           ) : col.type === 'multi_select' ? (
-                            <div className="flex flex-wrap items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1 pr-4">
                               {(cell.value
                                 ? cell.value
                                     .split(',')
@@ -1218,9 +1098,9 @@ export function TableBlockView(props: NodeViewProps) {
                                   })
                                 }
                                 placeholder={
-                                  isEditing ? 'tag1, tag2' : '+ tags...'
+                                  isEditing ? 'tag1, tag2' : '+ tag'
                                 }
-                                className="min-w-[60px] flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground/60"
+                                className="min-w-[60px] flex-1 bg-transparent text-xs caret-foreground outline-none placeholder:text-muted-foreground/70"
                               />
                             </div>
                           ) : col.type === 'number' ? (
@@ -1237,9 +1117,9 @@ export function TableBlockView(props: NodeViewProps) {
                                   value: e.target.value,
                                 })
                               }
-                              placeholder="0"
+                              aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title || `Column ${colIdx + 1}`}`}
                               className={cn(
-                                'w-full bg-transparent outline-none tabular-nums placeholder:text-muted-foreground/40',
+                                'w-full bg-transparent caret-foreground outline-none tabular-nums',
                                 getAlignClass(col.align),
                               )}
                             />
@@ -1257,14 +1137,17 @@ export function TableBlockView(props: NodeViewProps) {
                                 })
                               }
                               onBlur={() => setEditingCell(null)}
+                              aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title || `Column ${colIdx + 1}`}`}
                               className={cn(
-                                'w-full rounded bg-background px-1.5 py-0.5 text-sm outline-none ring-1 ring-primary/50',
+                                'w-full bg-transparent text-foreground caret-foreground outline-none',
                                 getAlignClass(col.align),
                               )}
                             />
                           ) : (
                             <div
+                              role="textbox"
                               tabIndex={0}
+                              aria-label={`${row.label || `Row ${rowIdx + 1}`} × ${col.title || `Column ${colIdx + 1}`}`}
                               ref={(el) => registerCellRef(row.id, col.id, el)}
                               onFocus={() =>
                                 setEditingCell({ rowId: row.id, colId: col.id })
@@ -1275,7 +1158,7 @@ export function TableBlockView(props: NodeViewProps) {
                               onKeyDown={(e) =>
                                 handleCellKeyDown(e, rowIdx, colIdx)
                               }
-                              className="min-h-[1.35rem] cursor-text break-words pr-4"
+                              className="min-h-[1.35rem] cursor-text break-words pr-4 outline-none"
                             >
                               {cell.value ? (
                                 col.type === 'link' &&
@@ -1296,146 +1179,86 @@ export function TableBlockView(props: NodeViewProps) {
                                     interactive={false}
                                   />
                                 )
-                              ) : (
-                                <span className="text-muted-foreground/30 text-xs">
-                                  Empty
-                                </span>
-                              )}
+                              ) : null}
                             </div>
                           )}
 
-                          {/* Square status / cell options button */}
-                          {col.srEnabled && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setCellMetaMenu((cur) =>
-                                  cur?.rowId === row.id && cur?.colId === col.id
-                                    ? null
-                                    : { rowId: row.id, colId: col.id },
-                                )
-                              }}
-                              title={
-                                cell.excludeCard
-                                  ? 'Flashcard excluded for this square'
-                                  : isSquareCardActive
-                                    ? `Flashcard: ${row.label} × ${col.title}`
-                                    : 'Square card & color options'
+                          {/* Hover-only square menu trigger (pinned when excluded) */}
+                          <button
+                            type="button"
+                            aria-label="Square options"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              const isSame =
+                                cellMetaMenu?.rowId === row.id &&
+                                cellMetaMenu?.colId === col.id
+                              if (isSame) {
+                                setCellMetaMenu(null)
+                              } else {
+                                const rect =
+                                  e.currentTarget.getBoundingClientRect()
+                                setOptionsMenuAnchor(null)
+                                setRowMenuState(null)
+                                setCellMetaMenu({
+                                  rowId: row.id,
+                                  colId: col.id,
+                                  coords: getFixedPopoverCoords(rect, 196, 130),
+                                })
                               }
-                              className={cn(
-                                'absolute right-1 top-1 rounded p-0.5 hover:bg-accent cursor-pointer transition-opacity',
-                                cell.excludeCard
-                                  ? 'opacity-100 text-amber-500'
-                                  : isSquareCardActive
-                                    ? 'opacity-55 group-hover/cell:opacity-100 text-primary'
-                                    : 'opacity-0 group-hover/cell:opacity-100 text-muted-foreground',
-                              )}
-                            >
-                              {cell.excludeCard ? (
-                                <Ban className="size-2.5" />
-                              ) : (
-                                <Sparkles className="size-2.5" />
-                              )}
-                            </button>
-                          )}
-
-                          {isCellMenuOpen && (
-                            <div className="absolute right-1 top-full mt-1 z-40 w-48 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl space-y-2 text-xs">
-                              <div className="text-[10px] font-medium text-muted-foreground truncate">
-                                {row.label.trim() || `Row ${rowIdx + 1}`} ×{' '}
-                                {col.title.trim() || 'Column'}
-                              </div>
-                              <label className="flex items-center justify-between cursor-pointer">
-                                <span>Exclude this square</span>
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(cell.excludeCard)}
-                                  onChange={(e) =>
-                                    updateCell(row.id, col.id, {
-                                      excludeCard: e.target.checked,
-                                    })
-                                  }
-                                />
-                              </label>
-                              <div className="flex items-center gap-1 flex-wrap pt-1 border-t">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateCell(row.id, col.id, { color: null })
-                                  }
-                                  className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-accent cursor-pointer"
-                                >
-                                  Clear
-                                </button>
-                                {HIGHLIGHT_COLORS.map((cfg) => (
-                                  <button
-                                    key={cfg.id}
-                                    type="button"
-                                    aria-label={`Color square ${cfg.label}`}
-                                    onClick={() =>
-                                      updateCell(row.id, col.id, {
-                                        color: cfg.id,
-                                      })
-                                    }
-                                    className={cn(
-                                      'size-4 rounded-full border cursor-pointer',
-                                      cfg.swatchClass,
-                                    )}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-                          )}
+                            }}
+                            className={cn(
+                              'absolute right-1 top-1.5 rounded p-0.5 hover:bg-accent cursor-pointer transition-opacity',
+                              cell.excludeCard
+                                ? 'opacity-100 text-amber-500'
+                                : 'opacity-0 group-hover/cell:opacity-75 focus-visible:opacity-100 text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {cell.excludeCard ? (
+                              <Ban className="size-2.5" />
+                            ) : (
+                              <MoreHorizontal className="size-3" />
+                            )}
+                          </button>
                         </td>
                       )
                     })}
 
-                    <td className="px-1.5 py-1 text-center align-middle">
-                      <div className="flex items-center justify-center gap-0.5 opacity-65 group-hover/row:opacity-100">
-                        <button
-                          type="button"
-                          title={
-                            row.excludeCards
-                              ? 'Include row in FSRS'
-                              : 'Exclude row from FSRS'
-                          }
-                          onClick={() =>
-                            commitTable({
-                              ...table,
-                              rows: table.rows.map((r) =>
-                                r.id === row.id
-                                  ? { ...r, excludeCards: !r.excludeCards }
-                                  : r,
-                              ),
+                    {/* Single hover-revealed row action button */}
+                    <td
+                      style={{ width: '36px', minWidth: '36px' }}
+                      className="px-1 py-1.5 text-center align-middle"
+                    >
+                      <button
+                        type="button"
+                        aria-label={`Row ${rowIdx + 1} actions`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (rowMenuState?.rowId === row.id) {
+                            setRowMenuState(null)
+                          } else {
+                            const rect =
+                              e.currentTarget.getBoundingClientRect()
+                            setOptionsMenuAnchor(null)
+                            setCellMetaMenu(null)
+                            setRowMenuState({
+                              rowId: row.id,
+                              coords: getFixedPopoverCoords(rect, 180, 128),
                             })
                           }
-                          className={cn(
-                            'rounded p-1 hover:bg-accent cursor-pointer',
-                            row.excludeCards
-                              ? 'text-amber-500'
-                              : 'text-muted-foreground',
-                          )}
-                        >
+                        }}
+                        className={cn(
+                          'inline-flex size-6 items-center justify-center rounded hover:bg-accent cursor-pointer transition-opacity',
+                          row.excludeCards
+                            ? 'opacity-100 text-amber-500'
+                            : 'opacity-0 group-hover/row:opacity-80 focus-visible:opacity-100 text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {row.excludeCards ? (
                           <Ban className="size-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Duplicate row"
-                          onClick={() => duplicateRow(row)}
-                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                        >
-                          <Copy className="size-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete row"
-                          onClick={() => deleteRow(row.id)}
-                          className="rounded p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive cursor-pointer"
-                        >
-                          <Trash2 className="size-3" />
-                        </button>
-                      </div>
+                        ) : (
+                          <MoreHorizontal className="size-3.5" />
+                        )}
+                      </button>
                     </td>
                   </tr>
                 )
@@ -1444,38 +1267,37 @@ export function TableBlockView(props: NodeViewProps) {
           </table>
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t bg-card/40 px-3 py-1.5 rounded-b-xl text-xs">
+        {/* Calm Footer with Clear Guidance */}
+        <div className="flex items-center justify-between gap-2 border-t border-border/70 px-3 py-1.5 text-xs">
           <button
             type="button"
             onClick={addRow}
-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
           >
             <Plus className="size-3.5" />
-            <span>Add Row</span>
+            <span>Add row</span>
           </button>
-          <span className="text-[11px] text-muted-foreground tabular-nums">
-            {visibleRows.length}
-            {visibleRows.length !== table.rows.length
-              ? ` of ${table.rows.length}`
-              : ''}{' '}
-            row{table.rows.length === 1 ? '' : 's'} × {visibleColumns.length} col
-            {visibleColumns.length === 1 ? '' : 's'}
+          <span className="text-[11px] text-muted-foreground tabular-nums truncate">
+            {activeCardCount === 0
+              ? 'Label rows & columns — each filled square is a flashcard'
+              : `${visibleRows.length}${visibleRows.length !== table.rows.length ? `/${table.rows.length}` : ''} × ${visibleColumns.length}`}
           </span>
         </div>
 
         {/* Column Configuration Panel */}
         {activeColConfig && (
-          <div className="border-t bg-popover/95 p-3.5 text-xs space-y-3 rounded-b-xl">
+          <div className="border-t border-border/80 bg-popover/95 p-3.5 text-xs space-y-3 rounded-b-lg">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-semibold">Column Settings:</span>
+                <span className="font-semibold">Column Settings</span>
                 <input
                   value={activeColConfig.title}
+                  placeholder="Column label..."
+                  aria-label="Edit column label"
                   onChange={(e) =>
                     updateColumn(activeColConfig.id, { title: e.target.value })
                   }
-                  className="rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+                  className="rounded border border-border/80 bg-background px-2 py-1 text-xs caret-foreground placeholder:text-muted-foreground/70 outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
               <div className="flex items-center gap-1.5">
@@ -1522,6 +1344,7 @@ export function TableBlockView(props: NodeViewProps) {
                   Column Type
                 </div>
                 <select
+                  aria-label="Column type"
                   value={activeColConfig.type}
                   onChange={(e) =>
                     updateColumn(activeColConfig.id, {
@@ -1553,6 +1376,7 @@ export function TableBlockView(props: NodeViewProps) {
                     <button
                       key={val}
                       type="button"
+                      aria-label={`Align ${val}`}
                       onClick={() =>
                         updateColumn(activeColConfig.id, { align: val })
                       }
@@ -1618,6 +1442,7 @@ export function TableBlockView(props: NodeViewProps) {
                       <span>{opt}</span>
                       <button
                         type="button"
+                        aria-label={`Remove option ${opt}`}
                         onClick={() =>
                           updateColumn(activeColConfig.id, {
                             options: (activeColConfig.options ?? []).filter(
@@ -1637,7 +1462,8 @@ export function TableBlockView(props: NodeViewProps) {
                     value={newOptionDraft}
                     onChange={(e) => setNewOptionDraft(e.target.value)}
                     placeholder="Add option..."
-                    className="flex-1 rounded border bg-background px-2 py-1 text-xs outline-none"
+                    aria-label="New select option"
+                    className="flex-1 rounded border bg-background px-2 py-1 text-xs caret-foreground outline-none"
                   />
                   <button
                     type="button"
@@ -1748,6 +1574,296 @@ export function TableBlockView(props: NodeViewProps) {
           </div>
         )}
       </div>
+
+      {/* Click-outside backdrop for unclipped fixed popovers */}
+      {anyMenuOpen && (
+        <div
+          className="fixed inset-0 z-40"
+          data-table-interactive=""
+          onClick={closeAllMenus}
+        />
+      )}
+
+      {/* Unified Table Options Popover */}
+      {optionsMenuAnchor && (
+        <div
+          data-table-interactive=""
+          style={{
+            top: `${optionsMenuAnchor.top}px`,
+            left: `${optionsMenuAnchor.left}px`,
+            width: '256px',
+          }}
+          className="fixed z-50 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3 text-xs"
+        >
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-muted-foreground">
+              Study Style
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => setAllColumnsPattern('key_to_cell')}
+                className={cn(
+                  'rounded border py-1 cursor-pointer',
+                  tablePatternMode === 'key_to_cell'
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background hover:bg-accent',
+                )}
+              >
+                Row × Col
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllColumnsPattern('cell_cloze')}
+                className={cn(
+                  'rounded border py-1 cursor-pointer',
+                  tablePatternMode === 'cell_cloze'
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background hover:bg-accent',
+                )}
+              >
+                Cloze Grid
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 border-t pt-2.5">
+            <div className="text-[11px] font-medium text-muted-foreground">
+              Display
+            </div>
+            <label className="flex items-center justify-between cursor-pointer py-0.5">
+              <span>Show column headers</span>
+              <input
+                type="checkbox"
+                checked={table.showHeaderRow}
+                onChange={(e) =>
+                  commitTable({ ...table, showHeaderRow: e.target.checked })
+                }
+              />
+            </label>
+            <label className="flex items-center justify-between cursor-pointer py-0.5">
+              <span>Highlight row labels</span>
+              <input
+                type="checkbox"
+                checked={table.highlightRowHeaders}
+                onChange={(e) =>
+                  commitTable({
+                    ...table,
+                    highlightRowHeaders: e.target.checked,
+                  })
+                }
+              />
+            </label>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-muted-foreground">Density</span>
+              <div className="inline-flex rounded border overflow-hidden">
+                {(['compact', 'comfortable'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => commitTable({ ...table, density: d })}
+                    className={cn(
+                      'px-2 py-0.5 text-[11px] capitalize cursor-pointer',
+                      table.density === d
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-background text-muted-foreground hover:bg-accent',
+                    )}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1 border-t pt-2.5">
+            <div className="text-[11px] font-medium text-muted-foreground">
+              Visible Columns
+            </div>
+            {table.columns.map((col, idx) => (
+              <label
+                key={col.id}
+                className="flex items-center justify-between gap-2 rounded py-0.5 hover:bg-accent px-1 cursor-pointer"
+              >
+                <span className="truncate">
+                  {col.title.trim() || `Column ${idx + 1}`}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={!col.hidden}
+                  onChange={(e) =>
+                    updateColumn(col.id, { hidden: !e.target.checked })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+
+          <div className="border-t pt-2 space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                const slug =
+                  table.title
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-') || 'table'
+                triggerFileDownload(
+                  `${slug}.csv`,
+                  tableToCsv(table),
+                  'text/csv;charset=utf-8',
+                )
+                setOptionsMenuAnchor(null)
+              }}
+              className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-accent cursor-pointer"
+            >
+              <Download className="size-3.5 text-muted-foreground" />
+              <span>Export CSV (.csv)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const slug =
+                  table.title
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-') || 'table'
+                triggerFileDownload(
+                  `${slug}.md`,
+                  tableToMarkdown(table),
+                  'text/markdown;charset=utf-8',
+                )
+                setOptionsMenuAnchor(null)
+              }}
+              className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-accent cursor-pointer"
+            >
+              <Download className="size-3.5 text-muted-foreground" />
+              <span>Export Markdown (.md)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed Row Actions Menu */}
+      {rowMenuState && rowMenuTarget && (
+        <div
+          data-table-interactive=""
+          style={{
+            top: `${rowMenuState.coords.top}px`,
+            left: `${rowMenuState.coords.left}px`,
+            width: '180px',
+          }}
+          className="fixed z-50 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg space-y-0.5 text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              commitTable({
+                ...table,
+                rows: table.rows.map((r) =>
+                  r.id === rowMenuTarget.id
+                    ? { ...r, excludeCards: !r.excludeCards }
+                    : r,
+                ),
+              })
+              setRowMenuState(null)
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-accent cursor-pointer"
+          >
+            <Ban className="size-3.5 text-muted-foreground" />
+            <span>
+              {rowMenuTarget.excludeCards
+                ? 'Include row in study'
+                : 'Exclude row from study'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              duplicateRow(rowMenuTarget)
+              setRowMenuState(null)
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-accent cursor-pointer"
+          >
+            <Copy className="size-3.5 text-muted-foreground" />
+            <span>Duplicate row</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              deleteRow(rowMenuTarget.id)
+              setRowMenuState(null)
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-destructive hover:bg-destructive/10 cursor-pointer"
+          >
+            <Trash2 className="size-3.5" />
+            <span>Delete row</span>
+          </button>
+        </div>
+      )}
+
+      {/* Fixed Square Options Popover */}
+      {cellMetaMenu && cellMenuTargetRow && cellMenuTargetCol && (
+        <div
+          data-table-interactive=""
+          style={{
+            top: `${cellMetaMenu.coords.top}px`,
+            left: `${cellMetaMenu.coords.left}px`,
+            width: '196px',
+          }}
+          className="fixed z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
+        >
+          <div className="text-[11px] font-medium text-muted-foreground truncate">
+            {cellMenuTargetRow.label.trim() || 'Row'} ×{' '}
+            {cellMenuTargetCol.title.trim() || 'Column'}
+          </div>
+          {cellMenuTargetCol.srEnabled && (
+            <label className="flex items-center justify-between cursor-pointer">
+              <span>Exclude this square</span>
+              <input
+                type="checkbox"
+                checked={Boolean(
+                  cellMenuTargetRow.cells[cellMenuTargetCol.id]?.excludeCard,
+                )}
+                onChange={(e) =>
+                  updateCell(cellMenuTargetRow.id, cellMenuTargetCol.id, {
+                    excludeCard: e.target.checked,
+                  })
+                }
+              />
+            </label>
+          )}
+          <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t">
+            <button
+              type="button"
+              onClick={() =>
+                updateCell(cellMenuTargetRow.id, cellMenuTargetCol.id, {
+                  color: null,
+                })
+              }
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-accent cursor-pointer"
+            >
+              Clear
+            </button>
+            {HIGHLIGHT_COLORS.map((cfg) => (
+              <button
+                key={cfg.id}
+                type="button"
+                aria-label={`Color square ${cfg.label}`}
+                onClick={() =>
+                  updateCell(cellMenuTargetRow.id, cellMenuTargetCol.id, {
+                    color: cfg.id,
+                  })
+                }
+                className={cn(
+                  'size-4 rounded-full border cursor-pointer',
+                  cfg.swatchClass,
+                )}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </NodeViewWrapper>
   )
 }
