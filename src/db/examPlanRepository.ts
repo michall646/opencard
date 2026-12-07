@@ -34,6 +34,22 @@ export async function updateExamPlanIntensity(
   await db.examPlans.update(id, { intensity })
 }
 
+export async function updateExamPlan(
+  id: string,
+  patch: Partial<
+    Pick<
+      ExamPlan,
+      'title' | 'examDate' | 'scopeRemIds' | 'intensity' | 'isActive'
+    >
+  >,
+): Promise<void> {
+  const updates: Partial<ExamPlan> = { ...patch }
+  if (patch.title !== undefined) {
+    updates.title = patch.title.trim() || 'Untitled Exam'
+  }
+  await db.examPlans.update(id, updates)
+}
+
 export async function deleteExamPlan(id: string): Promise<void> {
   await db.examPlans.delete(id)
 }

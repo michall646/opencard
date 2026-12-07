@@ -54,7 +54,7 @@ export function ExamForecastChart({
   }
 
   return (
-    <div className="rounded-lg border bg-background/60 p-3 space-y-2.5">
+    <div className="rounded-lg border bg-background/60 p-3 space-y-2.5 min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-medium text-muted-foreground">
           Study Plan Forecast
@@ -65,85 +65,87 @@ export function ExamForecastChart({
         </div>
       </div>
 
-      <div
-        className={cn(
-          'flex items-end gap-1 pt-2',
-          compact ? 'h-24' : 'h-32',
-        )}
-      >
-        {days.map((day) => {
-          if (day.isExamDay) {
+      <div className="w-full overflow-x-auto pb-1">
+        <div
+          className={cn(
+            'flex items-end gap-1 pt-2 min-w-full w-max',
+            compact ? 'h-24' : 'h-32',
+          )}
+        >
+          {days.map((day) => {
+            if (day.isExamDay) {
+              return (
+                <div
+                  key={day.dayIndex}
+                  title={`${day.label}: Exam Day`}
+                  className="flex flex-col items-center justify-end h-full shrink-0 px-1.5 border-l border-emerald-500/40"
+                >
+                  <div className="flex flex-col items-center gap-0.5 text-emerald-500 pb-1">
+                    <Flag className="size-3.5" />
+                    <span className="text-[9px] font-medium">Exam</span>
+                  </div>
+                </div>
+              )
+            }
+
+            const totalPct =
+              day.count === 0
+                ? 4
+                : Math.max(10, Math.round((day.count / maxCount) * 100))
+            const newRatio = day.count > 0 ? (day.newCount / day.count) * 100 : 0
+            const reviewRatio = 100 - newRatio
+
             return (
               <div
                 key={day.dayIndex}
-                title={`${day.label}: Exam Day`}
-                className="flex flex-col items-center justify-end h-full px-1 border-l border-emerald-500/40"
+                className={cn(
+                  'group relative flex-1 min-w-[22px] shrink-0 h-full flex flex-col justify-end items-center rounded-t px-0.5',
+                  day.isFinalReview && 'bg-violet-500/10',
+                )}
+                title={`${day.label}${day.isFinalReview ? ' (Final Review)' : ''}: ${day.count} total (${day.newCount} new · ${day.reviewCount} reviews)`}
               >
-                <div className="flex flex-col items-center gap-0.5 text-emerald-500 pb-1">
-                  <Flag className="size-3.5" />
-                  <span className="text-[9px] font-medium">Exam</span>
+                {day.count > 0 && (
+                  <span className="text-[9px] text-muted-foreground mb-0.5 tabular-nums leading-none">
+                    {day.count}
+                  </span>
+                )}
+                <div
+                  style={{ height: `${totalPct}%` }}
+                  className="w-full max-w-6 rounded-t-sm overflow-hidden flex flex-col justify-end"
+                >
+                  {day.count === 0 ? (
+                    <div className="w-full h-full bg-muted/40" />
+                  ) : (
+                    <>
+                      {day.reviewCount > 0 && (
+                        <div
+                          style={{ height: `${reviewRatio}%` }}
+                          className={cn(
+                            'w-full transition-all',
+                            day.isFinalReview
+                              ? 'bg-violet-500 group-hover:bg-violet-400'
+                              : 'bg-amber-400/90 group-hover:bg-amber-400',
+                          )}
+                        />
+                      )}
+                      {day.newCount > 0 && (
+                        <div
+                          style={{ height: `${newRatio}%` }}
+                          className={cn(
+                            'w-full transition-all',
+                            day.isFinalReview
+                              ? 'bg-violet-300/80'
+                              : 'bg-amber-600/75 group-hover:bg-amber-600',
+                          )}
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             )
-          }
-
-          const totalPct =
-            day.count === 0
-              ? 4
-              : Math.max(10, Math.round((day.count / maxCount) * 100))
-          const newRatio = day.count > 0 ? (day.newCount / day.count) * 100 : 0
-          const reviewRatio = 100 - newRatio
-
-          return (
-            <div
-              key={day.dayIndex}
-              className={cn(
-                'group relative flex-1 min-w-[7px] h-full flex flex-col justify-end items-center rounded-t px-0.5',
-                day.isFinalReview && 'bg-violet-500/10',
-              )}
-              title={`${day.label}${day.isFinalReview ? ' (Final Review)' : ''}: ${day.count} total (${day.newCount} new · ${day.reviewCount} reviews)`}
-            >
-              {days.length <= 16 && day.count > 0 && (
-                <span className="text-[9px] text-muted-foreground mb-0.5 tabular-nums leading-none">
-                  {day.count}
-                </span>
-              )}
-              <div
-                style={{ height: `${totalPct}%` }}
-                className="w-full max-w-6 rounded-t-sm overflow-hidden flex flex-col justify-end"
-              >
-                {day.count === 0 ? (
-                  <div className="w-full h-full bg-muted/40" />
-                ) : (
-                  <>
-                    {day.reviewCount > 0 && (
-                      <div
-                        style={{ height: `${reviewRatio}%` }}
-                        className={cn(
-                          'w-full transition-all',
-                          day.isFinalReview
-                            ? 'bg-violet-500 group-hover:bg-violet-400'
-                            : 'bg-amber-400/90 group-hover:bg-amber-400',
-                        )}
-                      />
-                    )}
-                    {day.newCount > 0 && (
-                      <div
-                        style={{ height: `${newRatio}%` }}
-                        className={cn(
-                          'w-full transition-all',
-                          day.isFinalReview
-                            ? 'bg-violet-300/80'
-                            : 'bg-amber-600/75 group-hover:bg-amber-600',
-                        )}
-                      />
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-          )
-        })}
+          })}
+        </div>
       </div>
 
       {/* Phase & Date Legend */}

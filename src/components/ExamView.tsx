@@ -17,9 +17,15 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { FormattedText } from '@/components/FormattedText'
 import { Button } from '@/components/ui/button'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
-import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import { ScopePicker } from '@/components/ScopePicker'
+import {
+  buildStudyQueue,
+  getCardsInScope,
+  recordCardReview,
+} from '@/db/cardRepository'
 import { db } from '@/db/database'
 import {
   createExamPlan,
@@ -35,11 +41,17 @@ import {
 } from '@/db/examRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
 import {
+  buildExamItems,
   isTypeInAnswerCorrect,
   type ExamCardFilter,
   type ExamModeOption,
 } from '@/lib/examEngine'
-import { buildBreadcrumbs, collectSubtreeIds, todayIsoDate } from '@/lib/tree'
+import {
+  buildBreadcrumbs,
+  collectSubtreeIds,
+  newId,
+  todayIsoDate,
+} from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -54,6 +66,11 @@ interface ExamViewProps {
   allRems: Rem[]
   allCards: Card[]
   examPlans: ExamPlan[]
+  trackingEnabled?: boolean
+  initialTab?: ExamTab
+  activeTab?: ExamTab
+  onTabChange?: (tab: ExamTab) => void
+  initialQuizScopeIds?: string[]
   onStudyExamPlan: (plan: ExamPlan) => void
   onExit: () => void
 }
@@ -82,10 +99,20 @@ export function ExamView({
   allRems,
   allCards,
   examPlans,
+  trackingEnabled = true,
+  initialTab = 'scheduler',
+  activeTab: controlledActiveTab,
+  onTabChange,
+  initialQuizScopeIds = [],
   onStudyExamPlan,
   onExit,
 }: ExamViewProps) {
-  const [tab, setTab] = useState<ExamTab>('scheduler')
+  const [internalTab, setInternalTab] = useState<ExamTab>(initialTab)
+  const tab = controlledActiveTab ?? internalTab
+  const setTab = (next: ExamTab) => {
+    setInternalTab(next)
+    onTabChange?.(next)
+  }
   const [renderNow] = useState(() => Date.now())
 
   // Exam Scheduler Form State
@@ -96,7 +123,8 @@ export function ExamView({
 
   // Practice Quiz State
   const [quizScreen, setQuizScreen] = useState<QuizScreen>('builder')
-  const [selectedScopeIds, setSelectedScopeIds] = useState<string[]>([])
+  const [selectedScopeIds, setSelectedScopeIds] =
+    useState<string[]>(initialQuizScopeIds)
   const [filter, setFilter] = useState<ExamCardFilter>('all')
   const [mode, setMode] = useState<ExamModeOption>('mixed')
   const [questionLimit, setQuestionLimit] = useState(10)
@@ -114,15 +142,6 @@ export function ExamView({
     () => db.exams.orderBy('startedAt').reverse().limit(8).toArray(),
     [],
     [],
-  )
-
-  const scopeCandidates = useMemo(
-    () =>
-      allRems.filter(
-        (r) =>
-          r.deletedAt === null && (r.type === 'folder' || r.type === 'document'),
-      ),
-    [allRems],
   )
 
   const sortedPlans = useMemo(
@@ -169,10 +188,21 @@ export function ExamView({
 
   const handleFinishExam = useCallback(async () => {
     if (!activeExam) return
-    const updated = await finishExam(activeExam.id, items)
-    if (updated) setActiveExam(updated)
+    if (trackingEnabled) {
+      const updated = await finishExam(activeExam.id, items)
+      if (updated) setActiveExam(updated)
+    } else {
+      const correctCount = items.filter((item) => item.isCorrect === true).length
+      const score =
+        items.length > 0 ? Math.round((correctCount / items.length) * 100) : 0
+      setActiveExam({
+        ...activeExam,
+        score,
+        completedAt: Date.now(),
+      })
+    }
     setQuizScreen('results')
-  }, [activeExam, items])
+  }, [activeExam, items, trackingEnabled])
 
   useEffect(() => {
     if (tab !== 'quiz' || quizScreen !== 'runner' || secondsRemaining === null) {
@@ -205,18 +235,6 @@ export function ExamView({
     setPlanScopeIds([])
   }
 
-  function togglePlanScope(id: string) {
-    setPlanScopeIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    )
-  }
-
-  function toggleQuizScope(id: string) {
-    setSelectedScopeIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    )
-  }
-
   async function startExam(explicitCardIds?: string[]) {
     const scopeLabel =
       explicitCardIds && explicitCardIds.length > 0
@@ -231,17 +249,52 @@ export function ExamView({
               .slice(0, 2)
               .join(', ')
 
-    const created = await createAndStartExam({
-      title: scopeLabel,
-      allRems,
-      allCards,
-      scopeRemIds: selectedScopeIds,
-      filter,
-      mode,
-      questionLimit: explicitCardIds ? explicitCardIds.length : questionLimit,
-      timeLimitSec,
-      explicitCardIds,
-    })
+    const limit = explicitCardIds ? explicitCardIds.length : questionLimit
+    let created: { exam: Exam; items: ExamItem[] } | null = null
+
+    if (trackingEnabled) {
+      created = await createAndStartExam({
+        title: scopeLabel,
+        allRems,
+        allCards,
+        scopeRemIds: selectedScopeIds,
+        filter,
+        mode,
+        questionLimit: limit,
+        timeLimitSec,
+        explicitCardIds,
+      })
+    } else {
+      const examId = newId()
+      const rawItems = buildExamItems({
+        examId,
+        allRems,
+        allCards,
+        scopeRemIds: selectedScopeIds,
+        filter,
+        mode,
+        questionLimit: limit,
+        explicitCardIds,
+      })
+      if (rawItems.length > 0) {
+        created = {
+          exam: {
+            id: examId,
+            title: scopeLabel,
+            scopeRemIds: selectedScopeIds,
+            questionLimit: rawItems.length,
+            timeLimitSec,
+            score: null,
+            startedAt: Date.now(),
+            completedAt: null,
+          },
+          items: rawItems.map((item) => ({
+            ...item,
+            id: newId(),
+          })),
+        }
+      }
+    }
 
     if (!created) return
     setActiveExam(created.exam)
@@ -280,7 +333,9 @@ export function ExamView({
         idx === currentIndex ? { ...item, ...patch } : item,
       ),
     )
-    await updateExamItem(currentItem.id, patch)
+    if (trackingEnabled) {
+      await updateExamItem(currentItem.id, patch)
+    }
 
     if (advanceNext && currentIndex + 1 < items.length) {
       jumpToQuestion(currentIndex + 1)
@@ -295,7 +350,9 @@ export function ExamView({
         idx === currentIndex ? { ...item, flagged } : item,
       ),
     )
-    await updateExamItem(currentItem.id, { flagged })
+    if (trackingEnabled) {
+      await updateExamItem(currentItem.id, { flagged })
+    }
   }
 
   const topicBreakdown = useMemo(() => {
@@ -339,7 +396,7 @@ export function ExamView({
               type="button"
               onClick={() => setTab('scheduler')}
               className={cn(
-                'rounded px-2.5 py-1 transition-colors cursor-pointer',
+                'rounded px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer',
                 tab === 'scheduler'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -351,7 +408,7 @@ export function ExamView({
               type="button"
               onClick={() => setTab('quiz')}
               className={cn(
-                'rounded px-2.5 py-1 transition-colors cursor-pointer',
+                'rounded px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer',
                 tab === 'quiz'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -379,7 +436,13 @@ export function ExamView({
               Finish Quiz
             </Button>
           )}
-          <Button variant="ghost" size="icon" onClick={onExit} title="Exit Exam Mode">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onExit}
+            aria-label="Exit Exam Mode"
+            title="Exit Exam Mode"
+          >
             <X className="size-4" />
           </Button>
         </div>
@@ -470,43 +533,12 @@ export function ExamView({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Folders / Documents (leave empty for entire workspace)
-                  </span>
-                  {planScopeIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPlanScopeIds([])}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                  {scopeCandidates.map((rem) => {
-                    const selected = planScopeIds.includes(rem.id)
-                    return (
-                      <button
-                        key={rem.id}
-                        type="button"
-                        onClick={() => togglePlanScope(rem.id)}
-                        className={cn(
-                          'rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer',
-                          selected
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                        )}
-                      >
-                        {rem.type === 'folder' ? '📁 ' : ''}
-                        {rem.content || 'Untitled'}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+              <ScopePicker
+                allRems={allRems}
+                selectedIds={planScopeIds}
+                onChange={setPlanScopeIds}
+                label="Folders / Documents (leave empty for entire workspace)"
+              />
 
               <ExamForecastChart
                 cards={formScopeCards}
@@ -690,43 +722,12 @@ export function ExamView({
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Scope (leave empty for entire workspace)
-                  </span>
-                  {selectedScopeIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedScopeIds([])}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                  {scopeCandidates.map((rem) => {
-                    const selected = selectedScopeIds.includes(rem.id)
-                    return (
-                      <button
-                        key={rem.id}
-                        type="button"
-                        onClick={() => toggleQuizScope(rem.id)}
-                        className={cn(
-                          'rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer',
-                          selected
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                        )}
-                      >
-                        {rem.type === 'folder' ? '📁 ' : ''}
-                        {rem.content || 'Untitled'}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+              <ScopePicker
+                allRems={allRems}
+                selectedIds={selectedScopeIds}
+                onChange={setSelectedScopeIds}
+                label="Scope (leave empty for entire workspace)"
+              />
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -847,9 +848,17 @@ export function ExamView({
                 disabled={availableMatchingCount === 0}
                 onClick={() => void startExam()}
               >
-                Start Quiz ({Math.min(questionLimit, availableMatchingCount)}{' '}
-                questions)
+                {(() => {
+                  const count = Math.min(questionLimit, availableMatchingCount)
+                  return `Start Quiz (${count} ${count === 1 ? 'question' : 'questions'})`
+                })()}
               </Button>
+              {!trackingEnabled && (
+                <p className="text-[11px] text-muted-foreground text-center">
+                  Quiz history &amp; review logging are paused in Stats &amp;
+                  Privacy settings.
+                </p>
+              )}
             </div>
 
             {pastExams.length > 0 && (
@@ -924,7 +933,7 @@ export function ExamView({
               </div>
 
               <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                {currentItem.prompt}
+                <FormattedText text={currentItem.prompt} interactive={false} />
               </div>
 
               {currentItem.mode === 'multiple_choice' && currentItem.choices && (
@@ -948,10 +957,12 @@ export function ExamView({
                             : 'bg-background hover:bg-accent',
                         )}
                       >
-                        <span className="size-6 rounded border flex items-center justify-center text-xs text-muted-foreground shrink-0">
+                        <span className="hidden sm:flex size-6 rounded border items-center justify-center text-xs text-muted-foreground shrink-0">
                           {idx + 1}
                         </span>
-                        <span>{choice}</span>
+                        <span>
+                          <FormattedText text={choice} interactive={false} />
+                        </span>
                       </button>
                     )
                   })}
@@ -996,7 +1007,10 @@ export function ExamView({
                   ) : (
                     <>
                       <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
-                        {currentItem.expectedAnswer}
+                        <FormattedText
+                          text={currentItem.expectedAnswer}
+                          interactive={false}
+                        />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <Button
@@ -1064,11 +1078,35 @@ export function ExamView({
                       size="sm"
                       disabled={srsAppliedCount !== null}
                       onClick={async () => {
-                        const count = await markMissedCardsAsForgot(
-                          items,
-                          allCards,
-                        )
-                        setSrsAppliedCount(count)
+                        if (trackingEnabled) {
+                          const count = await markMissedCardsAsForgot(
+                            items,
+                            allCards,
+                          )
+                          setSrsAppliedCount(count)
+                        } else {
+                          const cardById = new Map(
+                            allCards.map((c) => [c.id, c]),
+                          )
+                          const uniqueMissedIds = new Set(missedCardIds)
+                          let count = 0
+                          for (const cardId of uniqueMissedIds) {
+                            const card = cardById.get(cardId)
+                            if (!card || card.deletedAt !== null) continue
+                            await recordCardReview(
+                              card,
+                              1,
+                              0,
+                              undefined,
+                              undefined,
+                              0,
+                              'suspend',
+                              { trackingEnabled: false },
+                            )
+                            count += 1
+                          }
+                          setSrsAppliedCount(count)
+                        }
                       }}
                     >
                       <Sparkles className="size-3.5 mr-1.5" />
@@ -1122,7 +1160,8 @@ export function ExamView({
                 <div key={item.id} className="p-4 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium">
-                      {idx + 1}. {item.prompt}
+                      {idx + 1}.{' '}
+                      <FormattedText text={item.prompt} interactive={false} />
                     </span>
                     {item.isCorrect === true ? (
                       <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -1132,11 +1171,17 @@ export function ExamView({
                   </div>
                   <div className="text-xs text-muted-foreground">
                     <span>Expected: </span>
-                    <span className="text-foreground">{item.expectedAnswer}</span>
+                    <span className="text-foreground">
+                      <FormattedText
+                        text={item.expectedAnswer}
+                        interactive={false}
+                      />
+                    </span>
                   </div>
                   {item.userAnswer && item.isCorrect !== true && (
                     <div className="text-xs text-destructive">
-                      Your answer: {item.userAnswer}
+                      Your answer:{' '}
+                      <FormattedText text={item.userAnswer} interactive={false} />
                     </div>
                   )}
                 </div>
