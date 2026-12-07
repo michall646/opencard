@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import {
   createRem,
   getOrCreateDailyNote,
+  moveSidebarRem,
   softDeleteRem,
   toggleRemCollapsed,
   toggleRemPinned,
@@ -26,6 +27,7 @@ import {
 } from '@/db/remRepository'
 import { t } from '@/lib/i18n'
 import type { AppSettings } from '@/lib/settingsStore'
+import { canMoveSidebarRem } from '@/lib/sidebarTree'
 import { collectSubtreeIds, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Rem } from '@/types/domain'
@@ -33,30 +35,54 @@ import type { Rem } from '@/types/domain'
 interface SidebarProps {
   allRems: Rem[]
   dueCount: number
+  soonestExamDaysLeft?: number | null
+  trashedCount: number
   activeRemId: string | null
   activeMode: 'editor' | 'flashcards' | 'study' | 'exam'
   settings: AppSettings
   onSelectRem: (id: string) => void
   onDeletedActiveRem: (deletedSubtreeIds: Set<string>) => void
+  onDeletedRem: (deleted: {
+    id: string
+    title: string
+    type: 'folder' | 'document'
+  }) => void
   onOpenFlashcards: () => void
   onOpenExam: () => void
   onOpenSearch: () => void
   onOpenSettings: () => void
+  onOpenTrash: () => void
   onCloseMobile?: () => void
+}
+
+function getAvatarForeground(hex: string): string {
+  const clean = hex.replace('#', '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#ffffff'
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255
+  const toLinear = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b)
+  return lum > 0.36 ? '#18181b' : '#ffffff'
 }
 
 export function Sidebar({
   allRems,
   dueCount,
+  soonestExamDaysLeft = null,
+  trashedCount,
   activeRemId,
   activeMode,
   settings,
   onSelectRem,
   onDeletedActiveRem,
+  onDeletedRem,
   onOpenFlashcards,
   onOpenExam,
   onOpenSearch,
   onOpenSettings,
+  onOpenTrash,
   onCloseMobile,
 }: SidebarProps) {
   const [creatingInParent, setCreatingInParent] = useState<{
@@ -66,6 +92,11 @@ export function Sidebar({
   const [newTitle, setNewTitle] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [draggedId, setDraggedId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{
+    id: string | '__root__'
+    placement: 'before' | 'inside' | 'after'
+  } | null>(null)
 
   const pinnedRems = allRems.filter(
     (r) =>
@@ -101,6 +132,9 @@ export function Sidebar({
       })
       onSelectRem(created.id)
       onCloseMobile?.()
+    } else if (created.type === 'folder') {
+      onSelectRem(created.id)
+      onCloseMobile?.()
     }
 
     setNewTitle('')
@@ -123,32 +157,122 @@ export function Sidebar({
         {children.map((item) => {
           const isFolder = item.type === 'folder'
           const isActive = item.id === activeRemId
+          const isBeingDragged = draggedId === item.id
+          const isDropBefore =
+            dropTarget?.id === item.id && dropTarget.placement === 'before'
+          const isDropAfter =
+            dropTarget?.id === item.id && dropTarget.placement === 'after'
+          const isDropInside =
+            dropTarget?.id === item.id && dropTarget.placement === 'inside'
 
           return (
-            <div key={item.id}>
+            <div key={item.id} className="relative">
+              {isDropBefore && (
+                <div className="absolute left-2 right-2 top-0 h-0.5 rounded-full bg-primary pointer-events-none z-10" />
+              )}
               <div
+                draggable={renamingId !== item.id}
+                onDragStart={(e) => {
+                  setDraggedId(item.id)
+                  e.dataTransfer.setData('text/plain', item.id)
+                  e.dataTransfer.effectAllowed = 'move'
+                }}
+                onDragOver={(e) => {
+                  if (!draggedId || draggedId === item.id) return
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const ratio =
+                    rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5
+                  let placement: 'before' | 'inside' | 'after'
+                  if (isFolder) {
+                    placement =
+                      ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : 'inside'
+                  } else {
+                    placement = ratio < 0.5 ? 'before' : 'after'
+                  }
+                  const targetParentId =
+                    placement === 'inside' ? item.id : item.parentId
+                  if (!canMoveSidebarRem(allRems, draggedId, targetParentId)) {
+                    return
+                  }
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  if (
+                    dropTarget?.id !== item.id ||
+                    dropTarget?.placement !== placement
+                  ) {
+                    setDropTarget({ id: item.id, placement })
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (
+                    !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                    dropTarget?.id === item.id
+                  ) {
+                    setDropTarget(null)
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  const sourceId =
+                    draggedId || e.dataTransfer.getData('text/plain')
+                  const currentTarget = dropTarget
+                  setDraggedId(null)
+                  setDropTarget(null)
+                  if (!sourceId || sourceId === item.id) return
+
+                  const placement =
+                    currentTarget?.id === item.id
+                      ? currentTarget.placement
+                      : isFolder
+                        ? 'inside'
+                        : 'after'
+
+                  if (placement === 'inside' && isFolder) {
+                    void moveSidebarRem(sourceId, item.id)
+                  } else if (placement === 'before') {
+                    void moveSidebarRem(sourceId, item.parentId, {
+                      beforeId: item.id,
+                    })
+                  } else {
+                    void moveSidebarRem(sourceId, item.parentId, {
+                      afterId: item.id,
+                    })
+                  }
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null)
+                  setDropTarget(null)
+                }}
                 className={cn(
                   'group flex items-center gap-1 rounded-md px-2 py-1.5 text-sm cursor-pointer transition-colors',
                   isActive
                     ? 'bg-accent text-accent-foreground font-medium'
                     : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  isBeingDragged && 'opacity-40',
+                  isDropInside && 'ring-1 ring-primary bg-primary/10',
                 )}
                 style={{ paddingLeft: `${depth * 12 + 8}px` }}
                 onClick={() => {
-                  if (isFolder) {
-                    void toggleRemCollapsed(item.id)
-                  } else {
-                    onSelectRem(item.id)
-                    onCloseMobile?.()
-                  }
+                  onSelectRem(item.id)
+                  onCloseMobile?.()
                 }}
               >
                 {isFolder ? (
-                  item.collapsed ? (
-                    <ChevronRight className="size-3.5 shrink-0" />
-                  ) : (
-                    <ChevronDown className="size-3.5 shrink-0" />
-                  )
+                  <button
+                    type="button"
+                    aria-label={item.collapsed ? 'Expand folder' : 'Collapse folder'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void toggleRemCollapsed(item.id)
+                    }}
+                    className="p-0.5 -ml-0.5 rounded hover:bg-background/80 shrink-0"
+                  >
+                    {item.collapsed ? (
+                      <ChevronRight className="size-3.5" />
+                    ) : (
+                      <ChevronDown className="size-3.5" />
+                    )}
+                  </button>
                 ) : (
                   <span className="w-3.5 shrink-0" />
                 )}
@@ -201,23 +325,42 @@ export function Sidebar({
                   onClick={(e) => e.stopPropagation()}
                 >
                   {isFolder && (
-                    <button
-                      type="button"
-                      title="New document in folder"
-                      className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
-                      onClick={() => {
-                        if (item.collapsed) {
-                          void toggleRemCollapsed(item.id)
-                        }
-                        setCreatingInParent({
-                          parentId: item.id,
-                          type: 'document',
-                        })
-                        setNewTitle('')
-                      }}
-                    >
-                      <Plus className="size-3.5" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        title="New subfolder"
+                        className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          if (item.collapsed) {
+                            void toggleRemCollapsed(item.id)
+                          }
+                          setCreatingInParent({
+                            parentId: item.id,
+                            type: 'folder',
+                          })
+                          setNewTitle('')
+                        }}
+                      >
+                        <FolderPlus className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="New document in folder"
+                        className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          if (item.collapsed) {
+                            void toggleRemCollapsed(item.id)
+                          }
+                          setCreatingInParent({
+                            parentId: item.id,
+                            type: 'document',
+                          })
+                          setNewTitle('')
+                        }}
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -242,12 +385,20 @@ export function Sidebar({
                       if (activeRemId && subtree.has(activeRemId)) {
                         onDeletedActiveRem(subtree)
                       }
+                      onDeletedRem({
+                        id: item.id,
+                        title: item.content || 'Untitled',
+                        type: isFolder ? 'folder' : 'document',
+                      })
                     }}
                   >
                     <Trash2 className="size-3" />
                   </button>
                 </div>
               </div>
+              {isDropAfter && (
+                <div className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full bg-primary pointer-events-none z-10" />
+              )}
 
               {creatingInParent?.parentId === item.id && (
                 <form
@@ -328,14 +479,21 @@ export function Sidebar({
             onCloseMobile?.()
           }}
           className={cn(
-            'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors cursor-pointer',
             activeMode === 'exam'
               ? 'bg-accent text-accent-foreground font-medium'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           )}
         >
-          <GraduationCap className="size-4" />
-          <span>{t(settings.language, 'nav.examMode')}</span>
+          <span className="flex items-center gap-2">
+            <GraduationCap className="size-4" />
+            <span>{t(settings.language, 'nav.examMode')}</span>
+          </span>
+          {soonestExamDaysLeft !== null && (
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-muted-foreground">
+              {soonestExamDaysLeft}d
+            </span>
+          )}
         </button>
 
         <button
@@ -431,11 +589,64 @@ export function Sidebar({
           ) : (
             renderTree(null)
           )}
+
+          {draggedId && (
+            <div
+              onDragOver={(e) => {
+                if (!canMoveSidebarRem(allRems, draggedId, null)) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                if (dropTarget?.id !== '__root__') {
+                  setDropTarget({ id: '__root__', placement: 'inside' })
+                }
+              }}
+              onDragLeave={() => {
+                if (dropTarget?.id === '__root__') setDropTarget(null)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const sourceId =
+                  draggedId || e.dataTransfer.getData('text/plain')
+                setDraggedId(null)
+                setDropTarget(null)
+                if (sourceId) {
+                  void moveSidebarRem(sourceId, null)
+                }
+              }}
+              className={cn(
+                'mt-2 rounded-md border border-dashed px-2.5 py-2 text-center text-[11px] text-muted-foreground transition-colors',
+                dropTarget?.id === '__root__'
+                  ? 'border-primary bg-primary/10 text-foreground'
+                  : 'border-border/70',
+              )}
+            >
+              Drop here to move to root
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Profile & Settings Footer */}
-      <div className="border-t p-2 flex items-center justify-between gap-2">
+      {/* Trash & Profile/Settings Footer */}
+      <div className="border-t p-2 space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenTrash()
+            onCloseMobile?.()
+          }}
+          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Trash2 className="size-3.5" />
+            <span>Trash</span>
+          </span>
+          {trashedCount > 0 && (
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-foreground">
+              {trashedCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => {
@@ -445,8 +656,11 @@ export function Sidebar({
           className="flex items-center gap-2 min-w-0 flex-1 rounded-md px-2 py-1.5 text-left hover:bg-accent transition-colors cursor-pointer"
         >
           <div
-            style={{ backgroundColor: settings.profile.accentColor }}
-            className="size-6 rounded-full flex items-center justify-center text-white text-[10px] font-semibold shrink-0"
+            style={{
+              backgroundColor: settings.profile.accentColor,
+              color: getAvatarForeground(settings.profile.accentColor),
+            }}
+            className="size-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0"
           >
             {(settings.profile.displayName || 'S')
               .trim()
@@ -457,7 +671,7 @@ export function Sidebar({
             <div className="text-xs font-medium truncate">
               {settings.profile.displayName || 'Student'}
             </div>
-            <div className="text-[10px] text-muted-foreground truncate">
+            <div className="text-[11px] text-muted-foreground truncate">
               {t(settings.language, 'nav.settings')}
             </div>
           </div>

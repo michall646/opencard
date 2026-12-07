@@ -1,107 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pause, Play, RotateCcw, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { db } from '@/db/database'
-import { recordPomodoroSession } from '@/db/pomoRepository'
-import { useLiveQuery } from '@/db/useLiveQuery'
+import type { PomodoroController } from '@/lib/usePomodoro'
 import { cn } from '@/lib/utils'
-import type { PomodoroLog, ReviewLog } from '@/types/domain'
-
-type TimerPhase = 'focus' | 'short_break' | 'long_break'
-
-interface PomodoroConfig {
-  focusMin: number
-  shortBreakMin: number
-  longBreakMin: number
-  autoStart: boolean
-}
-
-const PREFS_KEY = 'opencard-pomo-prefs'
-
-const DEFAULT_CONFIG: PomodoroConfig = {
-  focusMin: 25,
-  shortBreakMin: 5,
-  longBreakMin: 15,
-  autoStart: false,
-}
-
-function loadPrefs(): PomodoroConfig {
-  try {
-    const raw = localStorage.getItem(PREFS_KEY)
-    if (!raw) return DEFAULT_CONFIG
-    const parsed = JSON.parse(raw) as Partial<PomodoroConfig>
-    return {
-      focusMin: Math.max(1, Number(parsed.focusMin) || 25),
-      shortBreakMin: Math.max(1, Number(parsed.shortBreakMin) || 5),
-      longBreakMin: Math.max(1, Number(parsed.longBreakMin) || 15),
-      autoStart: Boolean(parsed.autoStart),
-    }
-  } catch {
-    return DEFAULT_CONFIG
-  }
-}
-
-function playChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    const now = ctx.currentTime
-
-    const notes = [523.25, 659.25, 783.99]
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.setValueAtTime(freq, now + idx * 0.12)
-      gain.gain.setValueAtTime(0.001, now + idx * 0.12)
-      gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.12 + 0.03)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.45)
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start(now + idx * 0.12)
-      osc.stop(now + idx * 0.12 + 0.5)
-    })
-  } catch {
-    // Ignore audio context blocks
-  }
-}
-
-function formatClock(totalSeconds: number): string {
-  const mins = Math.floor(totalSeconds / 60)
-  const secs = totalSeconds % 60
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-}
 
 interface PomodoroWidgetProps {
-  activeRemId: string | null
+  controller: PomodoroController
+  trackingEnabled?: boolean
 }
 
-export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
-  const [config, setConfig] = useState<PomodoroConfig>(loadPrefs)
-  const [phase, setPhase] = useState<TimerPhase>('focus')
-  const [secondsLeft, setSecondsLeft] = useState(() => loadPrefs().focusMin * 60)
-  const [running, setRunning] = useState(false)
+export function PomodoroWidget({
+  controller,
+  trackingEnabled = true,
+}: PomodoroWidgetProps) {
   const [open, setOpen] = useState(false)
-  const [completedFocusCount, setCompletedFocusCount] = useState(0)
-  const [dayStartMs] = useState(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return d.getTime()
-  })
-
   const popoverRef = useRef<HTMLDivElement>(null)
-  const focusStartedAtRef = useRef<number | null>(null)
 
-  const pomoLogs = useLiveQuery<PomodoroLog[]>(() => db.pomoLogs.toArray(), [], [])
-  const reviewLogs = useLiveQuery<ReviewLog[]>(() => db.reviewLogs.toArray(), [], [])
-
-  useEffect(() => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(config))
-  }, [config])
+  const {
+    config,
+    phase,
+    formattedTime,
+    running,
+    todayStats,
+    toggleRun,
+    switchPhase,
+    applyPreset,
+    updateField,
+    setAutoStart,
+  } = controller
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -117,124 +43,6 @@ export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
       return () => document.removeEventListener('mousedown', handleOutsideClick)
     }
   }, [open])
-
-  const durationForPhase = useCallback(
-    (targetPhase: TimerPhase, cfg = config) => {
-      if (targetPhase === 'focus') return cfg.focusMin * 60
-      if (targetPhase === 'short_break') return cfg.shortBreakMin * 60
-      return cfg.longBreakMin * 60
-    },
-    [config],
-  )
-
-  const handlePhaseComplete = useCallback(async () => {
-    playChime()
-
-    if (
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted'
-    ) {
-      new Notification(
-        phase === 'focus' ? 'Focus session complete!' : 'Break finished!',
-        {
-          body:
-            phase === 'focus'
-              ? 'Time for a short break.'
-              : 'Ready to start your next focus block.',
-        },
-      )
-    }
-
-    if (phase === 'focus') {
-      const startedAt = focusStartedAtRef.current ?? Date.now() - config.focusMin * 60_000
-      const cardsDuringSession = reviewLogs.filter(
-        (log) => log.reviewedAt >= startedAt,
-      ).length
-
-      await recordPomodoroSession({
-        targetRemId: activeRemId,
-        durationSec: config.focusMin * 60,
-        cardsReviewed: cardsDuringSession,
-      })
-
-      const nextCount = completedFocusCount + 1
-      setCompletedFocusCount(nextCount)
-      const nextPhase: TimerPhase =
-        nextCount % 4 === 0 ? 'long_break' : 'short_break'
-      setPhase(nextPhase)
-      setSecondsLeft(durationForPhase(nextPhase))
-      setRunning(config.autoStart)
-      focusStartedAtRef.current = config.autoStart ? Date.now() : null
-    } else {
-      setPhase('focus')
-      setSecondsLeft(durationForPhase('focus'))
-      setRunning(config.autoStart)
-      focusStartedAtRef.current = config.autoStart ? Date.now() : null
-    }
-  }, [
-    phase,
-    config,
-    reviewLogs,
-    activeRemId,
-    completedFocusCount,
-    durationForPhase,
-  ])
-
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer)
-          void handlePhaseComplete()
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [running, handlePhaseComplete])
-
-  function toggleRun() {
-    if (!running) {
-      if (
-        typeof Notification !== 'undefined' &&
-        Notification.permission === 'default'
-      ) {
-        void Notification.requestPermission()
-      }
-      if (phase === 'focus' && focusStartedAtRef.current === null) {
-        focusStartedAtRef.current = Date.now()
-      }
-    }
-    setRunning((prev) => !prev)
-  }
-
-  function switchPhase(nextPhase: TimerPhase, nextCfg = config) {
-    setRunning(false)
-    setPhase(nextPhase)
-    setSecondsLeft(durationForPhase(nextPhase, nextCfg))
-    focusStartedAtRef.current = null
-  }
-
-  function applyPreset(focusMin: number, shortBreakMin: number, longBreakMin: number) {
-    const nextCfg = { ...config, focusMin, shortBreakMin, longBreakMin }
-    setConfig(nextCfg)
-    setRunning(false)
-    setSecondsLeft(durationForPhase(phase, nextCfg))
-    focusStartedAtRef.current = null
-  }
-
-  const todayStats = useMemo(() => {
-    const todays = pomoLogs.filter((l) => l.completedAt >= dayStartMs)
-    const minutes = Math.round(
-      todays.reduce((sum, l) => sum + l.durationSec, 0) / 60,
-    )
-    return {
-      sessions: todays.length,
-      minutes,
-    }
-  }, [pomoLogs, dayStartMs])
 
   return (
     <div className="relative" ref={popoverRef}>
@@ -256,7 +64,7 @@ export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
             )}
           />
           <Timer className="size-3.5 text-muted-foreground hidden sm:inline" />
-          <span className="tabular-nums">{formatClock(secondsLeft)}</span>
+          <span className="tabular-nums">{formattedTime}</span>
         </button>
 
         <button
@@ -349,14 +157,7 @@ export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
                   min={1}
                   max={180}
                   value={config[field]}
-                  onChange={(e) => {
-                    const val = Math.max(1, Number(e.target.value) || 1)
-                    const nextCfg = { ...config, [field]: val }
-                    setConfig(nextCfg)
-                    if (!running) {
-                      setSecondsLeft(durationForPhase(phase, nextCfg))
-                    }
-                  }}
+                  onChange={(e) => updateField(field, Number(e.target.value))}
                   className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
                 />
               </label>
@@ -364,13 +165,13 @@ export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
           </div>
 
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-muted-foreground">Auto-start next interval</span>
+            <span className="text-muted-foreground">
+              Auto-start next interval
+            </span>
             <input
               type="checkbox"
               checked={config.autoStart}
-              onChange={(e) =>
-                setConfig((prev) => ({ ...prev, autoStart: e.target.checked }))
-              }
+              onChange={(e) => setAutoStart(e.target.checked)}
               className="accent-primary"
             />
           </label>
@@ -378,7 +179,9 @@ export function PomodoroWidget({ activeRemId }: PomodoroWidgetProps) {
           <div className="border-t pt-2.5 flex items-center justify-between text-xs text-muted-foreground">
             <span>Today: {todayStats.minutes}m focused</span>
             <span>
-              {todayStats.sessions} session{todayStats.sessions === 1 ? '' : 's'}
+              {!trackingEnabled
+                ? 'Tracking paused'
+                : `${todayStats.sessions} session${todayStats.sessions === 1 ? '' : 's'}`}
             </span>
           </div>
         </div>

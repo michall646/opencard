@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  BarChart3,
   Brain,
   Cloud,
   Database,
@@ -7,12 +8,15 @@ import {
   Globe,
   Keyboard,
   Palette,
-  RefreshCw,
   Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react'
+import { useRef } from 'react'
 import { SchedulerSettingsTab } from '@/components/SchedulerSettingsTab'
+import { StatsSettingsTab } from '@/components/StatsSettingsTab'
+import { SyncSettingsPanel } from '@/components/SyncSettingsPanel'
 import { Button } from '@/components/ui/button'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
@@ -21,6 +25,10 @@ import {
   exportWorkspaceToMarkdown,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
+import {
+  importJsonBackup,
+  importMarkdownFile,
+} from '@/lib/importWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
 import {
   type AppSettings,
@@ -29,7 +37,8 @@ import {
   type SupportedLocale,
   type ThemeMode,
 } from '@/lib/settingsStore'
-import { getActiveSyncProviderId } from '@/lib/sync/registry'
+import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
+import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
@@ -37,6 +46,7 @@ export type SettingsTab =
   | 'profile'
   | 'appearance'
   | 'scheduler'
+  | 'stats'
   | 'language'
   | 'syncing'
   | 'more'
@@ -53,10 +63,14 @@ interface SettingsModalProps {
   reviewLogs: ReviewLog[]
   pomoLogs: PomodoroLog[]
   syncing: boolean
+  syncStatus: SyncStatusKind
+  hasPendingChanges: boolean
   lastSyncedAt: number | null
-  onOpenSyncModal: () => void
-  onRunSync: () => Promise<unknown>
+  syncError: string | null
+  onClearSyncError: () => void
+  onRunSync: () => Promise<SyncResult | void>
   onResetComplete: (newDocId: string) => void
+  onSelectRem?: (id: string) => void
 }
 
 const ACCENT_COLORS = [
@@ -80,13 +94,25 @@ export function SettingsModal({
   reviewLogs,
   pomoLogs,
   syncing,
+  syncStatus,
+  hasPendingChanges,
   lastSyncedAt,
-  onOpenSyncModal,
+  syncError,
+  onClearSyncError,
   onRunSync,
   onResetComplete,
+  onSelectRem,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [importFeedback, setImportFeedback] = useState<{
+    kind: 'success' | 'error'
+    message: string
+    importedDocId?: string
+  } | null>(null)
+  const [importing, setImporting] = useState(false)
+  const jsonInputRef = useRef<HTMLInputElement>(null)
+  const mdInputRef = useRef<HTMLInputElement>(null)
 
   const stats = useMemo(() => {
     const docs = allRems.filter(
@@ -108,8 +134,6 @@ export function SettingsModal({
 
   if (!open) return null
 
-  const activeProvider = getActiveSyncProviderId()
-
   const navItems: Array<{
     id: SettingsTab
     label: string
@@ -118,6 +142,7 @@ export function SettingsModal({
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'scheduler', label: 'Scheduler', icon: Brain },
+    { id: 'stats', label: 'Stats & Privacy', icon: BarChart3 },
     { id: 'language', label: 'Language', icon: Globe },
     { id: 'syncing', label: 'Syncing', icon: Cloud },
     { id: 'more', label: 'Data & More', icon: Database },
@@ -126,7 +151,17 @@ export function SettingsModal({
   async function handleResetWorkspace() {
     await db.transaction(
       'rw',
-      [db.rems, db.remRefs, db.cards, db.reviewLogs, db.exams, db.examItems, db.examPlans, db.pomoLogs],
+      [
+        db.rems,
+        db.remRefs,
+        db.cards,
+        db.reviewLogs,
+        db.exams,
+        db.examItems,
+        db.examPlans,
+        db.pomoLogs,
+        db.syncOutbox,
+      ],
       async () => {
         await Promise.all([
           db.rems.clear(),
@@ -137,9 +172,11 @@ export function SettingsModal({
           db.examItems.clear(),
           db.examPlans.clear(),
           db.pomoLogs.clear(),
+          db.syncOutbox.clear(),
         ])
       },
     )
+    clearGitHubDeltaState()
     const defaultId = await ensureWorkspaceSeed()
     setConfirmReset(false)
     onResetComplete(defaultId)
@@ -317,8 +354,18 @@ export function SettingsModal({
                   {[
                     { label: 'Documents', value: stats.docs },
                     { label: 'Flashcards', value: stats.cards },
-                    { label: 'Total Reviews', value: stats.reviews },
-                    { label: 'Focus Mins', value: stats.focusMin },
+                    {
+                      label: 'Total Reviews',
+                      value: stats.reviews,
+                      paused: !settings.stats.trackingEnabled,
+                    },
+                    {
+                      label: 'Focus Mins',
+                      value: stats.focusMin,
+                      paused:
+                        !settings.stats.trackingEnabled ||
+                        !settings.stats.trackPomodoroAndExams,
+                    },
                   ].map((s) => (
                     <div
                       key={s.label}
@@ -329,6 +376,7 @@ export function SettingsModal({
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         {s.label}
+                        {s.paused ? ' (paused)' : ''}
                       </div>
                     </div>
                   ))}
@@ -439,31 +487,6 @@ export function SettingsModal({
                     ))}
                   </div>
                 </div>
-
-                <label className="flex items-center justify-between rounded-lg border bg-card/50 p-3 cursor-pointer">
-                  <div>
-                    <div className="text-xs font-medium">
-                      Show right-side card count badges
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Inline arrow icons stay visible even when badges are hidden.
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.appearance.showInlineCardBadges}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        appearance: {
-                          ...settings.appearance,
-                          showInlineCardBadges: e.target.checked,
-                        },
-                      })
-                    }
-                    className="accent-primary size-4"
-                  />
-                </label>
               </div>
             )}
 
@@ -473,6 +496,26 @@ export function SettingsModal({
                 onChange={(nextScheduler) =>
                   onUpdateSettings({ ...settings, scheduler: nextScheduler })
                 }
+              />
+            )}
+
+            {tab === 'stats' && (
+              <StatsSettingsTab
+                stats={settings.stats}
+                dailyCardGoal={settings.profile.dailyCardGoal}
+                onChangeStats={(nextStats) =>
+                  onUpdateSettings({ ...settings, stats: nextStats })
+                }
+                onChangeDailyCardGoal={(nextGoal) =>
+                  onUpdateSettings({
+                    ...settings,
+                    profile: { ...settings.profile, dailyCardGoal: nextGoal },
+                  })
+                }
+                historyCounts={{
+                  reviews: reviewLogs.length,
+                  pomos: pomoLogs.length,
+                }}
               />
             )}
 
@@ -520,60 +563,22 @@ export function SettingsModal({
             )}
 
             {tab === 'syncing' && (
-              <div className="space-y-4">
-                <div className="rounded-lg border bg-card/60 p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">
-                      Active Provider:{' '}
-                      {activeProvider === 'github'
-                        ? 'GitHub Repository'
-                        : activeProvider === 'local-file'
-                          ? 'Cloud Folder File'
-                          : 'Local Only (IndexedDB)'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {lastSyncedAt
-                      ? `Last synced ${new Date(lastSyncedAt).toLocaleString()}`
-                      : 'Not synced with an external provider yet.'}
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        onClose()
-                        onOpenSyncModal()
-                      }}
-                    >
-                      Configure BYOS Sync
-                    </Button>
-                    {activeProvider && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={syncing}
-                        onClick={() => void onRunSync()}
-                        className="gap-1.5"
-                      >
-                        <RefreshCw
-                          className={cn(
-                            'size-3.5',
-                            syncing && 'animate-spin',
-                          )}
-                        />
-                        <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <SyncSettingsPanel
+                syncing={syncing}
+                syncStatus={syncStatus}
+                hasPendingChanges={hasPendingChanges}
+                lastSyncedAt={lastSyncedAt}
+                lastError={syncError}
+                onRunSync={onRunSync}
+                onClearError={onClearSyncError}
+              />
             )}
 
             {tab === 'more' && (
               <div className="space-y-5">
                 <div className="rounded-lg border bg-card/50 p-4 space-y-3">
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Backup &amp; Export
+                    Backup, Export &amp; Import
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -601,6 +606,8 @@ export function SettingsModal({
                           rems: allRems,
                           cards: allCards,
                           examPlans,
+                          reviewLogs,
+                          pomoLogs,
                         })
                         triggerFileDownload(
                           'opencard-backup.json',
@@ -612,7 +619,129 @@ export function SettingsModal({
                       <Download className="size-3.5" />
                       <span>Export Full JSON Backup</span>
                     </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={importing}
+                      className="gap-1.5"
+                      onClick={() => jsonInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" />
+                      <span>Import JSON Backup</span>
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={importing}
+                      className="gap-1.5"
+                      onClick={() => mdInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" />
+                      <span>Import Markdown (.md)</span>
+                    </Button>
+
+                    <input
+                      ref={jsonInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setImporting(true)
+                        setImportFeedback(null)
+                        try {
+                          const text = await file.text()
+                          const res = await importJsonBackup(text, 'merge')
+                          setImportFeedback({
+                            kind: 'success',
+                            message: `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
+                          })
+                        } catch (err) {
+                          setImportFeedback({
+                            kind: 'error',
+                            message:
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to import JSON backup.',
+                          })
+                        } finally {
+                          setImporting(false)
+                          e.target.value = ''
+                        }
+                      }}
+                    />
+
+                    <input
+                      ref={mdInputRef}
+                      type="file"
+                      accept=".md,.markdown,.txt"
+                      multiple
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files ?? [])
+                        if (files.length === 0) return
+                        setImporting(true)
+                        setImportFeedback(null)
+                        try {
+                          let lastDocId: string | undefined
+                          let totalBullets = 0
+                          for (const file of files) {
+                            const text = await file.text()
+                            const res = await importMarkdownFile(file.name, text)
+                            lastDocId = res.docId
+                            totalBullets += res.bulletCount
+                          }
+                          setImportFeedback({
+                            kind: 'success',
+                            message:
+                              files.length === 1
+                                ? `Imported note with ${totalBullets} bullets.`
+                                : `Imported ${files.length} Markdown notes (${totalBullets} bullets).`,
+                            importedDocId: lastDocId,
+                          })
+                        } catch (err) {
+                          setImportFeedback({
+                            kind: 'error',
+                            message:
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to import Markdown file.',
+                          })
+                        } finally {
+                          setImporting(false)
+                          e.target.value = ''
+                        }
+                      }}
+                    />
                   </div>
+
+                  {importFeedback && (
+                    <div
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs',
+                        importFeedback.kind === 'error'
+                          ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                      )}
+                    >
+                      <span>{importFeedback.message}</span>
+                      {importFeedback.importedDocId && onSelectRem && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectRem(importFeedback.importedDocId!)
+                            onClose()
+                          }}
+                          className="font-medium underline underline-offset-2 shrink-0 cursor-pointer"
+                        >
+                          Open Note
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-lg border bg-card/50 p-4 space-y-2">
