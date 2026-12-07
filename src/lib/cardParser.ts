@@ -114,6 +114,7 @@ const CODE_SPAN_MASK_REGEX = /```[\s\S]*?```|`[^`\n]+`/g
 const HIGHLIGHT_SPAN_MASK_REGEX =
   /==(?:(?:yellow|red|green|blue|purple|orange):)?(?:\S|\S[^=\n]*?\S)==/g
 const WIKILINK_MASK_REGEX = /\[\[[^\]]+\]\]/g
+const IMAGE_SPAN_MASK_REGEX = /!\[[^\]]*\]\([^)\s]+\)/g
 const MD_LINK_MASK_REGEX = /\[[^\]]+\]\([^)\s]+\)/g
 const BLOCK_PREFIX_STRIP_REGEX = /^(?:#{1,3}\s+|-\s+\[[ xX]\]\s*|>\s+)/
 
@@ -124,6 +125,7 @@ function maskNonDelimiterSpans(content: string): string {
   masked = maskClozeSpans(masked)
   return masked
     .replace(WIKILINK_MASK_REGEX, (m) => ' '.repeat(m.length))
+    .replace(IMAGE_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
     .replace(MD_LINK_MASK_REGEX, (m) => ' '.repeat(m.length))
 }
 

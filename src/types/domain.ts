@@ -137,3 +137,23 @@ export interface SyncOutboxItem {
   payloadJson: string
   createdAt: number
 }
+
+export interface MediaAsset {
+  id: string
+  mimeType: string
+  blob: Blob
+  size: number
+  width: number | null
+  height: number | null
+  createdAt: number
+}
+
+export interface SerializedMediaAsset {
+  id: string
+  mimeType: string
+  dataBase64: string
+  size: number
+  width: number | null
+  height: number | null
+  createdAt: number
+}

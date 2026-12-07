@@ -1,5 +1,6 @@
 import { isHighlightColor } from '@/lib/highlights'
 import { findNextClozeMatch, findNextMathMatch } from '@/lib/math'
+import { isSafeImageUrl, parseImageAltAndWidth } from '@/lib/media'
 import type { HighlightColor } from '@/types/domain'
 
 export type BulletBlock =
@@ -10,6 +11,7 @@ export type BulletBlock =
   | { kind: 'divider'; text: '' }
   | { kind: 'code'; language: string; text: string }
   | { kind: 'math'; text: string }
+  | { kind: 'image'; src: string; alt: string; width: number | null }
 
 export type InlineNode =
   | { type: 'text'; value: string; rawStart?: number; rawEnd?: number }
@@ -17,6 +19,14 @@ export type InlineNode =
   | { type: 'cloze'; raw: string; value: string; rawStart?: number; rawEnd?: number }
   | { type: 'math_inline'; value: string; rawStart?: number; rawEnd?: number }
   | { type: 'math_display'; value: string; rawStart?: number; rawEnd?: number }
+  | {
+      type: 'image'
+      src: string
+      alt: string
+      width: number | null
+      rawStart?: number
+      rawEnd?: number
+    }
   | { type: 'wikilink'; title: string; rawStart?: number; rawEnd?: number }
   | { type: 'tag'; name: string; rawStart?: number; rawEnd?: number }
   | { type: 'link'; label: string; url: string; rawStart?: number; rawEnd?: number }
@@ -63,6 +73,20 @@ export function parseBulletBlockWithOffset(content: string): {
     return {
       block: { kind: 'math', text: inner },
       textOffset: Math.max(0, content.indexOf('$$') + 2),
+    }
+  }
+
+  const imageBlockMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/)
+  if (imageBlockMatch && isSafeImageUrl(imageBlockMatch[2])) {
+    const { alt, width } = parseImageAltAndWidth(imageBlockMatch[1])
+    return {
+      block: {
+        kind: 'image',
+        src: imageBlockMatch[2].trim(),
+        alt,
+        width,
+      },
+      textOffset: 0,
     }
   }
 
@@ -219,8 +243,28 @@ function findNextInlineMatch(
     })
   }
 
-  // 4. Markdown link: [label](url)
-  const linkRe = /\[([^\]]+)\]\(([^)\s]+)\)/g
+  // 3b. Inline image: ![alt](url)
+  const imageRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+  imageRe.lastIndex = fromIndex
+  const imageMatch = imageRe.exec(text)
+  if (imageMatch && isSafeImageUrl(imageMatch[2])) {
+    const { alt, width } = parseImageAltAndWidth(imageMatch[1])
+    consider({
+      start: imageMatch.index,
+      end: imageMatch.index + imageMatch[0].length,
+      node: {
+        type: 'image',
+        src: imageMatch[2].trim(),
+        alt,
+        width,
+        rawStart: baseOffset + imageMatch.index,
+        rawEnd: baseOffset + imageMatch.index + imageMatch[0].length,
+      },
+    })
+  }
+
+  // 4. Markdown link: [label](url) (ignore image syntax ![...](...))
+  const linkRe = /(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g
   linkRe.lastIndex = fromIndex
   const linkMatch = linkRe.exec(text)
   if (linkMatch && isSafeLinkUrl(linkMatch[2])) {

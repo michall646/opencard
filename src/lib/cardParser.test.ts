@@ -264,4 +264,22 @@ describe('cardParser', () => {
       },
     ])
   })
+
+  it('parses cards with embedded local images and ignores delimiters inside image alt text', () => {
+    expect(
+      parseRemToCards(makeRem('![Heart::diagram](media:heart1)')),
+    ).toEqual([])
+
+    expect(
+      parseRemToCards(makeRem('What is this? ![Diagram|320](media:d1) :: Atrium')),
+    ).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'What is this? ![Diagram|320](media:d1)',
+        answer: 'Atrium',
+      },
+    ])
+  })
 })

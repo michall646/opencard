@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
 import { Button } from '@/components/ui/button'
 import {
@@ -83,6 +84,16 @@ function CardFormattedBody({
   const block = parseBulletBlock(text)
   if (block.kind === 'math') {
     return <MathFormula latex={block.text} displayMode />
+  }
+  if (block.kind === 'image') {
+    return (
+      <LocalImage
+        src={block.src}
+        alt={block.alt}
+        width={block.width}
+        zoomable
+      />
+    )
   }
   if (block.kind === 'code') {
     return (

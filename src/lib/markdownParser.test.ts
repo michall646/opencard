@@ -129,4 +129,26 @@ describe('markdownParser', () => {
     expect(nodes.some((n) => n.type === 'italic')).toBe(false)
     expect(nodes.some((n) => n.type === 'strike')).toBe(false)
   })
+
+  it('parses standalone and inline local images with optional width without matching links', () => {
+    expect(parseBulletBlock('![Synapse|480](media:img123)')).toEqual({
+      kind: 'image',
+      src: 'media:img123',
+      alt: 'Synapse',
+      width: 480,
+    })
+
+    const inlineNodes = parseInlineMarkdown(
+      'Identify ![Cell|280](media:cell1) :: Mitochondria',
+    )
+    expect(inlineNodes).toContainEqual({
+      type: 'image',
+      src: 'media:cell1',
+      alt: 'Cell',
+      width: 280,
+      rawStart: 9,
+      rawEnd: 33,
+    })
+    expect(inlineNodes.some((n) => n.type === 'link')).toBe(false)
+  })
 })

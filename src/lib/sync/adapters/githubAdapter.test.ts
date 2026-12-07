@@ -87,18 +87,21 @@ describe('githubAdapter incremental delta sync', () => {
       syncRoot: 'sync',
       basePath: 'sync/base.json',
       deltasPrefix: 'sync/deltas/',
+      mediaPrefix: 'sync/media/',
       legacySnapshotPath: 'opencard-sync.json',
     })
     expect(resolveGitHubSyncPaths('backup/opencard-sync.json')).toEqual({
       syncRoot: 'backup/sync',
       basePath: 'backup/sync/base.json',
       deltasPrefix: 'backup/sync/deltas/',
+      mediaPrefix: 'backup/sync/media/',
       legacySnapshotPath: 'backup/opencard-sync.json',
     })
     expect(resolveGitHubSyncPaths('my-vault')).toEqual({
       syncRoot: 'my-vault',
       basePath: 'my-vault/base.json',
       deltasPrefix: 'my-vault/deltas/',
+      mediaPrefix: 'my-vault/media/',
       legacySnapshotPath: null,
     })
   })
@@ -399,5 +402,115 @@ describe('githubAdapter incremental delta sync', () => {
     ) as { baseBlobSha: string; appliedDeltaPaths: string[] }
     expect(saved.baseBlobSha).toBe('new-base-blob-sha')
     expect(saved.appliedDeltaPaths).toEqual([])
+  })
+
+  it('uploads immutable media blobs once under sync/media/ and skips re-uploading unchanged assets', async () => {
+    localStorage.setItem(
+      'opencard-github-delta-state-v1',
+      JSON.stringify({
+        repoKey: 'alice/notes@main:sync/base.json',
+        refEtag: '"etag-1"',
+        headCommitSha: 'commit-1',
+        baseBlobSha: 'base-sha-1',
+        appliedDeltaPaths: [],
+        initialized: true,
+      }),
+    )
+
+    const rem = makeRem('r1', '![Diagram](media:img_abc)')
+    const snap = makeSnapshot([rem])
+    const asset = {
+      id: 'img_abc',
+      mimeType: 'image/png',
+      dataBase64: 'AQID',
+      size: 3,
+      width: 100,
+      height: 100,
+      createdAt: 1,
+    }
+    const loadMediaAssetsByIds = vi.fn().mockResolvedValue([asset])
+    const saveMediaAssets = vi.fn().mockResolvedValue(undefined)
+
+    // 1) Remote tree does NOT have sync/media/img_abc.json -> uploads once
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ object: { sha: 'commit-2' } }, 200, { ETag: '"etag-2"' }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          sha: 'tree-2',
+          tree: [{ path: 'sync/base.json', sha: 'base-sha-1', type: 'blob' }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          content: { sha: 'media-blob-sha' },
+          commit: { sha: 'commit-3' },
+        }),
+      )
+
+    const adapter = createGitHubSyncAdapter()
+    const ctx: IncrementalSyncContext = {
+      deviceId: 'dev-a',
+      exportFullSnapshot: async () => snap,
+      readOutboxDelta: async () => ({
+        delta: {
+          app: 'openCard',
+          kind: 'delta',
+          version: 1,
+          id: 'empty',
+          createdAt: 0,
+          deviceId: 'dev-a',
+          rems: [],
+          cards: [],
+          reviewLogs: [],
+          examPlans: [],
+          pomoLogs: [],
+        },
+        outboxEntries: [],
+        isEmpty: true,
+      }),
+      applyRemoteChanges: async () => ({
+        pulled: false,
+        localSnapshot: snap,
+      }),
+      clearOutboxEntries: vi.fn(),
+      clearAllOutbox: vi.fn(),
+      getReferencedMediaIds: async () => ['img_abc'],
+      getLocalMediaIds: async () => ['img_abc'],
+      loadMediaAssetsByIds,
+      saveMediaAssets,
+    }
+
+    const res1 = await adapter.runIncrementalSync!(ctx)
+    expect(res1.pushed).toBe(true)
+    expect(loadMediaAssetsByIds).toHaveBeenCalledWith(['img_abc'])
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain(
+      '/contents/sync/media/img_abc.json',
+    )
+
+    // 2) Subsequent sync where remote tree already has sync/media/img_abc.json -> zero media uploads
+    loadMediaAssetsByIds.mockClear()
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ object: { sha: 'commit-3' } }, 200, { ETag: '"etag-3"' }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          sha: 'tree-3',
+          tree: [
+            { path: 'sync/base.json', sha: 'base-sha-1', type: 'blob' },
+            {
+              path: 'sync/media/img_abc.json',
+              sha: 'media-blob-sha',
+              type: 'blob',
+            },
+          ],
+        }),
+      )
+
+    const res2 = await adapter.runIncrementalSync!(ctx)
+    expect(res2.pushed).toBe(false)
+    expect(loadMediaAssetsByIds).not.toHaveBeenCalled()
   })
 })

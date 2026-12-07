@@ -1,3 +1,4 @@
+import { exportReferencedMediaAssets } from '@/db/mediaRepository'
 import { getActiveChildren } from '@/lib/tree'
 import type {
   Card,
@@ -5,6 +6,7 @@ import type {
   PomodoroLog,
   Rem,
   ReviewLog,
+  SerializedMediaAsset,
 } from '@/types/domain'
 
 export function exportRemTreeToMarkdown(
@@ -49,21 +51,43 @@ export function exportWorkspaceToJson(params: {
   examPlans: ExamPlan[]
   reviewLogs?: ReviewLog[]
   pomoLogs?: PomodoroLog[]
+  mediaAssets?: SerializedMediaAsset[]
 }): string {
+  const activeRems = params.rems.filter((r) => r.deletedAt === null)
+  const activeCards = params.cards.filter((c) => c.deletedAt === null)
   return JSON.stringify(
     {
       app: 'openCard',
       version: 1,
       exportedAt: new Date().toISOString(),
-      rems: params.rems.filter((r) => r.deletedAt === null),
-      cards: params.cards.filter((c) => c.deletedAt === null),
+      rems: activeRems,
+      cards: activeCards,
       examPlans: params.examPlans,
       reviewLogs: params.reviewLogs ?? [],
       pomoLogs: params.pomoLogs ?? [],
+      ...(params.mediaAssets && params.mediaAssets.length > 0
+        ? { mediaAssets: params.mediaAssets }
+        : {}),
     },
     null,
     2,
   )
+}
+
+export async function exportWorkspaceWithMediaToJson(params: {
+  rems: Rem[]
+  cards: Card[]
+  examPlans: ExamPlan[]
+  reviewLogs?: ReviewLog[]
+  pomoLogs?: PomodoroLog[]
+}): Promise<string> {
+  const activeRems = params.rems.filter((r) => r.deletedAt === null)
+  const activeCards = params.cards.filter((c) => c.deletedAt === null)
+  const mediaAssets = await exportReferencedMediaAssets(activeRems, activeCards)
+  return exportWorkspaceToJson({
+    ...params,
+    mediaAssets,
+  })
 }
 
 export function triggerFileDownload(

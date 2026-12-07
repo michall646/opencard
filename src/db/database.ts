@@ -9,6 +9,7 @@ import type {
   Exam,
   ExamItem,
   ExamPlan,
+  MediaAsset,
   PomodoroLog,
   Rem,
   RemReference,
@@ -26,6 +27,7 @@ class OpenCardDatabase extends Dexie {
   examPlans!: EntityTable<ExamPlan, 'id'>
   pomoLogs!: EntityTable<PomodoroLog, 'id'>
   syncOutbox!: EntityTable<SyncOutboxItem, 'id'>
+  mediaAssets!: EntityTable<MediaAsset, 'id'>
 
   constructor() {
     super('opencard-db')
@@ -43,6 +45,10 @@ class OpenCardDatabase extends Dexie {
 
     this.version(2).stores({
       examPlans: 'id, examDate, isActive, createdAt',
+    })
+
+    this.version(3).stores({
+      mediaAssets: 'id, createdAt',
     })
 
     registerOutboxWriter((items) => this.syncOutbox.bulkPut(items))

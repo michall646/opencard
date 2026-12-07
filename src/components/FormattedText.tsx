@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
 import { getHighlightConfig } from '@/lib/highlights'
 import { parseInlineMarkdown, type InlineNode } from '@/lib/markdownParser'
@@ -114,6 +115,24 @@ function renderNodes(
               latex={node.value}
               displayMode
               compact={opts.compact}
+            />
+          </span>
+        )
+
+      case 'image':
+        return (
+          <span
+            key={idx}
+            data-raw-start={node.rawStart}
+            data-raw-end={node.rawEnd}
+            className="inline-block align-middle mx-0.5"
+          >
+            <LocalImage
+              src={node.src}
+              alt={node.alt}
+              width={node.width}
+              compact={opts.compact}
+              zoomable={!opts.compact}
             />
           </span>
         )

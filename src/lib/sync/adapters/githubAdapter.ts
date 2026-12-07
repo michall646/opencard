@@ -13,6 +13,7 @@ import type {
   WorkspaceSnapshot,
 } from '@/lib/sync/types'
 import { nextHlc } from '@/lib/tree'
+import type { SerializedMediaAsset } from '@/types/domain'
 
 export interface GitHubSyncConfig {
   owner: string
@@ -81,6 +82,7 @@ export function resolveGitHubSyncPaths(configuredPath: string): {
   syncRoot: string
   basePath: string
   deltasPrefix: string
+  mediaPrefix: string
   legacySnapshotPath: string | null
 } {
   const clean = configuredPath.trim().replace(/^\/+|\/+$/g, '')
@@ -89,6 +91,7 @@ export function resolveGitHubSyncPaths(configuredPath: string): {
       syncRoot: 'sync',
       basePath: 'sync/base.json',
       deltasPrefix: 'sync/deltas/',
+      mediaPrefix: 'sync/media/',
       legacySnapshotPath: 'opencard-sync.json',
     }
   }
@@ -100,6 +103,7 @@ export function resolveGitHubSyncPaths(configuredPath: string): {
       syncRoot,
       basePath: `${syncRoot}/base.json`,
       deltasPrefix: `${syncRoot}/deltas/`,
+      mediaPrefix: `${syncRoot}/media/`,
       legacySnapshotPath: clean,
     }
   }
@@ -107,6 +111,7 @@ export function resolveGitHubSyncPaths(configuredPath: string): {
     syncRoot: clean,
     basePath: `${clean}/base.json`,
     deltasPrefix: `${clean}/deltas/`,
+    mediaPrefix: `${clean}/media/`,
     legacySnapshotPath: null,
   }
 }
@@ -448,6 +453,81 @@ export async function testGitHubConnection(
   return { fullName: data.full_name, isPrivate: data.private }
 }
 
+async function syncGitHubMediaAssets(params: {
+  cfg: GitHubSyncConfig
+  mediaPrefix: string
+  blobEntries: GitTreeEntry[]
+  ctx: IncrementalSyncContext
+  state: GitHubDeltaState
+}): Promise<boolean> {
+  const { cfg, mediaPrefix, blobEntries, ctx, state } = params
+  if (
+    !ctx.getReferencedMediaIds ||
+    !ctx.getLocalMediaIds ||
+    !ctx.loadMediaAssetsByIds ||
+    !ctx.saveMediaAssets
+  ) {
+    return false
+  }
+
+  const remoteMediaById = new Map<string, GitTreeEntry>()
+  for (const entry of blobEntries) {
+    if (entry.path.startsWith(mediaPrefix) && entry.path.endsWith('.json')) {
+      const id = entry.path.slice(mediaPrefix.length, -'.json'.length)
+      if (id) remoteMediaById.set(id, entry)
+    }
+  }
+
+  const [referencedIds, localMediaIds] = await Promise.all([
+    ctx.getReferencedMediaIds(),
+    ctx.getLocalMediaIds(),
+  ])
+  const localSet = new Set(localMediaIds)
+
+  // Pull referenced media that exists remotely but is missing locally
+  const missingLocally = referencedIds.filter(
+    (id) => !localSet.has(id) && remoteMediaById.has(id),
+  )
+  if (missingLocally.length > 0) {
+    const downloaded = await Promise.all(
+      missingLocally.map((id) =>
+        fetchGitBlobJson<SerializedMediaAsset>(
+          cfg,
+          remoteMediaById.get(id)!.sha,
+        ),
+      ),
+    )
+    await ctx.saveMediaAssets(downloaded)
+    for (const asset of downloaded) {
+      localSet.add(asset.id)
+    }
+  }
+
+  // Push referenced local media that does not yet exist remotely (immutable content-addressed files)
+  const missingRemotely = referencedIds.filter(
+    (id) => localSet.has(id) && !remoteMediaById.has(id),
+  )
+  if (missingRemotely.length === 0) {
+    return false
+  }
+
+  const assetsToUpload = await ctx.loadMediaAssetsByIds(missingRemotely)
+  let pushedAny = false
+  for (const asset of assetsToUpload) {
+    const mediaPath = `${mediaPrefix}${asset.id}.json`
+    const putRes = await putGitHubFile({
+      cfg,
+      filePath: mediaPath,
+      content: JSON.stringify(asset),
+      message: `chore(sync): upload media ${asset.id}`,
+    })
+    if (putRes.commitSha) state.headCommitSha = putRes.commitSha
+    state.refEtag = null
+    pushedAny = true
+  }
+  return pushedAny
+}
+
 async function runGitHubIncrementalSync(
   ctx: IncrementalSyncContext,
 ): Promise<SyncResult> {
@@ -483,8 +563,29 @@ async function runGitHubIncrementalSync(
       message: `chore(sync): delta ${outbox.delta.id}`,
     })
 
+    let uploadedMedia = false
+    if (
+      ctx.getReferencedMediaIds &&
+      ctx.loadMediaAssetsByIds &&
+      state.headCommitSha
+    ) {
+      const refIds = await ctx.getReferencedMediaIds()
+      if (refIds.length > 0) {
+        const { entries } = await fetchGitTree(cfg, state.headCommitSha)
+        uploadedMedia = await syncGitHubMediaAssets({
+          cfg,
+          mediaPrefix: paths.mediaPrefix,
+          blobEntries: entries.filter((e) => e.type === 'blob'),
+          ctx,
+          state,
+        })
+      }
+    }
+
     state.appliedDeltaPaths = [...new Set([...state.appliedDeltaPaths, deltaPath])]
-    if (putRes.commitSha) state.headCommitSha = putRes.commitSha
+    if (!uploadedMedia && putRes.commitSha) {
+      state.headCommitSha = putRes.commitSha
+    }
     state.refEtag = null
     saveGitHubDeltaState(state)
     await ctx.clearOutboxEntries(outbox.outboxEntries)
@@ -514,6 +615,15 @@ async function runGitHubIncrementalSync(
     state.headCommitSha = putRes.commitSha || null
     state.refEtag = null
     state.appliedDeltaPaths = []
+
+    await syncGitHubMediaAssets({
+      cfg,
+      mediaPrefix: paths.mediaPrefix,
+      blobEntries: [],
+      ctx,
+      state,
+    })
+
     saveGitHubDeltaState(state)
     await ctx.clearAllOutbox()
 
@@ -656,6 +766,16 @@ async function runGitHubIncrementalSync(
     pushed = true
     await ctx.clearOutboxEntries(outbox.outboxEntries)
   }
+
+  // Sync immutable media blobs (pull missing locally, push newly added locally)
+  const pushedMedia = await syncGitHubMediaAssets({
+    cfg,
+    mediaPrefix: paths.mediaPrefix,
+    blobEntries,
+    ctx,
+    state,
+  })
+  if (pushedMedia) pushed = true
 
   // Atomic compaction once enough delta files have accumulated
   const allActiveDeltaPaths = [

@@ -4,6 +4,7 @@ import type {
   PomodoroLog,
   Rem,
   ReviewLog,
+  SerializedMediaAsset,
 } from '@/types/domain'
 
 export interface WorkspaceSnapshot {
@@ -16,6 +17,7 @@ export interface WorkspaceSnapshot {
   reviewLogs: ReviewLog[]
   examPlans: ExamPlan[]
   pomoLogs: PomodoroLog[]
+  mediaAssets?: SerializedMediaAsset[]
 }
 
 export interface WorkspaceDelta {
@@ -54,6 +56,10 @@ export interface IncrementalSyncContext {
   }) => Promise<{ pulled: boolean; localSnapshot: WorkspaceSnapshot }>
   clearOutboxEntries: (entries: OutboxEntryRef[]) => Promise<void>
   clearAllOutbox: () => Promise<void>
+  getReferencedMediaIds?: () => Promise<string[]>
+  getLocalMediaIds?: () => Promise<string[]>
+  loadMediaAssetsByIds?: (ids: string[]) => Promise<SerializedMediaAsset[]>
+  saveMediaAssets?: (assets: SerializedMediaAsset[]) => Promise<void>
 }
 
 export type SyncStatusKind =
