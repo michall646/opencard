@@ -134,4 +134,24 @@ describe('tiptapCodec', () => {
       },
     ])
   })
+
+  it('round-trips inline math, inline display math, math blocks, and math inside cards/clozes', () => {
+    const samples = [
+      'Inline $E = mc^2$ equation',
+      'Compare $$a^2$$ :: $$b^2$$',
+      '$$\\int_0^1 x^2 \\, dx = \\frac{1}{3}$$',
+      '$$\na = 1 \\\\\nb = 2\n$$',
+      'Energy is {{c1::$E=mc^2$}} in relativity',
+      'Fraction {{c1::$\\frac{a}{b^{2}}$}} here',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+
+    const blockDoc = remContentToTipTapDoc('$$\nx^2 + 1\n$$')
+    expect(blockDoc.content?.[0]?.type).toBe('mathBlock')
+    expect(tipTapDocToRemContent(blockDoc)).toBe('$$x^2 + 1$$')
+  })
 })

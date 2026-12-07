@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { MathFormula } from '@/components/MathFormula'
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
@@ -80,6 +81,9 @@ function CardFormattedBody({
   }
 
   const block = parseBulletBlock(text)
+  if (block.kind === 'math') {
+    return <MathFormula latex={block.text} displayMode />
+  }
   if (block.kind === 'code') {
     return (
       <pre className="rounded-lg border bg-muted/65 p-3 font-mono text-sm leading-relaxed overflow-x-auto">

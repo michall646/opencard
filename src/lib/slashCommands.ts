@@ -56,6 +56,20 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
     keywords: ['code', 'snippet', 'pre', 'mono'],
   },
   {
+    id: 'math',
+    label: 'Math Block (LaTeX)',
+    description: 'Display equation ($$...$$)',
+    category: 'Blocks',
+    keywords: ['math', 'latex', 'katex', 'equation', 'formula', 'tex'],
+  },
+  {
+    id: 'math-inline',
+    label: 'Inline Math',
+    description: 'Inline LaTeX formula ($...$)',
+    category: 'Blocks',
+    keywords: ['inline', 'math', 'latex', 'equation', 'formula'],
+  },
+  {
     id: 'divider',
     label: 'Divider',
     description: 'Horizontal rule (---)',

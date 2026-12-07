@@ -293,3 +293,12 @@
     transition: none;
   }
 }
+
+/* KaTeX typography harmony */
+.katex {
+  font-size: 1.05em;
+}
+
+.katex-display {
+  margin: 0.25rem 0;
+}

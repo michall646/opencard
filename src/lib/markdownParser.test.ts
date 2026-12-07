@@ -96,4 +96,37 @@ describe('markdownParser', () => {
       expect(nodes[0].children[0].type).toBe('highlight')
     }
   })
+
+  it('parses inline and display LaTeX without colliding with markdown or currency', () => {
+    expect(parseBulletBlock('$$\\sum_{i=1}^n i$$')).toEqual({
+      kind: 'math',
+      text: '\\sum_{i=1}^n i',
+    })
+    expect(parseBulletBlock('$$\nx^2 + y^2 = z^2\n$$')).toEqual({
+      kind: 'math',
+      text: 'x^2 + y^2 = z^2',
+    })
+    expect(parseBulletBlock('$$a$$ :: $$b$$')).toEqual({
+      kind: 'paragraph',
+      text: '$$a$$ :: $$b$$',
+    })
+
+    const nodes = parseInlineMarkdown(
+      'Given $a_1 * b_2 ~ c$ and $$\\frac{1}{2}$$ costing $5 and $10',
+    )
+    expect(nodes).toContainEqual({
+      type: 'math_inline',
+      value: 'a_1 * b_2 ~ c',
+      rawStart: 6,
+      rawEnd: 21,
+    })
+    expect(nodes).toContainEqual({
+      type: 'math_display',
+      value: '\\frac{1}{2}',
+      rawStart: 26,
+      rawEnd: 41,
+    })
+    expect(nodes.some((n) => n.type === 'italic')).toBe(false)
+    expect(nodes.some((n) => n.type === 'strike')).toBe(false)
+  })
 })

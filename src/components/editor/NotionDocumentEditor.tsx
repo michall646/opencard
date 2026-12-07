@@ -295,11 +295,12 @@ export function NotionDocumentEditor({
       const touched = getAllTouchedRemBlocks(state.doc, from, to)
       const touchedIds = touched.map((b) => b.id)
 
-      // Don't show bubble bar for single horizontalRule/portal selection
+      // Don't show bubble bar for single horizontalRule/portal/mathBlock selection
       if (
         touched.length === 1 &&
         (touched[0].node.firstChild?.type.name === 'horizontalRule' ||
-          touched[0].node.firstChild?.type.name === 'portalBlock')
+          touched[0].node.firstChild?.type.name === 'portalBlock' ||
+          touched[0].node.firstChild?.type.name === 'mathBlock')
       ) {
         setBubbleState(null)
         return
@@ -316,7 +317,12 @@ export function NotionDocumentEditor({
             if (c.suspended) suspended += 1
           }
           const body = b.node.firstChild
-          if (body && body.type.name !== 'portalBlock' && body.type.name !== 'codeBlock') {
+          if (
+            body &&
+            body.type.name !== 'portalBlock' &&
+            body.type.name !== 'codeBlock' &&
+            body.type.name !== 'mathBlock'
+          ) {
             const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))
             if (delim && !delim.isMultiline) basicDelims += 1
           }
@@ -481,9 +487,22 @@ export function NotionDocumentEditor({
         cmd.id === 'h3' ||
         cmd.id === 'todo' ||
         cmd.id === 'quote' ||
-        cmd.id === 'code'
+        cmd.id === 'code' ||
+        cmd.id === 'math'
       ) {
         turnRemBlocksInto(editor, [targetRemId], cmd.id)
+        return
+      }
+
+      if (cmd.id === 'math-inline') {
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: 'mathInline',
+            attrs: { latex: '', display: false },
+          })
+          .run()
         return
       }
 
@@ -668,7 +687,12 @@ export function NotionDocumentEditor({
     if (!blockMenuState || !editor) return false
     const found = findRemBlockById(editor.state.doc, blockMenuState.remId)
     const body = found?.node.firstChild
-    if (!body || body.type.name === 'portalBlock' || body.type.name === 'codeBlock') {
+    if (
+      !body ||
+      body.type.name === 'portalBlock' ||
+      body.type.name === 'codeBlock' ||
+      body.type.name === 'mathBlock'
+    ) {
       return false
     }
     const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))

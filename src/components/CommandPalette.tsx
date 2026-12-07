@@ -18,6 +18,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react'
+import { FormattedText } from '@/components/FormattedText'
 import { getCardsForTag } from '@/db/cardRepository'
 import {
   createRem,
@@ -505,7 +506,13 @@ function CommandPaletteDialog({
                     >
                       <Hash className="size-3.5 text-muted-foreground shrink-0 mt-1" />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate">{bullet.content}</div>
+                        <div className="truncate">
+                          <FormattedText
+                            text={bullet.content}
+                            interactive={false}
+                            compact
+                          />
+                        </div>
                         {parentTitle && (
                           <div className="text-[11px] text-muted-foreground truncate">
                             {parentTitle}

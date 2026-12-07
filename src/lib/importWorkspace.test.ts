@@ -81,4 +81,23 @@ describe('parseMarkdownToDocument', () => {
     expect(parsed.title).toBe('neuro_notes')
     expect(parsed.lines).toEqual([{ depth: 0, content: 'Axon :: Output fiber' }])
   })
+
+  it('preserves inline and multi-line display LaTeX math blocks in Markdown import', () => {
+    const md = [
+      '# Calculus',
+      '- Derivative :: $f\'(x)$',
+      '- $$',
+      '\\int_0^1 x^2 dx = \\frac{1}{3}',
+      '$$',
+      '  - $$a^2 + b^2 = c^2$$',
+    ].join('\n')
+
+    const parsed = parseMarkdownToDocument('calc.md', md)
+    expect(parsed.title).toBe('Calculus')
+    expect(parsed.lines).toEqual([
+      { depth: 0, content: "Derivative :: $f'(x)$" },
+      { depth: 0, content: '$$\n\\int_0^1 x^2 dx = \\frac{1}{3}\n$$' },
+      { depth: 1, content: '$$a^2 + b^2 = c^2$$' },
+    ])
+  })
 })

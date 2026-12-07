@@ -1,4 +1,5 @@
 import { isHighlightColor } from '@/lib/highlights'
+import { findNextClozeMatch, findNextMathMatch } from '@/lib/math'
 import type { HighlightColor } from '@/types/domain'
 
 export type BulletBlock =
@@ -8,11 +9,14 @@ export type BulletBlock =
   | { kind: 'quote'; text: string }
   | { kind: 'divider'; text: '' }
   | { kind: 'code'; language: string; text: string }
+  | { kind: 'math'; text: string }
 
 export type InlineNode =
   | { type: 'text'; value: string; rawStart?: number; rawEnd?: number }
   | { type: 'code'; value: string; rawStart?: number; rawEnd?: number }
   | { type: 'cloze'; raw: string; value: string; rawStart?: number; rawEnd?: number }
+  | { type: 'math_inline'; value: string; rawStart?: number; rawEnd?: number }
+  | { type: 'math_display'; value: string; rawStart?: number; rawEnd?: number }
   | { type: 'wikilink'; title: string; rawStart?: number; rawEnd?: number }
   | { type: 'tag'; name: string; rawStart?: number; rawEnd?: number }
   | { type: 'link'; label: string; url: string; rawStart?: number; rawEnd?: number }
@@ -48,6 +52,18 @@ export function parseBulletBlockWithOffset(content: string): {
 
   if (DIVIDER_REGEX.test(content)) {
     return { block: { kind: 'divider', text: '' }, textOffset: 0 }
+  }
+
+  const trimmed = content.trim()
+  const mathBlockMatch = trimmed.match(
+    /^\$\$(?:\r?\n)?([\s\S]*?)(?:\r?\n)?\$\$$/,
+  )
+  if (mathBlockMatch && !mathBlockMatch[1].includes('$$')) {
+    const inner = mathBlockMatch[1].trim()
+    return {
+      block: { kind: 'math', text: inner },
+      textOffset: Math.max(0, content.indexOf('$$') + 2),
+    }
   }
 
   const todoMatch = content.match(TODO_REGEX)
@@ -154,22 +170,33 @@ function findNextInlineMatch(
     })
   }
 
-  // 2. Cloze: {{c1::...}} or {{...}}
-  const clozeRe = /\{\{(?:c\d+::)?([\s\S]+?)\}\}/g
-  clozeRe.lastIndex = fromIndex
-  const clozeMatch = clozeRe.exec(text)
+  // 2. Cloze: {{c1::...}} or {{...}} (brace-balanced for nested LaTeX)
+  const clozeMatch = findNextClozeMatch(text, fromIndex)
   if (clozeMatch) {
-    const prefixLen = clozeMatch[0].length - 2 - clozeMatch[1].length
-    const innerStart = baseOffset + clozeMatch.index + prefixLen
     consider({
-      start: clozeMatch.index,
-      end: clozeMatch.index + clozeMatch[0].length,
+      start: clozeMatch.start,
+      end: clozeMatch.end,
       node: {
         type: 'cloze',
-        raw: clozeMatch[0],
-        value: clozeMatch[1],
-        rawStart: innerStart,
-        rawEnd: innerStart + clozeMatch[1].length,
+        raw: clozeMatch.raw,
+        value: clozeMatch.inner,
+        rawStart: baseOffset + clozeMatch.innerStart,
+        rawEnd: baseOffset + clozeMatch.innerStart + clozeMatch.inner.length,
+      },
+    })
+  }
+
+  // 2b. Math: $$...$$ or $...$
+  const mathMatch = findNextMathMatch(text, fromIndex)
+  if (mathMatch) {
+    consider({
+      start: mathMatch.start,
+      end: mathMatch.end,
+      node: {
+        type: mathMatch.display ? 'math_display' : 'math_inline',
+        value: mathMatch.latex,
+        rawStart: baseOffset + mathMatch.start,
+        rawEnd: baseOffset + mathMatch.end,
       },
     })
   }
