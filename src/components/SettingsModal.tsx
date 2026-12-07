@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { useRef } from 'react'
+import { AnkiImportModal } from '@/components/AnkiImportModal'
 import { SchedulerSettingsTab } from '@/components/SchedulerSettingsTab'
 import { StatsSettingsTab } from '@/components/StatsSettingsTab'
 import { SyncSettingsPanel } from '@/components/SyncSettingsPanel'
@@ -21,13 +22,17 @@ import { Button } from '@/components/ui/button'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import {
+  exportCardsToAnkiDelimited,
   exportWorkspaceToMarkdown,
   exportWorkspaceWithMediaToJson,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
 import {
+  commitAnkiImport,
   importJsonBackup,
   importMarkdownFile,
+  parseAnkiFile,
+  type ParsedAnkiImport,
 } from '@/lib/importWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
 import {
@@ -111,8 +116,11 @@ export function SettingsModal({
     importedDocId?: string
   } | null>(null)
   const [importing, setImporting] = useState(false)
+  const [ankiPreview, setAnkiPreview] = useState<ParsedAnkiImport | null>(null)
+  const [ankiImportError, setAnkiImportError] = useState<string | null>(null)
   const jsonInputRef = useRef<HTMLInputElement>(null)
   const mdInputRef = useRef<HTMLInputElement>(null)
+  const ankiInputRef = useRef<HTMLInputElement>(null)
 
   const stats = useMemo(() => {
     const docs = allRems.filter(
@@ -644,6 +652,91 @@ export function SettingsModal({
                       <span>Import Markdown (.md)</span>
                     </Button>
 
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={importing}
+                      className="gap-1.5"
+                      onClick={() => ankiInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" />
+                      <span>Import Anki (.apkg / CSV / TSV)</span>
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        const res = exportCardsToAnkiDelimited({
+                          allRems,
+                          allCards,
+                          format: 'tsv',
+                        })
+                        if (res.cardCount === 0) {
+                          setImportFeedback({
+                            kind: 'error',
+                            message:
+                              res.skippedCount > 0
+                                ? `No text flashcards to export (${res.skippedCount} image occlusion card(s) skipped).`
+                                : 'No active flashcards to export yet.',
+                          })
+                          return
+                        }
+                        triggerFileDownload(
+                          'opencard-anki.tsv',
+                          res.content,
+                          'text/tab-separated-values;charset=utf-8',
+                        )
+                        if (res.skippedCount > 0) {
+                          setImportFeedback({
+                            kind: 'success',
+                            message: `Exported ${res.cardCount} cards to Anki TSV (${res.skippedCount} image occlusion card(s) skipped).`,
+                          })
+                        }
+                      }}
+                    >
+                      <Download className="size-3.5" />
+                      <span>Export Anki (.tsv)</span>
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        const res = exportCardsToAnkiDelimited({
+                          allRems,
+                          allCards,
+                          format: 'csv',
+                        })
+                        if (res.cardCount === 0) {
+                          setImportFeedback({
+                            kind: 'error',
+                            message:
+                              res.skippedCount > 0
+                                ? `No text flashcards to export (${res.skippedCount} image occlusion card(s) skipped).`
+                                : 'No active flashcards to export yet.',
+                          })
+                          return
+                        }
+                        triggerFileDownload(
+                          'opencard-anki.csv',
+                          res.content,
+                          'text/csv;charset=utf-8',
+                        )
+                        if (res.skippedCount > 0) {
+                          setImportFeedback({
+                            kind: 'success',
+                            message: `Exported ${res.cardCount} cards to Anki CSV (${res.skippedCount} image occlusion card(s) skipped).`,
+                          })
+                        }
+                      }}
+                    >
+                      <Download className="size-3.5" />
+                      <span>Export Anki (.csv)</span>
+                    </Button>
+
                     <input
                       ref={jsonInputRef}
                       type="file"
@@ -714,6 +807,35 @@ export function SettingsModal({
                               err instanceof Error
                                 ? err.message
                                 : 'Failed to import Markdown file.',
+                          })
+                        } finally {
+                          setImporting(false)
+                          e.target.value = ''
+                        }
+                      }}
+                    />
+
+                    <input
+                      ref={ankiInputRef}
+                      type="file"
+                      accept=".apkg,.csv,.tsv,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setImporting(true)
+                        setImportFeedback(null)
+                        setAnkiImportError(null)
+                        try {
+                          const parsed = await parseAnkiFile(file)
+                          setAnkiPreview(parsed)
+                        } catch (err) {
+                          setImportFeedback({
+                            kind: 'error',
+                            message:
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to parse Anki file.',
                           })
                         } finally {
                           setImporting(false)
@@ -821,6 +943,45 @@ export function SettingsModal({
           </div>
         </div>
       </div>
+      <AnkiImportModal
+        key={ankiPreview?.sourceFilename ?? 'none'}
+        parsed={ankiPreview}
+        importing={importing}
+        error={ankiImportError}
+        onCancel={() => {
+          setAnkiPreview(null)
+          setAnkiImportError(null)
+        }}
+        onConfirm={async (options) => {
+          if (!ankiPreview) return
+          setImporting(true)
+          setAnkiImportError(null)
+          try {
+            const summary = await commitAnkiImport(ankiPreview, options)
+            setAnkiPreview(null)
+            const parts = [
+              `Imported ${summary.notesImported} notes (${summary.cardsCreated} cards) across ${summary.documentsCreated} deck document${summary.documentsCreated === 1 ? '' : 's'}`,
+            ]
+            if (summary.mediaImported > 0) {
+              parts.push(`${summary.mediaImported} images`)
+            }
+            if (summary.skippedCount > 0) {
+              parts.push(`${summary.skippedCount} skipped`)
+            }
+            setImportFeedback({
+              kind: 'success',
+              message: `${parts.join(', ')}.`,
+              importedDocId: summary.firstDocId ?? undefined,
+            })
+          } catch (err) {
+            setAnkiImportError(
+              err instanceof Error ? err.message : 'Failed to import Anki deck.',
+            )
+          } finally {
+            setImporting(false)
+          }
+        }}
+      />
     </div>
   )
 }

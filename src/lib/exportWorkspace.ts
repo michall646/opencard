@@ -105,3 +105,9 @@ export function triggerFileDownload(
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 }
+
+export {
+  convertOpenCardMathToAnki,
+  exportCardsToAnkiDelimited,
+} from '@/lib/anki/ankiExporter'
+export type { AnkiExportFormat, AnkiExportResult } from '@/lib/anki/types'

@@ -22,6 +22,7 @@ import {
 } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
+  exportCardsToAnkiDelimited,
   exportRemTreeToMarkdown,
   exportWorkspaceWithMediaToJson,
   exportWorkspaceToMarkdown,
@@ -694,6 +695,61 @@ export function DocumentEditor({
                     className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
                   >
                     Export Full Backup (.json)
+                  </button>
+                  <div className="my-1 border-t border-border/60" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = exportCardsToAnkiDelimited({
+                        allRems,
+                        allCards,
+                        scopeRemIds: [activeRem.id],
+                        format: 'tsv',
+                      })
+                      if (res.cardCount > 0) {
+                        const slug =
+                          activeRem.content
+                            .trim()
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                        triggerFileDownload(
+                          `${slug}-anki.tsv`,
+                          res.content,
+                          'text/tab-separated-values;charset=utf-8',
+                        )
+                      }
+                      setExportMenuOpen(false)
+                    }}
+                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                  >
+                    Export for Anki (.tsv)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = exportCardsToAnkiDelimited({
+                        allRems,
+                        allCards,
+                        scopeRemIds: [activeRem.id],
+                        format: 'csv',
+                      })
+                      if (res.cardCount > 0) {
+                        const slug =
+                          activeRem.content
+                            .trim()
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                        triggerFileDownload(
+                          `${slug}-anki.csv`,
+                          res.content,
+                          'text/csv;charset=utf-8',
+                        )
+                      }
+                      setExportMenuOpen(false)
+                    }}
+                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                  >
+                    Export for Anki (.csv)
                   </button>
                 </div>
               )}
