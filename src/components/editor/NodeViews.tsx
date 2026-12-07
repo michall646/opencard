@@ -502,6 +502,29 @@ export function RemBlockView(props: NodeViewProps) {
     props.node.childCount > 1 && props.node.lastChild?.type.name === 'remGroup'
   const isDraggingSelf = Boolean(id && host.draggingRemId === id)
 
+  let orderedIndex: number | null = null
+  const remPos = props.getPos()
+  if (typeof remPos === 'number') {
+    const $pos = props.editor.state.doc.resolve(remPos)
+    if ($pos.depth >= 2 && $pos.parent.type.name === 'remGroup') {
+      const parentRem = $pos.node($pos.depth - 1)
+      const parentBody = parentRem?.firstChild
+      let isOrderedParent = false
+      parentBody?.descendants((child) => {
+        if (child.type.name === 'cardDelimiter') {
+          const op = child.attrs.operator as CardOperator | undefined
+          if (op && getOperatorCardKind(op) === 'ordered_list') {
+            isOrderedParent = true
+          }
+          return false
+        }
+      })
+      if (isOrderedParent) {
+        orderedIndex = $pos.index($pos.depth) + 1
+      }
+    }
+  }
+
   return (
     <NodeViewWrapper
       data-rem-block=""
@@ -612,22 +635,46 @@ export function RemBlockView(props: NodeViewProps) {
           </button>
 
           {hasChildren ? (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label={collapsed ? 'Expand' : 'Collapse'}
+                title={collapsed ? 'Expand children' : 'Collapse children'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  props.updateAttributes({ collapsed: !collapsed })
+                }}
+                className="size-4 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                {collapsed ? (
+                  <ChevronRight className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
+              </button>
+              {orderedIndex !== null && (
+                <span
+                  data-ordered-bullet={orderedIndex}
+                  className="text-xs font-mono tabular-nums text-muted-foreground pr-0.5"
+                >
+                  {orderedIndex}.
+                </span>
+              )}
+            </div>
+          ) : orderedIndex !== null ? (
             <button
               type="button"
-              aria-label={collapsed ? 'Expand' : 'Collapse'}
-              title={collapsed ? 'Expand children' : 'Collapse children'}
+              title="Zoom into block"
+              data-ordered-bullet={orderedIndex}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.stopPropagation()
-                props.updateAttributes({ collapsed: !collapsed })
+                if (id) host.onZoomRem(id)
               }}
-              className="size-4 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="min-w-4 h-4 px-0.5 rounded flex items-center justify-end text-xs font-mono tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
             >
-              {collapsed ? (
-                <ChevronRight className="size-3.5" />
-              ) : (
-                <ChevronDown className="size-3.5" />
-              )}
+              {orderedIndex}.
             </button>
           ) : (
             <button

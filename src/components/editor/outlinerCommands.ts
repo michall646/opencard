@@ -1,9 +1,11 @@
 import type { Editor, JSONContent } from '@tiptap/core'
-import { Fragment, Node as PMNode } from '@tiptap/pm/model'
-import { Selection, TextSelection } from '@tiptap/pm/state'
+import { Fragment, Node as PMNode, type Schema } from '@tiptap/pm/model'
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import {
   extractCardDelimiter,
+  isChildCardOperator,
   swapCardSides,
+  type CardOperator,
 } from '@/lib/cardParser'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import { remContentToBlockNode, serializeBlockNode } from '@/lib/tiptapCodec'
@@ -561,22 +563,112 @@ export function splitRemBlockOnEnter(editor: Editor): boolean {
   const updatedRem = tr.doc.nodeAt(remPos)
   if (!updatedRem) return false
 
-  const hasExpandedChildren =
+  const hasGroup =
     updatedRem.childCount > 1 &&
-    updatedRem.lastChild?.type.name === 'remGroup' &&
-    !updatedRem.attrs.collapsed
+    updatedRem.lastChild?.type.name === 'remGroup'
+  const hasExpandedChildren = hasGroup && !updatedRem.attrs.collapsed
+  const hasChildCardDelim = blockHasChildCardDelimiter(updatedRem.firstChild)
 
   let insertedPos: number
-  if (hasExpandedChildren && afterContent.size === 0) {
-    // Insert as first child inside expanded remGroup
-    insertedPos = remPos + 1 + updatedRem.firstChild!.nodeSize + 1
-  } else {
-    // Insert as next sibling immediately after current remBlock
-    insertedPos = remPos + updatedRem.nodeSize
+  if ((hasExpandedChildren || hasChildCardDelim) && afterContent.size === 0) {
+    if (hasGroup) {
+      if (updatedRem.attrs.collapsed) {
+        tr.setNodeMarkup(remPos, undefined, {
+          ...updatedRem.attrs,
+          collapsed: false,
+        })
+      }
+      const latestRem = tr.doc.nodeAt(remPos)!
+      insertedPos = remPos + 1 + latestRem.firstChild!.nodeSize + 1
+      tr.insert(insertedPos, newRem)
+      tr.setSelection(TextSelection.create(tr.doc, insertedPos + 2))
+    } else {
+      const remGroup = state.schema.nodes.remGroup
+      const newGroup = remGroup.create(null, [newRem])
+      insertedPos = remPos + 1 + updatedRem.firstChild!.nodeSize
+      tr.insert(insertedPos, newGroup)
+      tr.setSelection(TextSelection.create(tr.doc, insertedPos + 3))
+    }
+    view.dispatch(tr.scrollIntoView())
+    return true
   }
 
+  // Insert as next sibling immediately after current remBlock
+  insertedPos = remPos + updatedRem.nodeSize
   tr.insert(insertedPos, newRem)
   tr.setSelection(TextSelection.create(tr.doc, insertedPos + 2))
+  view.dispatch(tr.scrollIntoView())
+  return true
+}
+
+export function blockHasChildCardDelimiter(
+  bodyNode: PMNode | null | undefined,
+): boolean {
+  if (!bodyNode) return false
+  let found = false
+  bodyNode.descendants((child) => {
+    if (child.type.name === 'cardDelimiter') {
+      const op = child.attrs.operator as CardOperator | undefined
+      if (op && isChildCardOperator(op)) {
+        found = true
+      }
+      return false
+    }
+  })
+  return found
+}
+
+export function ensureChildBulletInTransaction(
+  tr: Transaction,
+  remPos: number,
+  schema: Schema,
+): number | null {
+  const remNode = tr.doc.nodeAt(remPos)
+  if (!remNode || remNode.type.name !== 'remBlock') return null
+
+  if (remNode.attrs.collapsed) {
+    tr.setNodeMarkup(remPos, undefined, {
+      ...remNode.attrs,
+      collapsed: false,
+    })
+  }
+
+  const latestRem = tr.doc.nodeAt(remPos)
+  if (!latestRem || !latestRem.firstChild) return null
+  const body = latestRem.firstChild
+  const newChild = schema.nodes.remBlock.create(
+    { id: newId(), collapsed: false, highlightColor: null },
+    [schema.nodes.paragraph.create()],
+  )
+
+  let childCursorPos: number
+  if (
+    latestRem.childCount > 1 &&
+    latestRem.lastChild?.type.name === 'remGroup'
+  ) {
+    const insertPos = remPos + 1 + body.nodeSize + 1
+    tr.insert(insertPos, newChild)
+    childCursorPos = insertPos + 2
+  } else {
+    const newGroup = schema.nodes.remGroup.create(null, [newChild])
+    const insertPos = remPos + 1 + body.nodeSize
+    tr.insert(insertPos, newGroup)
+    childCursorPos = insertPos + 3
+  }
+
+  tr.setSelection(TextSelection.create(tr.doc, childCursorPos))
+  return childCursorPos
+}
+
+export function insertChildBulletForRem(editor: Editor, remId: string): boolean {
+  const { state, view } = editor
+  const found = findRemBlockById(state.doc, remId)
+  if (!found) return false
+
+  const tr = state.tr
+  const cursorPos = ensureChildBulletInTransaction(tr, found.pos, state.schema)
+  if (cursorPos === null) return false
+
   view.dispatch(tr.scrollIntoView())
   return true
 }
@@ -646,14 +738,35 @@ export function backspaceInRemBlock(editor: Editor): boolean {
     return true
   }
 
-  // Empty nested paragraph outdents on Backspace
+  // Empty nested paragraph: collapse empty child back to child-card parent if sole child, else outdent
   const isEmpty = bodyNode.content.size === 0
-  if (isEmpty && remDepth > 1) {
-    return outdentSelectedBlocks(editor)
-  }
-
   const hasChildren =
     remNode.childCount > 1 && remNode.lastChild?.type.name === 'remGroup'
+  if (isEmpty && remDepth > 1) {
+    const $rem = state.doc.resolve(remPos)
+    if (
+      $rem.depth >= 2 &&
+      $rem.parent.type.name === 'remGroup' &&
+      $rem.parent.childCount === 1 &&
+      $rem.node($rem.depth - 1).type.name === 'remBlock' &&
+      !hasChildren
+    ) {
+      const parentRemNode = $rem.node($rem.depth - 1)
+      const parentRemPos = $rem.before($rem.depth - 1)
+      const parentBody = parentRemNode.firstChild
+      if (blockHasChildCardDelimiter(parentBody)) {
+        const groupPos = $rem.before($rem.depth)
+        const tr = state.tr.delete(groupPos, groupPos + $rem.parent.nodeSize)
+        const endPos = parentBody
+          ? findEditableTextPosInsideBody(parentBody, parentRemPos + 1, true)
+          : parentRemPos + 2
+        tr.setSelection(TextSelection.create(tr.doc, endPos))
+        view.dispatch(tr.scrollIntoView())
+        return true
+      }
+    }
+    return outdentSelectedBlocks(editor)
+  }
 
   const visibleOrder = getVisibleRemBlocksOrder(state.doc)
   const curIdx = visibleOrder.findIndex((b) => b.id === remNode.attrs.id)

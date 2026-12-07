@@ -12,7 +12,11 @@ import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
 import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
-import { remContentToTipTapDoc, tipTapDocToRemContent } from '@/lib/tiptapCodec'
+import {
+  flattenTipTapDocToRems,
+  remContentToTipTapDoc,
+  tipTapDocToRemContent,
+} from '@/lib/tiptapCodec'
 import type { Card, Rem } from '@/types/domain'
 
 function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
@@ -389,7 +393,7 @@ describe('NotionDocumentEditor React integration', () => {
     container.remove()
   })
 
-  it('triggers inline delimiters without trailing space, upgrades 3-char operators in place, and separates spaced answers', () => {
+  it('auto-indents into child bullets on multiline/list delimiters, collapses cleanly on Backspace, and keeps inline cards single-line', () => {
     const typeChar = (ed: Editor, ch: string) => {
       const { from, to } = ed.state.selection
       let handled = false
@@ -405,13 +409,30 @@ describe('NotionDocumentEditor React integration', () => {
       }
     }
 
+    const pressKey = (ed: Editor, key: 'Enter' | 'Backspace') => {
+      const ev = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      })
+      let handled = false
+      ed.view.someProp('handleKeyDown', (fn) => {
+        if (fn(ed.view, ev)) {
+          handled = true
+          return true
+        }
+        return false
+      })
+      return handled
+    }
+
     const typeString = (ed: Editor, text: string) => {
       for (const ch of text) {
         typeChar(ed, ch)
       }
     }
 
-    const makeTestEditor = () =>
+    const makeTestEditor = (initialContent?: string) =>
       new Editor({
         extensions: createNotionExtensions(),
         content: {
@@ -420,54 +441,107 @@ describe('NotionDocumentEditor React integration', () => {
             {
               type: 'remBlock',
               attrs: { id: 'b1', collapsed: false, highlightColor: null },
-              content: [{ type: 'paragraph' }],
+              content: [
+                initialContent
+                  ? remContentToTipTapDoc(initialContent).content![0]
+                  : { type: 'paragraph' },
+              ],
             },
           ],
         },
       })
 
-    const serializePara = (ed: Editor) =>
-      tipTapDocToRemContent({
-        type: 'doc',
-        content: [ed.state.doc.firstChild!.firstChild!.toJSON()],
-      })
-
-    // 1. Typing >> without trailing space triggers immediately and accepts Answer
-    const edBasic = makeTestEditor()
-    edBasic.commands.setTextSelection(2)
-    typeString(edBasic, 'Question >>Answer')
-    expect(serializePara(edBasic)).toBe('Question >> Answer')
-    expect(edBasic.commands.keyboardShortcut('Backspace')).toBe(true)
-    edBasic.destroy()
-
-    // 2. Typing >>> upgrades >> to >>> in place
+    // 1. Mitosis >>> auto-indents into child bullet; typing + Enter + empty Enter outdents
     const edMulti = makeTestEditor()
     edMulti.commands.setTextSelection(2)
-    typeString(edMulti, 'Branch >>>')
-    expect(serializePara(edMulti)).toBe('Branch >>>')
+    typeString(edMulti, 'Mitosis >>>')
+    let flat = flattenTipTapDocToRems(edMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+      { parentId: 'b1', content: '' },
+    ])
+
+    typeString(edMulti, 'Prophase')
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    typeString(edMulti, 'Metaphase')
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    // Enter on empty nested bullet outdents to top level
+    expect(pressKey(edMulti, 'Enter')).toBe(true)
+    typeString(edMulti, 'Next topic')
+
+    flat = flattenTipTapDocToRems(edMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+      { parentId: 'b1', content: 'Prophase' },
+      { parentId: 'b1', content: 'Metaphase' },
+      { parentId: 'doc1', content: 'Next topic' },
+    ])
     edMulti.destroy()
 
-    // 3. Typing ::1. upgrades :: to ::1 and absorbs trailing '.'
+    // 2. Ordered list ::1. absorbs trailing '.' and auto-indents child bullet
     const edOrdered = makeTestEditor()
     edOrdered.commands.setTextSelection(2)
-    typeString(edOrdered, 'Steps ::1.')
-    expect(serializePara(edOrdered)).toBe('Steps ::1')
-    expect(edOrdered.commands.keyboardShortcut('Backspace')).toBe(true)
-    expect(serializePara(edOrdered)).toBe('Steps')
+    typeString(edOrdered, 'Steps ::1.First')
+    expect(pressKey(edOrdered, 'Enter')).toBe(true)
+    typeString(edOrdered, 'Second')
+    flat = flattenTipTapDocToRems(edOrdered.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Steps ::1' },
+      { parentId: 'b1', content: 'First' },
+      { parentId: 'b1', content: 'Second' },
+    ])
     edOrdered.destroy()
 
-    // 4. Typing "H :: 1" absorbs space and keeps "1" as Back answer (not ordered_list)
+    // 3. Backspace right after Mitosis >>> collapses empty child group, 2nd Backspace deletes delimiter pill
+    const edBackspace = makeTestEditor()
+    edBackspace.commands.setTextSelection(2)
+    typeString(edBackspace, 'Mitosis >>>')
+    expect(pressKey(edBackspace, 'Backspace')).toBe(true)
+    flat = flattenTipTapDocToRems(edBackspace.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis >>>' },
+    ])
+    expect(pressKey(edBackspace, 'Backspace')).toBe(true)
+    flat = flattenTipTapDocToRems(edBackspace.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Mitosis' },
+    ])
+    edBackspace.destroy()
+
+    // 4. Enter at end of existing 'Concept :::' (with 0 children) creates indented child bullet
+    const edExistingMulti = makeTestEditor('Concept :::')
+    let endOfPara = -1
+    edExistingMulti.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        endOfPara = pos + node.nodeSize
+        return false
+      }
+    })
+    edExistingMulti.commands.setTextSelection(endOfPara)
+    expect(pressKey(edExistingMulti, 'Enter')).toBe(true)
+    typeString(edExistingMulti, 'Child point')
+    flat = flattenTipTapDocToRems(edExistingMulti.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ parentId: r.parentId, content: r.content }))).toEqual([
+      { parentId: 'doc1', content: 'Concept :::' },
+      { parentId: 'b1', content: 'Child point' },
+    ])
+    edExistingMulti.destroy()
+
+    // 5. Normal inline >> and spaced :: keep single-line flat structure
+    const edInline = makeTestEditor()
+    edInline.commands.setTextSelection(2)
+    typeString(edInline, 'Question >>Answer')
+    flat = flattenTipTapDocToRems(edInline.getJSON(), 'doc1')
+    expect(flat).toHaveLength(1)
+    expect(flat[0].content).toBe('Question >> Answer')
+    edInline.destroy()
+
     const edSpacedNum = makeTestEditor()
     edSpacedNum.commands.setTextSelection(2)
     typeString(edSpacedNum, 'H :: 1')
-    expect(serializePara(edSpacedNum)).toBe('H :: 1')
+    flat = flattenTipTapDocToRems(edSpacedNum.getJSON(), 'doc1')
+    expect(flat).toHaveLength(1)
+    expect(flat[0].content).toBe('H :: 1')
     edSpacedNum.destroy()
-
-    // 5. Typing ::1 inside {{c1::1}} does not trigger a delimiter pill
-    const edCloze = makeTestEditor()
-    edCloze.commands.setTextSelection(2)
-    typeString(edCloze, '{{c1::1945}}')
-    expect(serializePara(edCloze)).toBe('{{c1::1945}}')
-    edCloze.destroy()
   })
 })

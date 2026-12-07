@@ -14,6 +14,7 @@ import {
   duplicateRemBlockById,
   findRemBlockById,
   getAllTouchedRemBlocks,
+  insertChildBulletForRem,
   insertNewBlockBelow,
   insertOutlinePasteInEditor,
   moveRemBlockById,
@@ -681,6 +682,13 @@ export function NotionDocumentEditor({
           .focus()
           .insertContent({ type: 'cardDelimiter', attrs: { operator: op } })
           .run()
+        if (
+          cmd.id === 'card-multi' ||
+          cmd.id === 'card-list' ||
+          cmd.id === 'card-ordered-list'
+        ) {
+          insertChildBulletForRem(editor, targetRemId)
+        }
         return
       }
 

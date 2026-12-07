@@ -2,6 +2,10 @@ import { type Editor, InputRule, mergeAttributes, Node } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import { CardDelimiterView } from '@/components/editor/NodeViews'
+import {
+  ensureChildBulletInTransaction,
+  findDeepestRemBlockAtPos,
+} from '@/components/editor/outlinerCommands'
 import type { CardOperator } from '@/lib/cardParser'
 
 function parentHasDelimiter(node: {
@@ -116,7 +120,12 @@ const DELIMITER_UPGRADES: Partial<
   '<>': { '>': '<>>', '*': '<>*', '1': '<>1' },
 }
 
-const CARD_DELIMITER_PLUGIN_KEY = new PluginKey<{ upgradePos: number | null }>(
+interface CardDelimiterPluginState {
+  upgradePos: number | null
+  orderedAutoIndentPos: number | null
+}
+
+const CARD_DELIMITER_PLUGIN_KEY = new PluginKey<CardDelimiterPluginState>(
   'cardDelimiterUpgrade',
 )
 
@@ -168,17 +177,17 @@ export const CardDelimiterNode = Node.create({
 
   addProseMirrorPlugins() {
     return [
-      new Plugin<{ upgradePos: number | null }>({
+      new Plugin<CardDelimiterPluginState>({
         key: CARD_DELIMITER_PLUGIN_KEY,
         state: {
-          init: () => ({ upgradePos: null }),
+          init: () => ({ upgradePos: null, orderedAutoIndentPos: null }),
           apply: (tr, prev) => {
             const explicit = tr.getMeta(CARD_DELIMITER_PLUGIN_KEY) as
-              | { upgradePos: number | null }
+              | CardDelimiterPluginState
               | undefined
             if (explicit !== undefined) return explicit
             if (tr.docChanged || tr.selectionSet) {
-              return { upgradePos: null }
+              return { upgradePos: null, orderedAutoIndentPos: null }
             }
             return prev
           },
@@ -186,6 +195,19 @@ export const CardDelimiterNode = Node.create({
         props: {
           handleTextInput: (view, from, to, text) => {
             if (from !== to || text.length !== 1) return false
+
+            const pluginState = CARD_DELIMITER_PLUGIN_KEY.getState(view.state)
+
+            if (text === '.' && pluginState?.orderedAutoIndentPos === from) {
+              view.dispatch(
+                view.state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
+                  upgradePos: null,
+                  orderedAutoIndentPos: null,
+                }),
+              )
+              return true
+            }
+
             const $from = view.state.doc.resolve(from)
             const before = $from.nodeBefore
             if (before?.type.name !== 'cardDelimiter') return false
@@ -200,12 +222,12 @@ export const CardDelimiterNode = Node.create({
               return true
             }
 
-            const pluginState = CARD_DELIMITER_PLUGIN_KEY.getState(view.state)
             if (pluginState?.upgradePos === from) {
               if (text === ' ') {
                 view.dispatch(
                   view.state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
                     upgradePos: null,
+                    orderedAutoIndentPos: null,
                   }),
                 )
                 return true
@@ -218,8 +240,21 @@ export const CardDelimiterNode = Node.create({
                   undefined,
                   { ...before.attrs, operator: upgraded },
                 )
-                tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, { upgradePos: null })
-                view.dispatch(tr)
+                const info = findDeepestRemBlockAtPos(tr.doc, from)
+                const childCursorPos = info
+                  ? ensureChildBulletInTransaction(
+                      tr,
+                      info.remPos,
+                      view.state.schema,
+                    )
+                  : null
+                tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
+                  upgradePos: null,
+                  orderedAutoIndentPos: ORDERED_DOT_ABSORB_OPS.has(upgraded)
+                    ? childCursorPos
+                    : null,
+                })
+                view.dispatch(tr.scrollIntoView())
                 return true
               }
             }
@@ -250,6 +285,16 @@ export const CardDelimiterNode = Node.create({
             range.to,
             this.type.create({ operator: op }),
           )
+          const info = findDeepestRemBlockAtPos(state.tr.doc, range.from + 1)
+          const childCursorPos = info
+            ? ensureChildBulletInTransaction(state.tr, info.remPos, state.schema)
+            : null
+          state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
+            upgradePos: null,
+            orderedAutoIndentPos: ORDERED_DOT_ABSORB_OPS.has(op)
+              ? childCursorPos
+              : null,
+          })
         },
       }),
       new InputRule({
@@ -272,6 +317,7 @@ export const CardDelimiterNode = Node.create({
           if (DELIMITER_UPGRADES[op]) {
             state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
               upgradePos: range.from + 1,
+              orderedAutoIndentPos: null,
             })
           }
         },
