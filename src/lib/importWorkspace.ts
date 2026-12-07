@@ -387,3 +387,16 @@ export async function importMarkdownFile(
     bulletCount: toAdd.length,
   }
 }
+
+export {
+  commitAnkiImport,
+  parseAnkiFile,
+} from '@/lib/anki/ankiImporter'
+export { parseAnkiDelimitedText } from '@/lib/anki/csvParser'
+export { parseApkgBytes } from '@/lib/anki/apkgParser'
+export type {
+  AnkiImportOptions,
+  AnkiImportSummary,
+  ParsedAnkiImport,
+  ParsedAnkiNote,
+} from '@/lib/anki/types'
