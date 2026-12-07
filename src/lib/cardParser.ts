@@ -205,6 +205,11 @@ function isIsolatedOperator(
 function findFirstDelimiter(content: string): DelimiterMatch | null {
   const masked = maskNonDelimiterSpans(content)
   const trimmed = masked.trimEnd()
+  for (const orderedOp of ORDERED_LIST_OPS) {
+    if (trimmed.endsWith(`${orderedOp}.`)) {
+      return { operator: orderedOp, index: trimmed.length - orderedOp.length - 1 }
+    }
+  }
   for (const childOp of CHILD_CARD_OPS) {
     if (trimmed.endsWith(childOp)) {
       return { operator: childOp, index: trimmed.length - childOp.length }

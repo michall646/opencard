@@ -355,5 +355,11 @@ describe('cardParser', () => {
     expect(rewriteCardKindAndDirection('Steps <<*', 'multiline', 'forward')).toBe(
       'Steps :::',
     )
+
+    const dottedOrdered = parseRemToCards(makeRem('Steps ::1.'), [
+      makeRem('Step A', { id: 'sa', parentId: 'r1' }),
+    ])
+    expect(dottedOrdered).toHaveLength(1)
+    expect(dottedOrdered[0].cardType).toBe('ordered_list')
   })
 })

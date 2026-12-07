@@ -7,10 +7,12 @@ vi.mock('@/db/remRepository', () => ({
   syncDocumentTreeFromEditor: vi.fn().mockResolvedValue(undefined),
 }))
 
-import type { Editor } from '@tiptap/core'
+import { Editor } from '@tiptap/core'
 import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
+import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
+import { remContentToTipTapDoc, tipTapDocToRemContent } from '@/lib/tiptapCodec'
 import type { Card, Rem } from '@/types/domain'
 
 function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
@@ -279,6 +281,107 @@ describe('NotionDocumentEditor React integration', () => {
     expect(container.querySelectorAll('[data-math-inline-node]').length).toBe(1)
     expect(container.querySelectorAll('[data-math-block-node]').length).toBe(1)
     expect(container.querySelectorAll('.katex').length).toBe(2)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('deletes cardDelimiter cleanly on Backspace and absorbs trailing dot on ::1', () => {
+    const editor = new Editor({
+      extensions: createNotionExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'remBlock',
+            attrs: { id: 'b1', collapsed: false, highlightColor: null },
+            content: [remContentToTipTapDoc('Term :: Def').content![0]],
+          },
+        ],
+      },
+    })
+
+    // Position cursor right after the cardDelimiter node
+    let afterDelimPos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        afterDelimPos = pos + node.nodeSize
+        return false
+      }
+    })
+    expect(afterDelimPos).toBeGreaterThan(0)
+    editor.commands.setTextSelection(afterDelimPos)
+    expect(editor.commands.keyboardShortcut('Backspace')).toBe(true)
+
+    const contentAfterBackspace = tipTapDocToRemContent({
+      type: 'doc',
+      content: [editor.state.doc.firstChild!.firstChild!.toJSON()],
+    })
+    expect(contentAfterBackspace).toBe('Term Def')
+
+    // Ordered list delimiter ::1 followed by '.' absorbs '.'
+    const orderedEditor = new Editor({
+      extensions: createNotionExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'remBlock',
+            attrs: { id: 'b2', collapsed: false, highlightColor: null },
+            content: [remContentToTipTapDoc('Steps ::1').content![0]],
+          },
+        ],
+      },
+    })
+    let endPos = -1
+    orderedEditor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'cardDelimiter') {
+        endPos = pos + node.nodeSize
+        return false
+      }
+    })
+    let handledDot = false
+    orderedEditor.view.someProp('handleTextInput', (fn) => {
+      if (fn(orderedEditor.view, endPos, endPos, '.', () => orderedEditor.state.tr)) {
+        handledDot = true
+        return true
+      }
+      return false
+    })
+    expect(handledDot).toBe(true)
+
+    editor.destroy()
+    orderedEditor.destroy()
+  })
+
+  it('does not resurrect trailing :: as a delimiter button when allRems updates', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Hello ::' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.querySelectorAll('[data-card-delimiter-btn]')).toHaveLength(0)
+    expect(container.textContent).toContain('Hello ::')
 
     await act(async () => {
       root.unmount()

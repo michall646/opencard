@@ -173,6 +173,9 @@ function inlineTextToTipTap(text: string): JSONContent[] {
   if (!delim) {
     return inlineNodesToTipTap(parseInlineMarkdown(text))
   }
+  if (!delim.isMultiline && !delim.right && !text.endsWith(`${delim.operator} `)) {
+    return inlineNodesToTipTap(parseInlineMarkdown(text))
+  }
 
   const leftNodes = inlineNodesToTipTap(parseInlineMarkdown(delim.left))
   const delimNode: JSONContent = {
@@ -608,5 +611,45 @@ export function flattenTipTapDocToRems(
   }
 
   walkBlockList(doc.content, rootRemId)
+  return out
+}
+
+export function flattenRemsDirectForSignature(
+  allRems: Rem[],
+  rootRemId: string,
+): FlattenedTipTapRem[] {
+  const out: FlattenedTipTapRem[] = []
+
+  function walk(parentId: string) {
+    const children = getActiveChildren(allRems, parentId).filter(
+      (r) => r.type === 'bullet' || r.type === 'portal',
+    )
+    for (const rem of children) {
+      if (rem.type === 'portal') {
+        out.push({
+          id: rem.id,
+          parentId,
+          content: '',
+          collapsed: false,
+          highlightColor: rem.highlightColor ?? null,
+          portalTargetId: rem.portalTargetId ?? null,
+          type: 'portal',
+        })
+      } else {
+        out.push({
+          id: rem.id,
+          parentId,
+          content: rem.content,
+          collapsed: rem.collapsed,
+          highlightColor: rem.highlightColor ?? null,
+          portalTargetId: null,
+          type: 'bullet',
+        })
+        walk(rem.id)
+      }
+    }
+  }
+
+  walk(rootRemId)
   return out
 }

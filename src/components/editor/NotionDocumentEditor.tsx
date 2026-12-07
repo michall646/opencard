@@ -37,6 +37,7 @@ import {
 } from '@/lib/slashCommands'
 import {
   buildTipTapDocFromRems,
+  flattenRemsDirectForSignature,
   flattenTipTapDocToRems,
   serializeBlockNode,
 } from '@/lib/tiptapCodec'
@@ -112,10 +113,13 @@ export function NotionDocumentEditor({
     [isEmptyDoc, initialDoc],
   )
 
-  const initialSig = useMemo(
-    () => JSON.stringify(flattenTipTapDocToRems(initialDoc, rootRemId)),
-    [initialDoc, rootRemId],
-  )
+  const initialSig = useMemo(() => {
+    const direct = flattenRemsDirectForSignature(allRems, rootRemId)
+    return JSON.stringify(
+      direct.length > 0 ? direct : flattenTipTapDocToRems(initialDoc, rootRemId),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDoc, rootRemId])
   const lastKnownSigRef = useRef<string>(initialSig)
   const lastSyncedOutSigRef = useRef<string>(initialSig)
   const syncTimerRef = useRef<number | null>(null)
@@ -389,20 +393,24 @@ export function NotionDocumentEditor({
   // Sync external Dexie changes (e.g. CardConfigPopover, Portal added, remote sync)
   useEffect(() => {
     if (!editor) return
-    const incomingDoc = buildTipTapDocFromRems(allRems, rootRemId)
-    if ((incomingDoc.content?.length ?? 0) === 0) return
+    const rawDexieFlat = flattenRemsDirectForSignature(allRems, rootRemId)
+    if (rawDexieFlat.length === 0) return
 
-    const incomingFlat = flattenTipTapDocToRems(incomingDoc, rootRemId)
-    const incomingSig = JSON.stringify(incomingFlat)
+    const rawDexieSig = JSON.stringify(rawDexieFlat)
 
-    if (incomingSig === lastSyncedOutSigRef.current) {
-      lastKnownSigRef.current = incomingSig
+    if (
+      rawDexieSig === lastSyncedOutSigRef.current ||
+      rawDexieSig === lastKnownSigRef.current
+    ) {
+      lastKnownSigRef.current = rawDexieSig
       return
     }
-    if (incomingSig !== lastKnownSigRef.current && !pendingFlushRef.current) {
+    if (!pendingFlushRef.current) {
+      const incomingDoc = buildTipTapDocFromRems(allRems, rootRemId)
+      if ((incomingDoc.content?.length ?? 0) === 0) return
       const sel = editor.state.selection
-      lastKnownSigRef.current = incomingSig
-      lastSyncedOutSigRef.current = incomingSig
+      lastKnownSigRef.current = rawDexieSig
+      lastSyncedOutSigRef.current = rawDexieSig
       editor.commands.setContent(incomingDoc, { emitUpdate: false })
       try {
         const clampedFrom = Math.min(sel.from, editor.state.doc.content.size)
