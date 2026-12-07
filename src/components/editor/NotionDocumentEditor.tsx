@@ -21,12 +21,14 @@ import {
   turnRemBlocksInto,
 } from '@/components/editor/outlinerCommands'
 import { setRemsCardsSuspendedBatch } from '@/db/cardRepository'
+import { saveImageFile } from '@/db/mediaRepository'
 import {
   softDeleteRem,
   syncDocumentTreeFromEditor,
 } from '@/db/remRepository'
 import { extractCardDelimiter } from '@/lib/cardParser'
 import { getHighlightConfig } from '@/lib/highlights'
+import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 import {
   filterSlashCommands,
@@ -145,10 +147,31 @@ export function NotionDocumentEditor({
   const menuKeyHandlerRef = useRef<(e: KeyboardEvent) => boolean>(() => false)
   const editorRef = useRef<Editor | null>(null)
   const onSelectTagRef = useRef(onSelectTag)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const pendingImageTargetRef = useRef<string | null>(null)
+  const insertImageFilesRef = useRef<
+    (files: File[], targetRemId?: string | null) => Promise<void>
+  >(async () => {})
 
   useEffect(() => {
     onSelectTagRef.current = onSelectTag
   }, [onSelectTag])
+
+  const extractClipboardImageFiles = (data: DataTransfer | null): File[] => {
+    if (!data) return []
+    const files = Array.from(data.files ?? []).filter((f) =>
+      f.type.startsWith('image/'),
+    )
+    if (files.length > 0) return files
+    const fromItems: File[] = []
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) fromItems.push(file)
+      }
+    }
+    return fromItems
+  }
 
   const editor = useEditor(
     {
@@ -166,6 +189,12 @@ export function NotionDocumentEditor({
           if (view.state.selection.$from.parent.type.name === 'codeBlock') {
             return false
           }
+          const imageFiles = extractClipboardImageFiles(event.clipboardData)
+          if (imageFiles.length > 0) {
+            event.preventDefault()
+            void insertImageFilesRef.current(imageFiles)
+            return true
+          }
           const text = event.clipboardData?.getData('text/plain') ?? ''
           if (!text.includes('\n')) return false
           const parsed = parseOutlinePaste(text)
@@ -179,13 +208,26 @@ export function NotionDocumentEditor({
           }
           return false
         },
-        handleDrop: (_view, event) => {
+        handleDrop: (view, event) => {
           if (
             event.dataTransfer?.types.includes(
               'application/x-opencard-rem-block',
             )
           ) {
             event.preventDefault()
+            return true
+          }
+          const imageFiles = extractClipboardImageFiles(event.dataTransfer)
+          if (imageFiles.length > 0) {
+            event.preventDefault()
+            const dropPos = view.posAtCoords({
+              left: event.clientX,
+              top: event.clientY,
+            })
+            if (dropPos && editorRef.current) {
+              editorRef.current.commands.setTextSelection(dropPos.pos)
+            }
+            void insertImageFilesRef.current(imageFiles)
             return true
           }
           return false
@@ -241,6 +283,93 @@ export function NotionDocumentEditor({
     editorRef.current = editor
   }, [editor])
 
+  const insertImageFiles = useCallback(
+    async (files: File[], targetRemId?: string | null) => {
+      if (!editor || files.length === 0) return
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'))
+      if (imageFiles.length === 0) return
+
+      const savedAssets = await Promise.all(
+        imageFiles.map(async (file) => ({
+          asset: await saveImageFile(file),
+          alt: file.name ? file.name.replace(/\.[^.]+$/, '') : '',
+        })),
+      )
+
+      for (let i = 0; i < savedAssets.length; i++) {
+        const { asset, alt } = savedAssets[i]
+        const src = makeMediaUrl(asset.id)
+        const { state, view } = editor
+
+        if (i === 0 && targetRemId) {
+          const found = findRemBlockById(state.doc, targetRemId)
+          const body = found?.node.firstChild
+          if (found && body && body.type.name === 'paragraph' && body.content.size === 0) {
+            const bodyPos = found.pos + 1
+            const node = state.schema.nodes.imageBlock.create({
+              src,
+              alt,
+              width: null,
+            })
+            view.dispatch(
+              state.tr.replaceWith(bodyPos, bodyPos + body.nodeSize, node),
+            )
+            continue
+          }
+        }
+
+        const { $from } = editor.state.selection
+        if (
+          i === 0 &&
+          !targetRemId &&
+          $from.parent.type.name === 'paragraph' &&
+          $from.parent.content.size === 0
+        ) {
+          const paraPos = $from.before()
+          const paraEnd = $from.after()
+          const node = editor.state.schema.nodes.imageBlock.create({
+            src,
+            alt,
+            width: null,
+          })
+          editor.view.dispatch(editor.state.tr.replaceWith(paraPos, paraEnd, node))
+          continue
+        }
+
+        if (targetRemId && i === 0) {
+          const found = findRemBlockById(editor.state.doc, targetRemId)
+          const body = found?.node.firstChild
+          if (found && body && body.isTextblock) {
+            editor
+              .chain()
+              .focus()
+              .setTextSelection(found.pos + 1 + body.content.size)
+              .insertContent({
+                type: 'imageInline',
+                attrs: { src, alt, width: null },
+              })
+              .run()
+            continue
+          }
+        }
+
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: 'imageInline',
+            attrs: { src, alt, width: null },
+          })
+          .run()
+      }
+    },
+    [editor],
+  )
+
+  useEffect(() => {
+    insertImageFilesRef.current = insertImageFiles
+  }, [insertImageFiles])
+
   useEffect(() => {
     rootRemIdRef.current = rootRemId
     return () => {
@@ -295,12 +424,13 @@ export function NotionDocumentEditor({
       const touched = getAllTouchedRemBlocks(state.doc, from, to)
       const touchedIds = touched.map((b) => b.id)
 
-      // Don't show bubble bar for single horizontalRule/portal/mathBlock selection
+      // Don't show bubble bar for single horizontalRule/portal/mathBlock/imageBlock selection
       if (
         touched.length === 1 &&
         (touched[0].node.firstChild?.type.name === 'horizontalRule' ||
           touched[0].node.firstChild?.type.name === 'portalBlock' ||
-          touched[0].node.firstChild?.type.name === 'mathBlock')
+          touched[0].node.firstChild?.type.name === 'mathBlock' ||
+          touched[0].node.firstChild?.type.name === 'imageBlock')
       ) {
         setBubbleState(null)
         return
@@ -321,7 +451,8 @@ export function NotionDocumentEditor({
             body &&
             body.type.name !== 'portalBlock' &&
             body.type.name !== 'codeBlock' &&
-            body.type.name !== 'mathBlock'
+            body.type.name !== 'mathBlock' &&
+            body.type.name !== 'imageBlock'
           ) {
             const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))
             if (delim && !delim.isMultiline) basicDelims += 1
@@ -503,6 +634,12 @@ export function NotionDocumentEditor({
             attrs: { latex: '', display: false },
           })
           .run()
+        return
+      }
+
+      if (cmd.id === 'image') {
+        pendingImageTargetRef.current = targetRemId
+        imageInputRef.current?.click()
         return
       }
 
@@ -691,7 +828,8 @@ export function NotionDocumentEditor({
       !body ||
       body.type.name === 'portalBlock' ||
       body.type.name === 'codeBlock' ||
-      body.type.name === 'mathBlock'
+      body.type.name === 'mathBlock' ||
+      body.type.name === 'imageBlock'
     ) {
       return false
     }
@@ -723,6 +861,23 @@ export function NotionDocumentEditor({
       <EditorHostProvider value={hostApi}>
         <EditorContent editor={editor} />
       </EditorHostProvider>
+
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          const targetId = pendingImageTargetRef.current
+          pendingImageTargetRef.current = null
+          e.target.value = ''
+          if (files.length > 0) {
+            void insertImageFiles(files, targetId)
+          }
+        }}
+      />
 
       {editor && <MobileOutlinerBar editor={editor} />}
 

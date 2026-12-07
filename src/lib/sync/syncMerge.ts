@@ -67,6 +67,10 @@ export function mergeSnapshots(
   local: WorkspaceSnapshot,
   remote: WorkspaceSnapshot,
 ): WorkspaceSnapshot {
+  const mergedMedia =
+    local.mediaAssets?.length || remote.mediaAssets?.length
+      ? unionById(local.mediaAssets ?? [], remote.mediaAssets ?? [])
+      : undefined
   return {
     app: 'openCard',
     version: 1,
@@ -77,6 +81,9 @@ export function mergeSnapshots(
     reviewLogs: unionById(local.reviewLogs, remote.reviewLogs),
     examPlans: unionById(local.examPlans, remote.examPlans),
     pomoLogs: unionById(local.pomoLogs, remote.pomoLogs),
+    ...(mergedMedia && mergedMedia.length > 0
+      ? { mediaAssets: mergedMedia }
+      : {}),
   }
 }
 

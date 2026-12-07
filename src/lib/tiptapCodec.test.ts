@@ -154,4 +154,20 @@ describe('tiptapCodec', () => {
     expect(blockDoc.content?.[0]?.type).toBe('mathBlock')
     expect(tipTapDocToRemContent(blockDoc)).toBe('$$x^2 + 1$$')
   })
+
+  it('round-trips image blocks, inline images, and resized widths', () => {
+    const samples = [
+      '![Anatomy|480](media:img1)',
+      'Identify ![Cell|280](media:c1) :: Nucleus',
+      '![Plain](media:p1)',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+
+    const blockDoc = remContentToTipTapDoc('![Anatomy|480](media:img1)')
+    expect(blockDoc.content?.[0]?.type).toBe('imageBlock')
+  })
 })

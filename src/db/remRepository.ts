@@ -1,5 +1,6 @@
 import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
+import { garbageCollectOrphanedMedia } from '@/db/mediaRepository'
 import {
   extractCardDelimiter,
   rewriteCardDirection,
@@ -1398,6 +1399,8 @@ export async function permanentlyDeleteRemSubtree(rootId: string): Promise<void>
       .filter((ref) => idSet.has(ref.sourceRemId) || idSet.has(ref.targetRemId))
       .delete()
   })
+
+  await garbageCollectOrphanedMedia()
 }
 
 export async function emptyTrash(): Promise<void> {
@@ -1425,4 +1428,6 @@ export async function emptyTrash(): Promise<void> {
       await db.cards.bulkDelete(cardIds)
     }
   })
+
+  await garbageCollectOrphanedMedia()
 }

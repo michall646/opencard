@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
 import { extractEditorCardDelimiter, type CardOperator } from '@/lib/cardParser'
 import { formatInlineHighlight } from '@/lib/highlights'
+import { formatImageAltAndWidth } from '@/lib/media'
 import {
   parseBulletBlock,
   parseInlineMarkdown,
@@ -90,6 +91,17 @@ function inlineNodesToTipTap(
         out.push({
           type: 'mathInline',
           attrs: { latex: node.value, display: true },
+          ...(activeMarks.length > 0 ? { marks: [...activeMarks] } : {}),
+        })
+        break
+      case 'image':
+        out.push({
+          type: 'imageInline',
+          attrs: {
+            src: node.src,
+            alt: node.alt,
+            width: node.width,
+          },
           ...(activeMarks.length > 0 ? { marks: [...activeMarks] } : {}),
         })
         break
@@ -186,6 +198,15 @@ export function remContentToBlockNode(content: string): JSONContent {
       return {
         type: 'mathBlock',
         attrs: { latex: block.text },
+      }
+    case 'image':
+      return {
+        type: 'imageBlock',
+        attrs: {
+          src: block.src,
+          alt: block.alt,
+          width: block.width,
+        },
       }
     case 'h1':
     case 'h2':
@@ -351,6 +372,13 @@ function serializeInlineAtom(node: JSONContent, marks: MarkJSON[]): string {
     const latex = String(node.attrs?.latex ?? '').trim()
     if (!latex) return ''
     raw = node.attrs?.display ? `$$${latex}$$` : `$${latex}$`
+  } else if (node.type === 'imageInline') {
+    const src = String(node.attrs?.src ?? '').trim()
+    if (!src) return ''
+    const alt = String(node.attrs?.alt ?? '')
+    const width =
+      typeof node.attrs?.width === 'number' ? node.attrs.width : null
+    raw = `![${formatImageAltAndWidth(alt, width)}](${src})`
   }
   if (!raw) return ''
   const nonCodeMarks = marks.filter((m) => m.type !== 'code')
@@ -373,7 +401,8 @@ function serializeNonDelimiterRun(nodes: JSONContent[]): string {
     const clozeMark =
       node.type === 'text' ||
       node.type === 'mathInline' ||
-      node.type === 'wikiLink'
+      node.type === 'wikiLink' ||
+      node.type === 'imageInline'
         ? getMark(node, 'cloze')
         : undefined
     if (clozeMark) {
@@ -384,7 +413,8 @@ function serializeNonDelimiterRun(nodes: JSONContent[]): string {
         const curCloze =
           cur.type === 'text' ||
           cur.type === 'mathInline' ||
-          cur.type === 'wikiLink'
+          cur.type === 'wikiLink' ||
+          cur.type === 'imageInline'
             ? getMark(cur, 'cloze')
             : undefined
         if (!curCloze || Number(curCloze.attrs?.clozeIndex ?? 1) !== clozeIdx) {
@@ -405,7 +435,11 @@ function serializeNonDelimiterRun(nodes: JSONContent[]): string {
       continue
     }
 
-    if (node.type === 'wikiLink' || node.type === 'mathInline') {
+    if (
+      node.type === 'wikiLink' ||
+      node.type === 'mathInline' ||
+      node.type === 'imageInline'
+    ) {
       result += serializeInlineAtom(node, node.marks ?? [])
       i += 1
       continue
@@ -480,6 +514,14 @@ export function serializeBlockNode(node: JSONContent): string {
       if (!latex) return '$$\n$$'
       if (latex.includes('\n')) return `$$\n${latex}\n$$`
       return `$$${latex}$$`
+    }
+    case 'imageBlock': {
+      const src = String(node.attrs?.src ?? '').trim()
+      if (!src) return ''
+      const alt = String(node.attrs?.alt ?? '')
+      const width =
+        typeof node.attrs?.width === 'number' ? node.attrs.width : null
+      return `![${formatImageAltAndWidth(alt, width)}](${src})`
     }
     case 'heading': {
       const level = Number(node.attrs?.level ?? 1)

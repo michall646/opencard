@@ -10,6 +10,7 @@ import { CardDelimiterNode } from '@/components/editor/CardDelimiterNode'
 import { ClozeMark } from '@/components/editor/ClozeMark'
 import { ColorHighlightMark } from '@/components/editor/ColorHighlightMark'
 import { HashTagPlugin } from '@/components/editor/HashTagPlugin'
+import { ImageBlockNode, ImageInlineNode } from '@/components/editor/ImageNodes'
 import { MathBlockNode, MathInlineNode } from '@/components/editor/MathNodes'
 import { PortalBlockNode } from '@/components/editor/PortalBlockNode'
 import {
@@ -87,6 +88,8 @@ export function createNotionExtensions() {
     PortalBlockNode,
     MathBlockNode,
     MathInlineNode,
+    ImageBlockNode,
+    ImageInlineNode,
     CardDelimiterNode,
     WikiLinkNode,
     ClozeMark,

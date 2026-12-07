@@ -94,4 +94,27 @@ describe('exportWorkspace', () => {
     const md = exportRemTreeToMarkdown([doc, b1, b2], doc)
     expect(md).toBe('# Physics\n\n- Energy :: $E=mc^2$\n- $$\nF = ma\n$$')
   })
+
+  it('includes mediaAssets in JSON backup when provided', () => {
+    const parsed = JSON.parse(
+      exportWorkspaceToJson({
+        rems: [makeRem({ id: 'd1', type: 'document', content: 'Images' })],
+        cards: [],
+        examPlans: [],
+        mediaAssets: [
+          {
+            id: 'img1',
+            mimeType: 'image/png',
+            dataBase64: 'AQID',
+            size: 3,
+            width: 100,
+            height: 80,
+            createdAt: 42,
+          },
+        ],
+      }),
+    )
+    expect(parsed.mediaAssets).toHaveLength(1)
+    expect(parsed.mediaAssets[0].id).toBe('img1')
+  })
 })

@@ -1,5 +1,6 @@
 import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
+import { importSerializedMediaAssets } from '@/db/mediaRepository'
 import { createRem, syncRefsForRem } from '@/db/remRepository'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import { extractTags } from '@/lib/referenceParser'
@@ -11,6 +12,7 @@ import type {
   PomodoroLog,
   Rem,
   ReviewLog,
+  SerializedMediaAsset,
 } from '@/types/domain'
 
 export interface ParsedBackupPayload {
@@ -19,6 +21,7 @@ export interface ParsedBackupPayload {
   examPlans: ExamPlan[]
   reviewLogs: ReviewLog[]
   pomoLogs: PomodoroLog[]
+  mediaAssets: SerializedMediaAsset[]
 }
 
 export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
@@ -47,6 +50,7 @@ export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
     examPlans?: ExamPlan[]
     reviewLogs?: ReviewLog[]
     pomoLogs?: PomodoroLog[]
+    mediaAssets?: SerializedMediaAsset[]
   }
 
   return {
@@ -55,6 +59,7 @@ export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
     examPlans: Array.isArray(obj.examPlans) ? obj.examPlans : [],
     reviewLogs: Array.isArray(obj.reviewLogs) ? obj.reviewLogs : [],
     pomoLogs: Array.isArray(obj.pomoLogs) ? obj.pomoLogs : [],
+    mediaAssets: Array.isArray(obj.mediaAssets) ? obj.mediaAssets : [],
   }
 }
 
@@ -67,6 +72,7 @@ export async function importJsonBackup(
   reviewLogs: number
   examPlans: number
   pomoLogs: number
+  mediaAssets: number
 }> {
   const payload = parseJsonBackup(rawJson)
   const fallbackHlc = nextHlc()
@@ -95,6 +101,7 @@ export async function importJsonBackup(
         db.examPlans,
         db.pomoLogs,
         db.syncOutbox,
+        db.mediaAssets,
       ],
       async () => {
         await Promise.all([
@@ -105,6 +112,7 @@ export async function importJsonBackup(
           db.examPlans.clear(),
           db.pomoLogs.clear(),
           db.syncOutbox.clear(),
+          db.mediaAssets.clear(),
         ])
         if (normalizedRems.length > 0) await db.rems.bulkPut(normalizedRems)
         if (normalizedCards.length > 0) await db.cards.bulkPut(normalizedCards)
@@ -148,6 +156,8 @@ export async function importJsonBackup(
     )
   }
 
+  const importedMedia = await importSerializedMediaAssets(payload.mediaAssets)
+
   for (const rem of normalizedRems) {
     if (rem.deletedAt === null && rem.type === 'bullet') {
       await syncRefsForRem(rem.id)
@@ -160,6 +170,7 @@ export async function importJsonBackup(
     reviewLogs: payload.reviewLogs.length,
     examPlans: payload.examPlans.length,
     pomoLogs: payload.pomoLogs.length,
+    mediaAssets: importedMedia,
   }
 }
 

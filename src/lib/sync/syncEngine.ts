@@ -1,5 +1,11 @@
 import { db } from '@/db/database'
 import {
+  collectReferencedMediaIds,
+  exportReferencedMediaAssets,
+  importSerializedMediaAssets,
+  serializeMediaAssetsByIds,
+} from '@/db/mediaRepository'
+import {
   flushPendingOutboxWrites,
   withOutboxSuppressed,
 } from '@/lib/sync/outbox'
@@ -32,7 +38,9 @@ export function getDeviceId(): string {
   return id
 }
 
-export async function exportLocalSnapshot(): Promise<WorkspaceSnapshot> {
+export async function exportLocalSnapshot(
+  opts: { includeMedia?: boolean } = {},
+): Promise<WorkspaceSnapshot> {
   const [rems, cards, reviewLogs, examPlans, pomoLogs] = await Promise.all([
     db.rems.toArray(),
     db.cards.toArray(),
@@ -40,6 +48,10 @@ export async function exportLocalSnapshot(): Promise<WorkspaceSnapshot> {
     db.examPlans.toArray(),
     db.pomoLogs.toArray(),
   ])
+
+  const mediaAssets = opts.includeMedia
+    ? await exportReferencedMediaAssets(rems, cards)
+    : undefined
 
   return {
     app: 'openCard',
@@ -51,6 +63,7 @@ export async function exportLocalSnapshot(): Promise<WorkspaceSnapshot> {
     reviewLogs,
     examPlans,
     pomoLogs,
+    ...(mediaAssets && mediaAssets.length > 0 ? { mediaAssets } : {}),
   }
 }
 
@@ -76,6 +89,9 @@ export async function writeMergedSnapshotToDb(
       },
     )
   })
+  if (snapshot.mediaAssets && snapshot.mediaAssets.length > 0) {
+    await importSerializedMediaAssets(snapshot.mediaAssets)
+  }
 }
 
 export async function readOutboxDelta(): Promise<{
@@ -284,17 +300,36 @@ export async function applyRemoteChangesToDb(params: {
     )
   })
 
+  if (params.baseSnapshot?.mediaAssets?.length) {
+    await importSerializedMediaAssets(params.baseSnapshot.mediaAssets)
+  }
+
   return { pulled, localSnapshot: finalSnapshot }
 }
 
 function buildIncrementalSyncContext(): IncrementalSyncContext {
   return {
     deviceId: getDeviceId(),
-    exportFullSnapshot: exportLocalSnapshot,
+    exportFullSnapshot: () => exportLocalSnapshot({ includeMedia: false }),
     readOutboxDelta,
     applyRemoteChanges: applyRemoteChangesToDb,
     clearOutboxEntries,
     clearAllOutbox,
+    getReferencedMediaIds: async () => {
+      const [rems, cards] = await Promise.all([
+        db.rems.toArray(),
+        db.cards.toArray(),
+      ])
+      return [...collectReferencedMediaIds(rems, cards)]
+    },
+    getLocalMediaIds: async () => {
+      const keys = await db.mediaAssets.toCollection().primaryKeys()
+      return keys.map(String)
+    },
+    loadMediaAssetsByIds: async (ids) => serializeMediaAssetsByIds(ids),
+    saveMediaAssets: async (assets) => {
+      await importSerializedMediaAssets(assets)
+    },
   }
 }
 
@@ -319,7 +354,14 @@ export async function runSyncWithAdapter(
     const remoteHash = remote ? hashSnapshot(remote) : ''
     const needsPush = !remote || remoteHash !== mergedHash
     if (needsPush) {
-      await adapter.push(merged, revision)
+      const mediaAssets = await exportReferencedMediaAssets(
+        merged.rems,
+        merged.cards,
+      )
+      await adapter.push(
+        mediaAssets.length > 0 ? { ...merged, mediaAssets } : merged,
+        revision,
+      )
     }
     await clearAllOutbox()
 
@@ -367,6 +409,9 @@ export async function mergeIncomingSnapshotJson(
     reviewLogs: Array.isArray(parsed.reviewLogs) ? parsed.reviewLogs : [],
     examPlans: Array.isArray(parsed.examPlans) ? parsed.examPlans : [],
     pomoLogs: Array.isArray(parsed.pomoLogs) ? parsed.pomoLogs : [],
+    ...(Array.isArray(parsed.mediaAssets)
+      ? { mediaAssets: parsed.mediaAssets }
+      : {}),
   }
 
   const local = await exportLocalSnapshot()

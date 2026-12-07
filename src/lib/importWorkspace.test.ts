@@ -22,6 +22,31 @@ describe('parseJsonBackup', () => {
     expect(payload.examPlans).toHaveLength(1)
     expect(payload.reviewLogs).toHaveLength(1)
     expect(payload.pomoLogs).toHaveLength(1)
+    expect(payload.mediaAssets).toEqual([])
+  })
+
+  it('parses mediaAssets from openCard JSON backups when present', () => {
+    const payload = parseJsonBackup(
+      JSON.stringify({
+        app: 'openCard',
+        version: 1,
+        rems: [],
+        cards: [],
+        mediaAssets: [
+          {
+            id: 'm1',
+            mimeType: 'image/webp',
+            dataBase64: 'AQID',
+            size: 3,
+            width: 200,
+            height: 150,
+            createdAt: 10,
+          },
+        ],
+      }),
+    )
+    expect(payload.mediaAssets).toHaveLength(1)
+    expect(payload.mediaAssets[0].id).toBe('m1')
   })
 
   it('parses sync snapshot format missing reviewLogs/pomoLogs gracefully', () => {

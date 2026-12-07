@@ -70,6 +70,13 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
     keywords: ['inline', 'math', 'latex', 'equation', 'formula'],
   },
   {
+    id: 'image',
+    label: 'Image',
+    description: 'Insert local offline image',
+    category: 'Blocks',
+    keywords: ['image', 'img', 'photo', 'picture', 'diagram', 'upload'],
+  },
+  {
     id: 'divider',
     label: 'Divider',
     description: 'Horizontal rule (---)',

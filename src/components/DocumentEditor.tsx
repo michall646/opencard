@@ -22,7 +22,7 @@ import {
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
   exportRemTreeToMarkdown,
-  exportWorkspaceToJson,
+  exportWorkspaceWithMediaToJson,
   exportWorkspaceToMarkdown,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
@@ -664,8 +664,8 @@ export function DocumentEditor({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const json = exportWorkspaceToJson({
+                    onClick={async () => {
+                      const json = await exportWorkspaceWithMediaToJson({
                         rems: allRems,
                         cards: allCards,
                         examPlans,

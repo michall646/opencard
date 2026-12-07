@@ -21,8 +21,8 @@ import { Button } from '@/components/ui/button'
 import { db } from '@/db/database'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import {
-  exportWorkspaceToJson,
   exportWorkspaceToMarkdown,
+  exportWorkspaceWithMediaToJson,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
 import {
@@ -161,6 +161,7 @@ export function SettingsModal({
         db.examPlans,
         db.pomoLogs,
         db.syncOutbox,
+        db.mediaAssets,
       ],
       async () => {
         await Promise.all([
@@ -173,6 +174,7 @@ export function SettingsModal({
           db.examPlans.clear(),
           db.pomoLogs.clear(),
           db.syncOutbox.clear(),
+          db.mediaAssets.clear(),
         ])
       },
     )
@@ -601,8 +603,8 @@ export function SettingsModal({
                       variant="outline"
                       size="sm"
                       className="gap-1.5"
-                      onClick={() => {
-                        const json = exportWorkspaceToJson({
+                      onClick={async () => {
+                        const json = await exportWorkspaceWithMediaToJson({
                           rems: allRems,
                           cards: allCards,
                           examPlans,
@@ -657,7 +659,10 @@ export function SettingsModal({
                           const res = await importJsonBackup(text, 'merge')
                           setImportFeedback({
                             kind: 'success',
-                            message: `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
+                            message:
+                              res.mediaAssets > 0
+                                ? `Merged ${res.rems} rems, ${res.cards} cards, ${res.reviewLogs} reviews, and ${res.mediaAssets} images.`
+                                : `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
                           })
                         } catch (err) {
                           setImportFeedback({
