@@ -107,6 +107,19 @@ function deleteCardDelimiter(
 
 const ORDERED_DOT_ABSORB_OPS = new Set(['::1', '<<1', '<>1'])
 
+const DELIMITER_UPGRADES: Partial<
+  Record<CardOperator, Record<string, CardOperator>>
+> = {
+  '::': { ':': ':::', '*': '::*', '1': '::1' },
+  '>>': { '>': '>>>' },
+  '<<': { '<': '<<<', '*': '<<*', '1': '<<1' },
+  '<>': { '>': '<>>', '*': '<>*', '1': '<>1' },
+}
+
+const CARD_DELIMITER_PLUGIN_KEY = new PluginKey<{ upgradePos: number | null }>(
+  'cardDelimiterUpgrade',
+)
+
 export const CardDelimiterNode = Node.create({
   name: 'cardDelimiter',
   priority: 1100,
@@ -155,20 +168,62 @@ export const CardDelimiterNode = Node.create({
 
   addProseMirrorPlugins() {
     return [
-      new Plugin({
-        key: new PluginKey('cardDelimiterOrderedDotAbsorb'),
+      new Plugin<{ upgradePos: number | null }>({
+        key: CARD_DELIMITER_PLUGIN_KEY,
+        state: {
+          init: () => ({ upgradePos: null }),
+          apply: (tr, prev) => {
+            const explicit = tr.getMeta(CARD_DELIMITER_PLUGIN_KEY) as
+              | { upgradePos: number | null }
+              | undefined
+            if (explicit !== undefined) return explicit
+            if (tr.docChanged || tr.selectionSet) {
+              return { upgradePos: null }
+            }
+            return prev
+          },
+        },
         props: {
           handleTextInput: (view, from, to, text) => {
-            if (from !== to || text !== '.') return false
+            if (from !== to || text.length !== 1) return false
             const $from = view.state.doc.resolve(from)
             const before = $from.nodeBefore
+            if (before?.type.name !== 'cardDelimiter') return false
+
+            const op = String(before.attrs.operator ?? '') as CardOperator
+
             if (
-              before?.type.name === 'cardDelimiter' &&
-              ORDERED_DOT_ABSORB_OPS.has(String(before.attrs.operator ?? '')) &&
+              text === '.' &&
+              ORDERED_DOT_ABSORB_OPS.has(op) &&
               $from.nodeAfter === null
             ) {
               return true
             }
+
+            const pluginState = CARD_DELIMITER_PLUGIN_KEY.getState(view.state)
+            if (pluginState?.upgradePos === from) {
+              if (text === ' ') {
+                view.dispatch(
+                  view.state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
+                    upgradePos: null,
+                  }),
+                )
+                return true
+              }
+
+              const upgraded = DELIMITER_UPGRADES[op]?.[text]
+              if (upgraded) {
+                const tr = view.state.tr.setNodeMarkup(
+                  from - before.nodeSize,
+                  undefined,
+                  { ...before.attrs, operator: upgraded },
+                )
+                tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, { upgradePos: null })
+                view.dispatch(tr)
+                return true
+              }
+            }
+
             return false
           },
         },
@@ -198,7 +253,7 @@ export const CardDelimiterNode = Node.create({
         },
       }),
       new InputRule({
-        find: /\s?(::|<>|<<|>>|→|←|↔|⇐|⇒|⇔)\s$/,
+        find: /\s?(::|<>|<<|>>|→|←|↔|⇐|⇒|⇔)$/,
         undoable: false,
         handler: ({ state, range, match }) => {
           const $from = state.doc.resolve(range.from)
@@ -214,6 +269,11 @@ export const CardDelimiterNode = Node.create({
             range.to,
             this.type.create({ operator: op }),
           )
+          if (DELIMITER_UPGRADES[op]) {
+            state.tr.setMeta(CARD_DELIMITER_PLUGIN_KEY, {
+              upgradePos: range.from + 1,
+            })
+          }
         },
       }),
       new InputRule({

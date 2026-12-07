@@ -388,4 +388,86 @@ describe('NotionDocumentEditor React integration', () => {
     })
     container.remove()
   })
+
+  it('triggers inline delimiters without trailing space, upgrades 3-char operators in place, and separates spaced answers', () => {
+    const typeChar = (ed: Editor, ch: string) => {
+      const { from, to } = ed.state.selection
+      let handled = false
+      ed.view.someProp('handleTextInput', (fn) => {
+        if (fn(ed.view, from, to, ch, () => ed.state.tr)) {
+          handled = true
+          return true
+        }
+        return false
+      })
+      if (!handled) {
+        ed.view.dispatch(ed.state.tr.insertText(ch, from, to))
+      }
+    }
+
+    const typeString = (ed: Editor, text: string) => {
+      for (const ch of text) {
+        typeChar(ed, ch)
+      }
+    }
+
+    const makeTestEditor = () =>
+      new Editor({
+        extensions: createNotionExtensions(),
+        content: {
+          type: 'doc',
+          content: [
+            {
+              type: 'remBlock',
+              attrs: { id: 'b1', collapsed: false, highlightColor: null },
+              content: [{ type: 'paragraph' }],
+            },
+          ],
+        },
+      })
+
+    const serializePara = (ed: Editor) =>
+      tipTapDocToRemContent({
+        type: 'doc',
+        content: [ed.state.doc.firstChild!.firstChild!.toJSON()],
+      })
+
+    // 1. Typing >> without trailing space triggers immediately and accepts Answer
+    const edBasic = makeTestEditor()
+    edBasic.commands.setTextSelection(2)
+    typeString(edBasic, 'Question >>Answer')
+    expect(serializePara(edBasic)).toBe('Question >> Answer')
+    expect(edBasic.commands.keyboardShortcut('Backspace')).toBe(true)
+    edBasic.destroy()
+
+    // 2. Typing >>> upgrades >> to >>> in place
+    const edMulti = makeTestEditor()
+    edMulti.commands.setTextSelection(2)
+    typeString(edMulti, 'Branch >>>')
+    expect(serializePara(edMulti)).toBe('Branch >>>')
+    edMulti.destroy()
+
+    // 3. Typing ::1. upgrades :: to ::1 and absorbs trailing '.'
+    const edOrdered = makeTestEditor()
+    edOrdered.commands.setTextSelection(2)
+    typeString(edOrdered, 'Steps ::1.')
+    expect(serializePara(edOrdered)).toBe('Steps ::1')
+    expect(edOrdered.commands.keyboardShortcut('Backspace')).toBe(true)
+    expect(serializePara(edOrdered)).toBe('Steps')
+    edOrdered.destroy()
+
+    // 4. Typing "H :: 1" absorbs space and keeps "1" as Back answer (not ordered_list)
+    const edSpacedNum = makeTestEditor()
+    edSpacedNum.commands.setTextSelection(2)
+    typeString(edSpacedNum, 'H :: 1')
+    expect(serializePara(edSpacedNum)).toBe('H :: 1')
+    edSpacedNum.destroy()
+
+    // 5. Typing ::1 inside {{c1::1}} does not trigger a delimiter pill
+    const edCloze = makeTestEditor()
+    edCloze.commands.setTextSelection(2)
+    typeString(edCloze, '{{c1::1945}}')
+    expect(serializePara(edCloze)).toBe('{{c1::1945}}')
+    edCloze.destroy()
+  })
 })
