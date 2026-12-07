@@ -10,7 +10,6 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
-  Ban,
   Check,
   ChevronDown,
   ChevronRight,
@@ -53,6 +52,13 @@ export function CardDelimiterView(props: NodeViewProps) {
   const isMultiline = op === ':::' || op === '↓'
   const isReverse = op === '<<' || op === '←' || op === '⇐'
   const isBidi = op === '<>' || op === '↔' || op === '⇔'
+  const directionLabel = isMultiline
+    ? 'multiline'
+    : isReverse
+      ? 'reverse'
+      : isBidi
+        ? 'bidirectional'
+        : 'forward'
 
   const Icon = isMultiline
     ? ArrowDown
@@ -70,10 +76,18 @@ export function CardDelimiterView(props: NodeViewProps) {
       <button
         type="button"
         contentEditable={false}
+        data-card-delimiter-btn=""
+        data-suspended={isSuspended ? 'true' : 'false'}
+        data-direction={directionLabel}
+        aria-label={
+          isSuspended
+            ? `Disabled ${directionLabel} card delimiter`
+            : `${directionLabel} card delimiter`
+        }
         title={
           isSuspended
-            ? 'Card disabled — click to configure'
-            : 'Click to configure card direction or disable'
+            ? `Card disabled (${directionLabel}) — click to configure`
+            : `Click to configure card direction (${directionLabel}) or disable`
         }
         onMouseDown={(e) => {
           e.preventDefault()
@@ -89,12 +103,19 @@ export function CardDelimiterView(props: NodeViewProps) {
           'inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
           props.selected && 'ring-2 ring-primary/60',
           isSuspended
-            ? 'border-border/60 bg-muted/50 text-muted-foreground opacity-60'
+            ? 'border-dashed border-muted-foreground/50 bg-muted/40 text-muted-foreground opacity-70 line-through hover:opacity-100 hover:bg-muted/70'
             : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20',
         )}
       >
         {isSuspended ? (
-          <Ban className="size-3" />
+          <span className="relative inline-flex items-center justify-center">
+            <Icon className="size-3.5" />
+            <span
+              aria-hidden="true"
+              data-disabled-strike=""
+              className="pointer-events-none absolute -inset-x-0.5 top-1/2 h-[1.5px] -translate-y-1/2 -rotate-12 rounded-full bg-current"
+            />
+          </span>
         ) : (
           <Icon className="size-3.5" />
         )}

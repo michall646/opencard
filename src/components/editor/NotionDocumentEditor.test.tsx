@@ -8,7 +8,8 @@ vi.mock('@/db/remRepository', () => ({
 }))
 
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
-import type { Rem } from '@/types/domain'
+import { createInitialCardSchedule } from '@/lib/fsrsEngine'
+import type { Card, Rem } from '@/types/domain'
 
 function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
   return {
@@ -77,6 +78,90 @@ describe('NotionDocumentEditor React integration', () => {
     const blocksAfter = container.querySelectorAll('[data-rem-block]')
     expect(blocksAfter.length).toBe(3)
     expect(container.querySelectorAll('[data-rem-group]').length).toBe(0)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('shows muted directional arrow with dashed border and line-through when card is disabled', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b-fwd', orderKey: 'a0', content: 'Front :: Back' }),
+      makeRem({ id: 'b-rev', orderKey: 'a1', content: 'Back << Front' }),
+      makeRem({ id: 'b-bidi', orderKey: 'a2', content: 'Left <> Right' }),
+      makeRem({ id: 'b-multi', orderKey: 'a3', content: 'Multi :::' }),
+    ]
+
+    const makeSuspendedCard = (
+      id: string,
+      remId: string,
+      direction: Card['direction'],
+      cardType: Card['cardType'] = 'basic',
+    ): Card => ({
+      id,
+      remId,
+      cardType,
+      direction,
+      clozeIndex: null,
+      prompt: 'P',
+      answer: 'A',
+      ...createInitialCardSchedule(1000),
+      suspended: true,
+      updatedHlc: '0',
+      deletedAt: null,
+    })
+
+    const cardsByRem = new Map<string, Card[]>([
+      ['b-fwd', [makeSuspendedCard('c1', 'b-fwd', 'forward')]],
+      ['b-rev', [makeSuspendedCard('c2', 'b-rev', 'reverse')]],
+      ['b-bidi', [makeSuspendedCard('c3', 'b-bidi', 'bidirectional')]],
+      ['b-multi', [makeSuspendedCard('c4', 'b-multi', 'forward', 'multiline')]],
+    ])
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={cardsByRem}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const buttons = Array.from(
+      container.querySelectorAll('[data-card-delimiter-btn]'),
+    ) as HTMLButtonElement[]
+    expect(buttons).toHaveLength(4)
+
+    const expected: Array<[string, string]> = [
+      ['forward', 'lucide-arrow-right'],
+      ['reverse', 'lucide-arrow-left'],
+      ['bidirectional', 'lucide-arrow-left-right'],
+      ['multiline', 'lucide-arrow-down'],
+    ]
+
+    buttons.forEach((btn, idx) => {
+      const [dir, iconClass] = expected[idx]
+      expect(btn.getAttribute('data-suspended')).toBe('true')
+      expect(btn.getAttribute('data-direction')).toBe(dir)
+      expect(btn.className).toContain('border-dashed')
+      expect(btn.className).toContain('line-through')
+      expect(btn.querySelector('[data-disabled-strike]')).toBeTruthy()
+      const svg = btn.querySelector('svg')
+      expect(svg).toBeTruthy()
+      expect(svg?.getAttribute('class')).toContain(iconClass)
+      expect(btn.querySelector('svg.lucide-ban')).toBeNull()
+    })
 
     await act(async () => {
       root.unmount()
