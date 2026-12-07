@@ -100,9 +100,23 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
   {
     id: 'card-multi',
     label: 'Multiline Card',
-    description: 'Insert ::: for child answers',
+    description: 'Insert ::: (or >>>) for nested child answers',
     category: 'Cards & Links',
-    keywords: ['multi', 'multiline', 'list', 'card', ':::'],
+    keywords: ['multi', 'multiline', 'nested', 'card', ':::', '>>>'],
+  },
+  {
+    id: 'card-list',
+    label: 'Unordered List Card',
+    description: 'Insert ::* for set/list recall from child bullets',
+    category: 'Cards & Links',
+    keywords: ['list', 'unordered', 'bullet', 'set', 'card', '::*'],
+  },
+  {
+    id: 'card-ordered-list',
+    label: 'Ordered List Card',
+    description: 'Insert ::1 for ordered step-by-step recall',
+    category: 'Cards & Links',
+    keywords: ['ordered', 'numbered', 'sequence', 'steps', 'list', 'card', '::1'],
   },
   {
     id: 'cloze',

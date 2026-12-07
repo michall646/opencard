@@ -196,6 +196,27 @@ export async function syncRefsForRem(remId: string): Promise<void> {
   }
 }
 
+async function syncAncestorChildCards(
+  startParentId: string | null,
+  skipId?: string,
+): Promise<void> {
+  const visited = new Set<string>()
+  if (skipId) visited.add(skipId)
+  let curId = startParentId
+  while (curId && !visited.has(curId)) {
+    visited.add(curId)
+    const ancestor = await db.rems.get(curId)
+    if (!ancestor || ancestor.deletedAt !== null) break
+    if (
+      ancestor.type === 'bullet' &&
+      extractCardDelimiter(ancestor.content)?.isMultiline
+    ) {
+      await syncCardsForRem(ancestor.id)
+    }
+    curId = ancestor.parentId
+  }
+}
+
 export async function createRem(params: {
   parentId: string | null
   type: RemType
@@ -237,6 +258,7 @@ export async function createRem(params: {
     await syncCardsForRem(rem.id)
     if (rem.parentId) {
       await syncCardsForRem(rem.parentId)
+      await syncAncestorChildCards(rem.parentId, rem.parentId)
     }
     await syncRefsForRem(rem.id)
   }
@@ -380,6 +402,7 @@ export async function updateRemContent(id: string, content: string): Promise<voi
     await syncCardsForRem(id)
     if (existing.parentId) {
       await syncCardsForRem(existing.parentId)
+      await syncAncestorChildCards(existing.parentId, existing.parentId)
     }
     await syncRefsForRem(id)
   }
@@ -456,8 +479,12 @@ export async function indentRem(id: string): Promise<boolean> {
     })
   }
 
-  if (oldParentId) await syncCardsForRem(oldParentId)
+  if (oldParentId) {
+    await syncCardsForRem(oldParentId)
+    await syncAncestorChildCards(oldParentId, oldParentId)
+  }
   await syncCardsForRem(newParent.id)
+  await syncAncestorChildCards(newParent.parentId)
   return true
 }
 
@@ -496,7 +523,11 @@ export async function outdentRem(
   })
 
   await syncCardsForRem(oldParentId)
-  if (parent.parentId) await syncCardsForRem(parent.parentId)
+  await syncAncestorChildCards(oldParentId, oldParentId)
+  if (parent.parentId) {
+    await syncCardsForRem(parent.parentId)
+    await syncAncestorChildCards(parent.parentId, parent.parentId)
+  }
   return true
 }
 
@@ -531,7 +562,10 @@ export async function moveRemByOffset(
     orderKey: newOrderKey,
     updatedHlc: nextHlc(),
   })
-  if (rem.parentId) await syncCardsForRem(rem.parentId)
+  if (rem.parentId) {
+    await syncCardsForRem(rem.parentId)
+    await syncAncestorChildCards(rem.parentId, rem.parentId)
+  }
   return true
 }
 
@@ -557,6 +591,7 @@ export async function softDeleteRem(id: string): Promise<void> {
 
   if (target?.parentId) {
     await syncCardsForRem(target.parentId)
+    await syncAncestorChildCards(target.parentId, target.parentId)
   }
 }
 
@@ -1205,7 +1240,31 @@ export async function syncDocumentTreeFromEditor(
   })
 
   const deletedSet = new Set(toDeleteIds)
-  for (const id of syncCardIds) {
+  const ancestorExpandedIds = new Set<string>(syncCardIds)
+  const latestById = new Map(byId)
+  for (const r of toAdd) latestById.set(r.id, r)
+  for (const upd of toUpdate) {
+    const cur = latestById.get(upd.id)
+    if (cur) latestById.set(upd.id, { ...cur, ...upd.changes })
+  }
+  for (const seedId of syncCardIds) {
+    const walked = new Set<string>([seedId])
+    let cur = latestById.get(seedId)
+    while (cur?.parentId && !walked.has(cur.parentId)) {
+      walked.add(cur.parentId)
+      const anc = latestById.get(cur.parentId)
+      if (!anc || anc.deletedAt !== null) break
+      if (
+        anc.type === 'bullet' &&
+        extractCardDelimiter(anc.content)?.isMultiline
+      ) {
+        ancestorExpandedIds.add(anc.id)
+      }
+      cur = anc
+    }
+  }
+
+  for (const id of ancestorExpandedIds) {
     if (!deletedSet.has(id) && id !== rootRemId) {
       await syncCardsForRem(id)
     } else if (id === rootRemId) {

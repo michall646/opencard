@@ -11,7 +11,12 @@ import {
 import { Button } from '@/components/ui/button'
 import { setRemCardsSuspended } from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
-import { extractCardDelimiter, rewriteCardDirection } from '@/lib/cardParser'
+import {
+  extractCardDelimiter,
+  rewriteCardDirection,
+  rewriteCardKindAndDirection,
+  type ChildCardKind,
+} from '@/lib/cardParser'
 import { formatCardDueStatus } from '@/lib/docContext'
 import { cn } from '@/lib/utils'
 import type { Card, CardDirection, Rem } from '@/types/domain'
@@ -30,6 +35,15 @@ function getCardLabel(card: Card, idx: number): string {
   }
   if (card.cardType === 'image_occlusion') {
     return `Occlusion c${card.clozeIndex ?? idx + 1}`
+  }
+  if (card.cardType === 'list') {
+    return card.direction === 'reverse' ? 'List (Reverse)' : 'List'
+  }
+  if (card.cardType === 'ordered_list') {
+    return card.direction === 'reverse' ? 'Ordered (Reverse)' : 'Ordered'
+  }
+  if (card.cardType === 'multiline') {
+    return card.direction === 'reverse' ? 'Multiline (Reverse)' : 'Multiline'
   }
   return card.direction === 'reverse' ? 'Reverse' : 'Forward'
 }
@@ -79,7 +93,8 @@ export function CardConfigPopover({
   const containerRef = useRef<HTMLDivElement>(null)
   const [now] = useState(() => Date.now())
   const delim = extractCardDelimiter(rem.content)
-  const isBasicEditable = delim !== null && !delim.isMultiline
+  const isDirectionEditable = delim !== null
+  const isChildCard = Boolean(delim?.isMultiline)
   const allSuspended = cards.length > 0 && cards.every((c) => c.suspended)
 
   useEffect(() => {
@@ -107,6 +122,18 @@ export function CardConfigPopover({
 
   async function handleDirectionChange(direction: CardDirection) {
     const nextContent = rewriteCardDirection(rem.content, direction)
+    if (nextContent !== rem.content) {
+      await updateRemContent(rem.id, nextContent)
+    }
+  }
+
+  async function handleChildKindChange(nextKind: ChildCardKind) {
+    if (!delim) return
+    const nextContent = rewriteCardKindAndDirection(
+      rem.content,
+      nextKind,
+      delim.direction,
+    )
     if (nextContent !== rem.content) {
       await updateRemContent(rem.id, nextContent)
     }
@@ -218,7 +245,41 @@ export function CardConfigPopover({
         </div>
       )}
 
-      {isBasicEditable && delim && (
+      {isChildCard && delim && (
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-medium text-muted-foreground">
+            Answer Format
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                ['multiline', 'Multiline'],
+                ['list', 'Unordered'],
+                ['ordered_list', 'Ordered'],
+              ] as Array<[ChildCardKind, string]>
+            ).map(([kindVal, label]) => {
+              const active = delim.cardKind === kindVal
+              return (
+                <button
+                  key={kindVal}
+                  type="button"
+                  onClick={() => void handleChildKindChange(kindVal)}
+                  className={cn(
+                    'rounded-md border px-2 py-1.5 text-xs transition-colors cursor-pointer',
+                    active
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {isDirectionEditable && delim && (
         <div className="space-y-1.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Direction

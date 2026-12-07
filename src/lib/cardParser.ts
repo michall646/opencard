@@ -9,7 +9,9 @@ import type {
   CardOcclusionMeta,
   CardType,
   Rem,
+  StructuredCardItem,
 } from '@/types/domain'
+import { sortRems } from '@/lib/tree'
 
 export interface ParsedCardSpec {
   cardType: CardType
@@ -17,6 +19,7 @@ export interface ParsedCardSpec {
   clozeIndex: number | null
   prompt: string
   answer: string
+  items?: StructuredCardItem[] | null
   occlusion?: CardOcclusionMeta | null
 }
 
@@ -78,9 +81,22 @@ export function parseClozeCards(content: string): ParsedCardSpec[] {
   return specs
 }
 
+export type ChildCardKind = 'multiline' | 'list' | 'ordered_list'
+
 export type CardOperator =
   | ':::'
+  | '>>>'
+  | '<<<'
+  | '<>>'
+  | '::*'
+  | '<<*'
+  | '<>*'
+  | '::1'
+  | '<<1'
+  | '<>1'
   | '↓'
+  | '↑'
+  | '↕'
   | '<>'
   | '↔'
   | '⇔'
@@ -104,10 +120,34 @@ export interface BasicDelimiterInfo {
   left: string
   right: string
   direction: CardDirection
+  cardKind: 'basic' | ChildCardKind
   isMultiline: boolean
 }
 
-const MULTILINE_OPS: ReadonlyArray<CardOperator> = [':::', '↓']
+const MULTILINE_OPS: ReadonlyArray<CardOperator> = [
+  ':::',
+  '>>>',
+  '<<<',
+  '<>>',
+  '↓',
+  '↑',
+  '↕',
+]
+const UNORDERED_LIST_OPS: ReadonlyArray<CardOperator> = ['::*', '<<*', '<>*']
+const ORDERED_LIST_OPS: ReadonlyArray<CardOperator> = ['::1', '<<1', '<>1']
+const CHILD_CARD_OPS: ReadonlyArray<CardOperator> = [
+  ...MULTILINE_OPS,
+  ...UNORDERED_LIST_OPS,
+  ...ORDERED_LIST_OPS,
+]
+const CHILD_REVERSE_OPS: ReadonlyArray<CardOperator> = [
+  '<<<',
+  '↑',
+  '<<*',
+  '<<1',
+]
+const CHILD_BIDI_OPS: ReadonlyArray<CardOperator> = ['<>>', '↕', '<>*', '<>1']
+
 const BIDI_OPS: ReadonlyArray<CardOperator> = ['<>', '↔', '⇔']
 const REVERSE_OPS: ReadonlyArray<CardOperator> = ['<<', '←', '⇐']
 const FORWARD_OPS: ReadonlyArray<CardOperator> = ['::', '>>', '==', '→', '⇒']
@@ -116,6 +156,17 @@ const INLINE_OPS: ReadonlyArray<CardOperator> = [
   ...REVERSE_OPS,
   ...FORWARD_OPS,
 ]
+
+export function isChildCardOperator(op: CardOperator): boolean {
+  return CHILD_CARD_OPS.includes(op)
+}
+
+export function getOperatorCardKind(op: CardOperator): 'basic' | ChildCardKind {
+  if (UNORDERED_LIST_OPS.includes(op)) return 'list'
+  if (ORDERED_LIST_OPS.includes(op)) return 'ordered_list'
+  if (MULTILINE_OPS.includes(op)) return 'multiline'
+  return 'basic'
+}
 
 const CODE_SPAN_MASK_REGEX = /```[\s\S]*?```|`[^`\n]+`/g
 const HIGHLIGHT_SPAN_MASK_REGEX =
@@ -143,19 +194,20 @@ function isIsolatedOperator(
 ): boolean {
   const prev = idx > 0 ? masked[idx - 1] : ''
   const next = idx + op.length < masked.length ? masked[idx + op.length] : ''
-  if (op === '::' && (prev === ':' || next === ':')) return false
+  if (op === '::' && (prev === ':' || next === ':' || next === '*' || next === '1')) return false
   if (op === '==' && (prev === '=' || next === '=')) return false
-  if (op === '<<' && (prev === '<' || next === '<')) return false
+  if (op === '<<' && (prev === '<' || next === '<' || next === '*' || next === '1')) return false
   if (op === '>>' && (prev === '>' || next === '>')) return false
+  if (op === '<>' && (next === '>' || next === '*' || next === '1')) return false
   return true
 }
 
 function findFirstDelimiter(content: string): DelimiterMatch | null {
   const masked = maskNonDelimiterSpans(content)
   const trimmed = masked.trimEnd()
-  for (const multiOp of MULTILINE_OPS) {
-    if (trimmed.endsWith(multiOp)) {
-      return { operator: multiOp, index: trimmed.length - multiOp.length }
+  for (const childOp of CHILD_CARD_OPS) {
+    if (trimmed.endsWith(childOp)) {
+      return { operator: childOp, index: trimmed.length - childOp.length }
     }
   }
 
@@ -194,15 +246,26 @@ function extractDelimiterInternal(
   const match = findFirstDelimiter(content)
   if (!match) return null
 
-  const isMultiline = MULTILINE_OPS.includes(match.operator)
+  const cardKind = getOperatorCardKind(match.operator)
+  const isMultiline = cardKind !== 'basic'
   const left = content.slice(0, match.index).trim()
   const right = content.slice(match.index + match.operator.length).trim()
   if (!left) return null
   if (!isMultiline && !allowEmptyRight && !right) return null
 
   let direction: CardDirection = 'forward'
-  if (REVERSE_OPS.includes(match.operator)) direction = 'reverse'
-  if (BIDI_OPS.includes(match.operator)) direction = 'bidirectional'
+  if (
+    REVERSE_OPS.includes(match.operator) ||
+    CHILD_REVERSE_OPS.includes(match.operator)
+  ) {
+    direction = 'reverse'
+  }
+  if (
+    BIDI_OPS.includes(match.operator) ||
+    CHILD_BIDI_OPS.includes(match.operator)
+  ) {
+    direction = 'bidirectional'
+  }
 
   return {
     operator: match.operator,
@@ -210,8 +273,45 @@ function extractDelimiterInternal(
     left,
     right,
     direction,
+    cardKind,
     isMultiline,
   }
+}
+
+function resolveChildOperator(
+  kind: ChildCardKind,
+  direction: CardDirection,
+): CardOperator {
+  if (kind === 'list') {
+    return direction === 'reverse'
+      ? '<<*'
+      : direction === 'bidirectional'
+        ? '<>*'
+        : '::*'
+  }
+  if (kind === 'ordered_list') {
+    return direction === 'reverse'
+      ? '<<1'
+      : direction === 'bidirectional'
+        ? '<>1'
+        : '::1'
+  }
+  return direction === 'reverse'
+    ? '<<<'
+    : direction === 'bidirectional'
+      ? '<>>'
+      : ':::'
+}
+
+export function rewriteCardKindAndDirection(
+  content: string,
+  nextKind: ChildCardKind,
+  nextDirection: CardDirection,
+): string {
+  const info = extractCardDelimiter(content)
+  if (!info || !info.isMultiline) return content
+  const nextOp = resolveChildOperator(nextKind, nextDirection)
+  return info.right ? `${info.left} ${nextOp} ${info.right}` : `${info.left} ${nextOp}`
 }
 
 export function rewriteCardDirection(
@@ -219,7 +319,12 @@ export function rewriteCardDirection(
   newDirection: CardDirection,
 ): string {
   const info = extractCardDelimiter(content)
-  if (!info || info.isMultiline) return content
+  if (!info) return content
+
+  if (info.isMultiline && info.cardKind !== 'basic') {
+    const nextOp = resolveChildOperator(info.cardKind, newDirection)
+    return info.right ? `${info.left} ${nextOp} ${info.right}` : `${info.left} ${nextOp}`
+  }
 
   const nextOp =
     newDirection === 'reverse'
@@ -243,6 +348,40 @@ export function swapCardSides(content: string): string {
   return `${prefix}${info.right} ${info.operator} ${cleanLeft}`
 }
 
+function collectStructuredChildItems(
+  rootRemId: string,
+  subtreeRems: Rem[],
+): StructuredCardItem[] {
+  const childrenByParent = new Map<string, Rem[]>()
+  for (const r of subtreeRems) {
+    if (r.deletedAt !== null || !r.parentId || r.type !== 'bullet') continue
+    const list = childrenByParent.get(r.parentId) ?? []
+    list.push(r)
+    childrenByParent.set(r.parentId, list)
+  }
+
+  const items: StructuredCardItem[] = []
+  const visited = new Set<string>([rootRemId])
+
+  function walk(parentId: string, depth: number) {
+    const children = sortRems(childrenByParent.get(parentId) ?? [])
+    for (const child of children) {
+      if (visited.has(child.id)) continue
+      visited.add(child.id)
+      const cleaned = child.content.trim().replace(BLOCK_PREFIX_STRIP_REGEX, '').trim()
+      if (cleaned) {
+        items.push({ remId: child.id, text: cleaned, depth })
+        walk(child.id, depth + 1)
+      } else {
+        walk(child.id, depth)
+      }
+    }
+  }
+
+  walk(rootRemId, 0)
+  return items
+}
+
 export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec[] {
   if (rem.deletedAt !== null || rem.type !== 'bullet') return []
 
@@ -261,20 +400,60 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
   const cleanLeft = delim.left.replace(BLOCK_PREFIX_STRIP_REGEX, '').trim()
   if (!cleanLeft) return occlusionSpecs
 
-  if (delim.isMultiline) {
-    const nonEmptyChildren = childRems
-      .filter((c) => c.deletedAt === null && c.content.trim().length > 0)
-      .map((c) => c.content.trim().replace(BLOCK_PREFIX_STRIP_REGEX, '').trim())
-      .filter(Boolean)
+  if (delim.isMultiline && delim.cardKind !== 'basic') {
+    const items = collectStructuredChildItems(rem.id, childRems)
+    if (items.length === 0) return occlusionSpecs
 
-    if (nonEmptyChildren.length === 0) return occlusionSpecs
+    const formattedAnswer = items
+      .map((item) =>
+        item.depth > 0 ? `${'  '.repeat(item.depth)}${item.text}` : item.text,
+      )
+      .join('\n')
+
+    if (delim.direction === 'bidirectional') {
+      return [
+        {
+          cardType: delim.cardKind,
+          direction: 'forward',
+          clozeIndex: null,
+          prompt: cleanLeft,
+          answer: formattedAnswer,
+          items,
+        },
+        {
+          cardType: delim.cardKind,
+          direction: 'reverse',
+          clozeIndex: null,
+          prompt: formattedAnswer,
+          answer: cleanLeft,
+          items,
+        },
+        ...occlusionSpecs,
+      ]
+    }
+
+    if (delim.direction === 'reverse') {
+      return [
+        {
+          cardType: delim.cardKind,
+          direction: 'reverse',
+          clozeIndex: null,
+          prompt: formattedAnswer,
+          answer: cleanLeft,
+          items,
+        },
+        ...occlusionSpecs,
+      ]
+    }
+
     return [
       {
-        cardType: 'multiline',
+        cardType: delim.cardKind,
         direction: 'forward',
         clozeIndex: null,
         prompt: cleanLeft,
-        answer: nonEmptyChildren.join('\n'),
+        answer: formattedAnswer,
+        items,
       },
       ...occlusionSpecs,
     ]

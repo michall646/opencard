@@ -15,6 +15,7 @@ import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
+import { StructuredCardList } from '@/components/StructuredCardList'
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
@@ -28,9 +29,22 @@ import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
 import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
 import type { AppSettings } from '@/lib/settingsStore'
+import {
+  collectEditableChildBullets,
+  countTopLevelSteps,
+  isChildCardType,
+  parseStructuredItems,
+} from '@/lib/structuredCard'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
+import type {
+  Card,
+  CardType,
+  ExamPlan,
+  Rem,
+  ReviewLog,
+  StructuredCardItem,
+} from '@/types/domain'
 
 const RATING_STYLES: Record<
   RatingValue,
@@ -60,6 +74,22 @@ const RATING_STYLES: Record<
     buttonClass: 'border-sky-500/50 hover:border-sky-500/80',
     labelClass: 'text-sky-600 dark:text-sky-400',
   },
+}
+
+function formatCardTypeLabel(card: Card): string {
+  const labels: Record<CardType, string> = {
+    basic: 'Basic',
+    cloze: 'Cloze',
+    multiline: 'Multiline',
+    list: 'List',
+    ordered_list: 'Ordered List',
+    image_occlusion: 'Occlusion',
+  }
+  const base = labels[card.cardType] ?? card.cardType
+  if (isChildCardType(card.cardType) && card.direction === 'reverse') {
+    return `${base} · Reverse`
+  }
+  return base
 }
 
 function CardFormattedBody({
@@ -172,9 +202,13 @@ export function ReviewView({
   const [sessionRequeue, setSessionRequeue] = useState<RequeueEntry[]>([])
   const [stepCount, setStepCount] = useState(0)
   const [revealed, setRevealed] = useState(false)
+  const [orderedRevealCount, setOrderedRevealCount] = useState(0)
   const [peekAllMasks, setPeekAllMasks] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
+  const [childDrafts, setChildDrafts] = useState<
+    Array<StructuredCardItem & { originalText: string }>
+  >([])
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [pinnedCard, setPinnedCard] = useState<Card | null>(null)
   const [feedbackToast, setFeedbackToast] = useState<{
@@ -390,18 +424,64 @@ export function ReviewView({
     }
   }, [currentCard])
 
+  const orderedTotalSteps = useMemo(() => {
+    if (
+      !currentCard ||
+      currentCard.cardType !== 'ordered_list' ||
+      currentCard.direction !== 'forward'
+    ) {
+      return 0
+    }
+    return countTopLevelSteps(currentCard.items, currentCard.answer)
+  }, [currentCard])
+
+  const structuredItemCount = useMemo(() => {
+    if (!currentCard || !isChildCardType(currentCard.cardType)) return 0
+    const text =
+      currentCard.direction === 'reverse'
+        ? currentCard.prompt
+        : currentCard.answer
+    return parseStructuredItems(currentCard.items, text).length
+  }, [currentCard])
+
+  const supportsStepReveal =
+    currentCard?.cardType === 'ordered_list' &&
+    currentCard.direction === 'forward' &&
+    orderedTotalSteps > 1
+
   const advance = useCallback(() => {
     setPinnedCard(null)
     setRevealed(false)
+    setOrderedRevealCount(0)
     setPeekAllMasks(false)
     setEditing(false)
+    setChildDrafts([])
     setCardStepKey((k) => k + 1)
   }, [])
 
   const revealAnswer = useCallback(() => {
+    if (orderedTotalSteps > 0) {
+      setOrderedRevealCount(orderedTotalSteps)
+    }
     setRevealed(true)
     setLiveAnnouncement('Answer revealed')
-  }, [])
+  }, [orderedTotalSteps])
+
+  const revealNextOrderedStep = useCallback(() => {
+    if (!supportsStepReveal) {
+      revealAnswer()
+      return
+    }
+    const nextCount = orderedRevealCount + 1
+    if (nextCount >= orderedTotalSteps) {
+      setOrderedRevealCount(orderedTotalSteps)
+      setRevealed(true)
+      setLiveAnnouncement('All steps revealed')
+    } else {
+      setOrderedRevealCount(nextCount)
+      setLiveAnnouncement(`Step ${nextCount} of ${orderedTotalSteps} revealed`)
+    }
+  }, [supportsStepReveal, orderedRevealCount, orderedTotalSteps, revealAnswer])
 
   useEffect(() => {
     if (revealed && answerSectionRef.current) {
@@ -580,8 +660,10 @@ export function ReviewView({
 
     setPinnedCard(last.card)
     setRevealed(false)
+    setOrderedRevealCount(0)
     setPeekAllMasks(false)
     setEditing(false)
+    setChildDrafts([])
     setCardStepKey((k) => k + 1)
     setCardExiting(false)
     cardTransitionRef.current = false
@@ -590,12 +672,31 @@ export function ReviewView({
     )
   }, [history, cramMode, showToast, waitExitDelay])
 
+  const openInPlaceEditor = useCallback(() => {
+    setEditDraft(currentRem?.content ?? '')
+    if (currentCard && isChildCardType(currentCard.cardType)) {
+      const items = collectEditableChildBullets(allRems, currentCard.remId)
+      setChildDrafts(items.map((item) => ({ ...item, originalText: item.text })))
+    } else {
+      setChildDrafts([])
+    }
+    setEditing(true)
+  }, [currentRem, currentCard, allRems])
+
   const handleSaveEdit = useCallback(async () => {
     if (!currentRem) return
-    await updateRemContent(currentRem.id, editDraft)
+    if (editDraft !== currentRem.content) {
+      await updateRemContent(currentRem.id, editDraft)
+    }
+    for (const draft of childDrafts) {
+      if (draft.text !== draft.originalText) {
+        await updateRemContent(draft.remId, draft.text)
+      }
+    }
     setEditing(false)
+    setChildDrafts([])
     showToast('Bullet saved')
-  }, [currentRem, editDraft, showToast])
+  }, [currentRem, editDraft, childDrafts, showToast])
 
   const editHasCardSyntax = useMemo(() => {
     if (!currentCard) return true
@@ -607,7 +708,7 @@ export function ReviewView({
     }
     const delim = extractCardDelimiter(trimmed)
     if (!delim) return false
-    if (currentCard.cardType === 'multiline') return delim.isMultiline
+    if (isChildCardType(currentCard.cardType)) return delim.isMultiline
     return !delim.isMultiline
   }, [currentCard, editDraft])
 
@@ -643,14 +744,17 @@ export function ReviewView({
 
       if (e.key.toLowerCase() === 'e') {
         e.preventDefault()
-        setEditDraft(currentRem?.content ?? '')
-        setEditing(true)
+        openInPlaceEditor()
         return
       }
 
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault()
-        revealAnswer()
+        if (supportsStepReveal && !e.shiftKey) {
+          revealNextOrderedStep()
+        } else {
+          revealAnswer()
+        }
         return
       }
 
@@ -665,13 +769,15 @@ export function ReviewView({
   }, [
     editing,
     currentCard,
-    currentRem,
     revealed,
+    supportsStepReveal,
     handleRequestExit,
     handleGoBack,
     handleBury,
     handleRate,
+    openInPlaceEditor,
     revealAnswer,
+    revealNextOrderedStep,
   ])
 
   const scopeTitle = useMemo(() => {
@@ -932,7 +1038,7 @@ export function ReviewView({
 
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5">
-                      {currentCard.cardType}
+                      {formatCardTypeLabel(currentCard)}
                     </span>
                     <Button
                       variant="ghost"
@@ -947,8 +1053,7 @@ export function ReviewView({
                           }
                           return
                         }
-                        setEditDraft(currentRem?.content ?? '')
-                        setEditing(true)
+                        openInPlaceEditor()
                       }}
                     >
                       <Pencil className="size-4 sm:size-3.5" />
@@ -983,12 +1088,42 @@ export function ReviewView({
                       aria-label="Edit flashcard source bullet"
                       className="w-full rounded-md border bg-background p-3 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                     />
+                    {childDrafts.length > 0 && (
+                      <div className="space-y-1.5 rounded-md border bg-muted/25 p-2.5">
+                        <div className="text-[11px] font-medium text-muted-foreground">
+                          Child Items ({childDrafts.length})
+                        </div>
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                          {childDrafts.map((child, idx) => (
+                            <div
+                              key={child.remId}
+                              style={{ paddingLeft: `${child.depth * 14}px` }}
+                            >
+                              <input
+                                value={child.text}
+                                onChange={(e) =>
+                                  setChildDrafts((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, text: e.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                                aria-label={`Child bullet ${idx + 1}`}
+                                className="w-full rounded border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {!editHasCardSyntax && (
                       <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
                         <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
                         <span>
-                          {currentCard.cardType === 'multiline'
-                            ? 'Keep ::: (or ↓) at the end. Multiline answers are edited in child bullets.'
+                          {isChildCardType(currentCard.cardType)
+                            ? 'Keep a child-card delimiter (:::, >>>, <<<, <>>, ::*, ::1) on the prompt bullet.'
                             : currentCard.cardType === 'cloze'
                               ? 'Keep {{c1::...}} around the answer so this stays a cloze card.'
                               : 'Keep a delimiter (::, >>, <<, <>) so this stays a flashcard.'}
@@ -1077,21 +1212,66 @@ export function ReviewView({
                       </div>
                     ) : (
                       <>
-                        <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                          <CardFormattedBody text={currentCard.prompt} />
-                        </div>
+                        {isChildCardType(currentCard.cardType) &&
+                        currentCard.direction === 'reverse' ? (
+                          <div className="space-y-2.5">
+                            <div className="text-xs font-medium text-muted-foreground">
+                              Recall the parent concept for these items:
+                            </div>
+                            <div className="text-base sm:text-lg font-medium leading-relaxed">
+                              <StructuredCardList
+                                items={currentCard.items}
+                                fallbackText={currentCard.prompt}
+                                variant={currentCard.cardType}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
+                              <CardFormattedBody text={currentCard.prompt} />
+                            </div>
+                            {isChildCardType(currentCard.cardType) &&
+                              structuredItemCount > 0 && (
+                                <div className="text-xs text-muted-foreground">
+                                  {currentCard.cardType === 'ordered_list'
+                                    ? `Ordered sequence · ${orderedTotalSteps} steps`
+                                    : currentCard.cardType === 'list'
+                                      ? `Unordered list · ${structuredItemCount} ${structuredItemCount === 1 ? 'item' : 'items'}`
+                                      : structuredItemCount > 1
+                                        ? `Multiline · ${structuredItemCount} points`
+                                        : null}
+                                </div>
+                              )}
+                          </div>
+                        )}
+
+                        {supportsStepReveal && !revealed && (
+                          <div className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                            <StructuredCardList
+                              items={currentCard.items}
+                              fallbackText={currentCard.answer}
+                              variant="ordered_list"
+                              revealedStepCount={orderedRevealCount}
+                            />
+                          </div>
+                        )}
 
                         {revealed && (
                           <div
                             ref={answerSectionRef}
                             className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
                           >
-                            <CardFormattedBody
-                              text={currentCard.answer}
-                              isMultilineAnswer={
-                                currentCard.cardType === 'multiline'
-                              }
-                            />
+                            {isChildCardType(currentCard.cardType) &&
+                            currentCard.direction === 'forward' ? (
+                              <StructuredCardList
+                                items={currentCard.items}
+                                fallbackText={currentCard.answer}
+                                variant={currentCard.cardType}
+                              />
+                            ) : (
+                              <CardFormattedBody text={currentCard.answer} />
+                            )}
                           </div>
                         )}
                       </>
@@ -1106,15 +1286,39 @@ export function ReviewView({
             {!editing && (
               <div className="shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:border-t-0 sm:bg-transparent sm:p-0 space-y-3">
                 {!revealed ? (
-                  <Button
-                    className="w-full h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
-                    onClick={revealAnswer}
-                  >
-                    {t(settings.language, 'review.showAnswer')}
-                    <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
-                      Space
-                    </kbd>
-                  </Button>
+                  supportsStepReveal ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        className="flex-1 h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                        onClick={revealNextOrderedStep}
+                      >
+                        {orderedRevealCount === 0
+                          ? `Reveal Step 1 of ${orderedTotalSteps}`
+                          : `Reveal Step ${orderedRevealCount + 1} of ${orderedTotalSteps}`}
+                        <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
+                          Space
+                        </kbd>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium shrink-0"
+                        title="Reveal all remaining steps (Shift+Space)"
+                        onClick={revealAnswer}
+                      >
+                        Reveal All
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      className="w-full h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                      onClick={revealAnswer}
+                    >
+                      {t(settings.language, 'review.showAnswer')}
+                      <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
+                        Space
+                      </kbd>
+                    </Button>
+                  )
                 ) : (
                   <div className="grid grid-cols-4 gap-1.5 sm:gap-2 study-reveal-enter">
                     {ratingOptions.map((opt) => {

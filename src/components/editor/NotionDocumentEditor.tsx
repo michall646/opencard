@@ -654,14 +654,20 @@ export function NotionDocumentEditor({
       if (
         cmd.id === 'card-forward' ||
         cmd.id === 'card-bidi' ||
-        cmd.id === 'card-multi'
+        cmd.id === 'card-multi' ||
+        cmd.id === 'card-list' ||
+        cmd.id === 'card-ordered-list'
       ) {
         const op =
           cmd.id === 'card-forward'
             ? '::'
             : cmd.id === 'card-bidi'
               ? '<>'
-              : ':::'
+              : cmd.id === 'card-list'
+                ? '::*'
+                : cmd.id === 'card-ordered-list'
+                  ? '::1'
+                  : ':::'
         editor
           .chain()
           .focus()

@@ -170,4 +170,24 @@ describe('tiptapCodec', () => {
     const blockDoc = remContentToTipTapDoc('![Anatomy|480](media:img1)')
     expect(blockDoc.content?.[0]?.type).toBe('imageBlock')
   })
+
+  it('round-trips directional multiline, unordered list, and ordered list delimiters', () => {
+    const samples = [
+      'Concept :::',
+      'Concept >>>',
+      'Concept <<<',
+      'Concept <>>',
+      'Set ::*',
+      'Set <<*',
+      'Set <>*',
+      'Sequence ::1',
+      'Sequence <<1',
+      'Sequence <>1',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+  })
 })

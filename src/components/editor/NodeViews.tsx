@@ -9,19 +9,27 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
   GripVertical,
   Link2,
+  List,
+  ListOrdered,
   Plus,
   Trash2,
 } from 'lucide-react'
 import type { BlockDropPlacement } from '@/components/editor/outlinerCommands'
 import { useEditorHost } from '@/components/editor/useEditorHost'
 import { FormattedText } from '@/components/FormattedText'
-import type { CardOperator } from '@/lib/cardParser'
+import {
+  getOperatorCardKind,
+  isChildCardOperator,
+  type CardOperator,
+} from '@/lib/cardParser'
 import { getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { HighlightColor, Rem } from '@/types/domain'
@@ -42,7 +50,15 @@ function findAncestorRemId(props: NodeViewProps): string | null {
   return null
 }
 
-type CardDirectionKind = 'forward' | 'reverse' | 'bidirectional' | 'multiline'
+type CardDirectionKind =
+  | 'forward'
+  | 'reverse'
+  | 'bidirectional'
+  | 'multiline'
+  | 'multiline_reverse'
+  | 'multiline_bidi'
+  | 'list'
+  | 'ordered_list'
 
 function DisabledDirectionIcon({
   direction,
@@ -105,6 +121,39 @@ function DisabledDirectionIcon({
             <path d="m19 12-7 7-7-7" />
           </>
         )}
+        {direction === 'multiline_reverse' && (
+          <>
+            <path d="M12 19V5" />
+            <path d="m5 12 7-7 7 7" />
+          </>
+        )}
+        {direction === 'multiline_bidi' && (
+          <>
+            <path d="M12 4v16" />
+            <path d="m8 8 4-4 4 4" />
+            <path d="m16 16-4 4-4-4" />
+          </>
+        )}
+        {direction === 'list' && (
+          <>
+            <path d="M8 6h13" />
+            <path d="M8 12h13" />
+            <path d="M8 18h13" />
+            <path d="M3 6h.01" />
+            <path d="M3 12h.01" />
+            <path d="M3 18h.01" />
+          </>
+        )}
+        {direction === 'ordered_list' && (
+          <>
+            <path d="M10 6h11" />
+            <path d="M10 12h11" />
+            <path d="M10 18h11" />
+            <path d="M4 6h1v4" />
+            <path d="M4 10h2" />
+            <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+          </>
+        )}
       </g>
       <line x1="4" y1="4" x2="20" y2="20" data-disabled-strike="" />
     </svg>
@@ -118,24 +167,76 @@ export function CardDelimiterView(props: NodeViewProps) {
   const isSuspended = cards.length > 0 && cards.every((c) => c.suspended)
   const op = (props.node.attrs.operator as CardOperator) || '::'
 
-  const isMultiline = op === ':::' || op === '↓'
-  const isReverse = op === '<<' || op === '←' || op === '⇐'
-  const isBidi = op === '<>' || op === '↔' || op === '⇔'
-  const directionLabel: CardDirectionKind = isMultiline
-    ? 'multiline'
-    : isReverse
-      ? 'reverse'
-      : isBidi
-        ? 'bidirectional'
-        : 'forward'
+  const cardKind = getOperatorCardKind(op)
+  const isChildCard = isChildCardOperator(op)
+  const childCount =
+    isChildCard && remId
+      ? host.allRems.filter(
+          (r) =>
+            r.deletedAt === null &&
+            r.parentId === remId &&
+            r.type === 'bullet' &&
+            r.content.trim().length > 0,
+        ).length
+      : 0
 
-  const Icon = isMultiline
-    ? ArrowDown
-    : isReverse
-      ? ArrowLeft
-      : isBidi
-        ? ArrowLeftRight
-        : ArrowRight
+  const isReverse =
+    op === '<<' ||
+    op === '←' ||
+    op === '⇐' ||
+    op === '<<<' ||
+    op === '↑' ||
+    op === '<<*' ||
+    op === '<<1'
+  const isBidi =
+    op === '<>' ||
+    op === '↔' ||
+    op === '⇔' ||
+    op === '<>>' ||
+    op === '↕' ||
+    op === '<>*' ||
+    op === '<>1'
+
+  const directionLabel: CardDirectionKind =
+    cardKind === 'list'
+      ? 'list'
+      : cardKind === 'ordered_list'
+        ? 'ordered_list'
+        : cardKind === 'multiline'
+          ? isReverse
+            ? 'multiline_reverse'
+            : isBidi
+              ? 'multiline_bidi'
+              : 'multiline'
+          : isReverse
+            ? 'reverse'
+            : isBidi
+              ? 'bidirectional'
+              : 'forward'
+
+  const Icon =
+    cardKind === 'list'
+      ? List
+      : cardKind === 'ordered_list'
+        ? ListOrdered
+        : cardKind === 'multiline'
+          ? isReverse
+            ? ArrowUp
+            : isBidi
+              ? ArrowUpDown
+              : ArrowDown
+          : isReverse
+            ? ArrowLeft
+            : isBidi
+              ? ArrowLeftRight
+              : ArrowRight
+
+  const kindDescription =
+    cardKind === 'list'
+      ? `unordered list${isReverse ? ' (reverse)' : isBidi ? ' (bidirectional)' : ''}`
+      : cardKind === 'ordered_list'
+        ? `ordered list${isReverse ? ' (reverse)' : isBidi ? ' (bidirectional)' : ''}`
+        : directionLabel
 
   return (
     <NodeViewWrapper
@@ -148,15 +249,16 @@ export function CardDelimiterView(props: NodeViewProps) {
         data-card-delimiter-btn=""
         data-suspended={isSuspended ? 'true' : 'false'}
         data-direction={directionLabel}
+        data-card-kind={cardKind}
         aria-label={
           isSuspended
-            ? `Disabled ${directionLabel} card delimiter`
-            : `${directionLabel} card delimiter`
+            ? `Disabled ${kindDescription} card delimiter`
+            : `${kindDescription} card delimiter`
         }
         title={
           isSuspended
-            ? `Card disabled (${directionLabel}) — click to configure`
-            : `Click to configure card direction (${directionLabel}) or disable`
+            ? `Card disabled (${kindDescription}) — click to configure`
+            : `Click to configure card type/direction (${kindDescription}) or disable`
         }
         onMouseDown={(e) => {
           e.preventDefault()
@@ -169,7 +271,7 @@ export function CardDelimiterView(props: NodeViewProps) {
           host.onOpenCardConfig(remId, e.currentTarget.getBoundingClientRect())
         }}
         className={cn(
-          'inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
+          'inline-flex items-center justify-center gap-1 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
           props.selected && 'ring-2 ring-primary/60',
           isSuspended
             ? 'border-dashed border-muted-foreground/45 bg-transparent text-muted-foreground hover:border-muted-foreground/80 hover:bg-muted/40 hover:text-foreground'
@@ -180,6 +282,17 @@ export function CardDelimiterView(props: NodeViewProps) {
           <DisabledDirectionIcon direction={directionLabel} />
         ) : (
           <Icon className="size-3.5" />
+        )}
+        {(cardKind === 'list' || cardKind === 'ordered_list') && isReverse && (
+          <ArrowLeft className="size-2.5 opacity-80" />
+        )}
+        {(cardKind === 'list' || cardKind === 'ordered_list') && isBidi && (
+          <ArrowLeftRight className="size-2.5 opacity-80" />
+        )}
+        {isChildCard && childCount > 0 && (
+          <span className="text-[10px] font-medium tabular-nums leading-none opacity-85">
+            {childCount}
+          </span>
         )}
       </button>
     </NodeViewWrapper>

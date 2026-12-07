@@ -1,5 +1,9 @@
 import type { JSONContent } from '@tiptap/core'
-import { extractEditorCardDelimiter, type CardOperator } from '@/lib/cardParser'
+import {
+  extractEditorCardDelimiter,
+  isChildCardOperator,
+  type CardOperator,
+} from '@/lib/cardParser'
 import { formatInlineHighlight } from '@/lib/highlights'
 import { formatImageAltAndWidth } from '@/lib/media'
 import {
@@ -493,7 +497,7 @@ export function serializeTipTapInline(nodes: JSONContent[] = []): string {
   const left = serializeNonDelimiterRun(nodes.slice(0, delimIdx)).trimEnd()
   const right = serializeNonDelimiterRun(nodes.slice(delimIdx + 1)).trimStart()
 
-  if (op === ':::' || op === '↓') {
+  if (isChildCardOperator(op)) {
     return right ? `${left} ${op} ${right}` : `${left} ${op}`
   }
 

@@ -1,5 +1,5 @@
 import { db } from '@/db/database'
-import { parseRemToCards } from '@/lib/cardParser'
+import { extractCardDelimiter, parseRemToCards } from '@/lib/cardParser'
 import { shuffleArray } from '@/lib/examEngine'
 import { selectDailyExamCards } from '@/lib/examScheduler'
 import {
@@ -132,15 +132,55 @@ export function findSoonestExamForRem(
   return null
 }
 
+const CHILD_CARD_TYPES = new Set(['multiline', 'list', 'ordered_list'])
+
+async function collectActiveSubtreeRems(rootId: string): Promise<Rem[]> {
+  const result: Rem[] = []
+  const visited = new Set<string>([rootId])
+  let frontier: string[] = [rootId]
+
+  while (frontier.length > 0) {
+    const frontierSet = new Set(frontier)
+    const batch = sortRems(
+      await db.rems
+        .filter(
+          (r) =>
+            r.deletedAt === null &&
+            r.parentId !== null &&
+            frontierSet.has(r.parentId),
+        )
+        .toArray(),
+    )
+    const nextFrontier: string[] = []
+    for (const child of batch) {
+      if (visited.has(child.id)) continue
+      visited.add(child.id)
+      result.push(child)
+      nextFrontier.push(child.id)
+    }
+    frontier = nextFrontier
+  }
+
+  return result
+}
+
 export async function syncCardsForRem(remId: string): Promise<void> {
   const rem = await db.rems.get(remId)
   if (!rem) return
 
-  const children = sortRems(
-    await db.rems
-      .filter((r) => r.deletedAt === null && r.parentId === remId)
-      .toArray(),
-  )
+  let children: Rem[] = []
+  if (rem.deletedAt === null && rem.type === 'bullet') {
+    const delim = extractCardDelimiter(rem.content)
+    if (delim?.isMultiline) {
+      children = await collectActiveSubtreeRems(remId)
+    } else {
+      children = sortRems(
+        await db.rems
+          .filter((r) => r.deletedAt === null && r.parentId === remId)
+          .toArray(),
+      )
+    }
+  }
 
   const specs = rem.deletedAt === null ? parseRemToCards(rem, children) : []
   const existingCards = await db.cards
@@ -163,23 +203,39 @@ export async function syncCardsForRem(remId: string): Promise<void> {
   await db.transaction('rw', db.cards, async () => {
     for (const spec of specs) {
       const key = cardSpecKey(spec)
-      const existing = existingByKey.get(key)
+      let existing = existingByKey.get(key)
+      if (!existing && CHILD_CARD_TYPES.has(spec.cardType)) {
+        existing = existingCards.find(
+          (c) =>
+            !matchedIds.has(c.id) &&
+            CHILD_CARD_TYPES.has(c.cardType) &&
+            c.direction === spec.direction,
+        )
+      }
       const nextOcclusion = spec.occlusion ?? null
+      const nextItems = spec.items ?? null
 
       if (existing) {
         matchedIds.add(existing.id)
         const occlusionChanged =
           JSON.stringify(existing.occlusion ?? null) !==
           JSON.stringify(nextOcclusion)
+        const itemsChanged =
+          JSON.stringify(existing.items ?? null) !==
+          JSON.stringify(nextItems)
         if (
+          existing.cardType !== spec.cardType ||
           existing.prompt !== spec.prompt ||
           existing.answer !== spec.answer ||
           occlusionChanged ||
+          itemsChanged ||
           existing.deletedAt !== null
         ) {
           await db.cards.update(existing.id, {
+            cardType: spec.cardType,
             prompt: spec.prompt,
             answer: spec.answer,
+            items: nextItems,
             occlusion: nextOcclusion,
             deletedAt: null,
             updatedHlc: hlc,
@@ -195,6 +251,7 @@ export async function syncCardsForRem(remId: string): Promise<void> {
           clozeIndex: spec.clozeIndex,
           prompt: spec.prompt,
           answer: spec.answer,
+          ...(nextItems ? { items: nextItems } : {}),
           ...(nextOcclusion ? { occlusion: nextOcclusion } : {}),
           ...initial,
           suspended: preserveSuspended,

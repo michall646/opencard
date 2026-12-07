@@ -1,6 +1,18 @@
 export type RemType = 'folder' | 'document' | 'bullet' | 'portal'
 
-export type CardType = 'basic' | 'multiline' | 'cloze' | 'image_occlusion'
+export type CardType =
+  | 'basic'
+  | 'multiline'
+  | 'list'
+  | 'ordered_list'
+  | 'cloze'
+  | 'image_occlusion'
+
+export interface StructuredCardItem {
+  remId: string
+  text: string
+  depth: number
+}
 
 export type ImageOcclusionMode = 'hide_all_guess_one' | 'hide_one_guess_one'
 
@@ -89,6 +101,7 @@ export interface Card {
   clozeIndex: number | null
   prompt: string
   answer: string
+  items?: StructuredCardItem[] | null
   occlusion?: CardOcclusionMeta | null
   fsrsState: FsrsCardState
   stability: number

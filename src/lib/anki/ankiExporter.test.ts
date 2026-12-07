@@ -163,4 +163,33 @@ describe('ankiExporter', () => {
       tags: ['einstein'],
     })
   })
+
+  it('exports list and ordered_list bidirectional/forward cards cleanly', () => {
+    const doc = makeRem({ id: 'd1', type: 'document', content: 'Bio' })
+    const bOrdered = makeRem({ id: 'b1', parentId: 'd1', content: 'Mitosis <>1' })
+    const cFwd = makeCard({
+      id: 'cf',
+      remId: 'b1',
+      cardType: 'ordered_list',
+      direction: 'forward',
+      prompt: 'Mitosis',
+      answer: 'Prophase\nMetaphase',
+    })
+    const cRev = makeCard({
+      id: 'cr',
+      remId: 'b1',
+      cardType: 'ordered_list',
+      direction: 'reverse',
+      prompt: 'Prophase\nMetaphase',
+      answer: 'Mitosis',
+    })
+
+    const res = exportCardsToAnkiDelimited({
+      allRems: [doc, bOrdered],
+      allCards: [cFwd, cRev],
+      format: 'tsv',
+    })
+    expect(res.cardCount).toBe(2)
+    expect(res.content).toContain('Basic (and reversed card)\tBio\tMitosis\t1. Prophase<br>2. Metaphase')
+  })
 })

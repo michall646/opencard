@@ -57,14 +57,15 @@ export const CardDelimiterNode = Node.create({
   addInputRules() {
     return [
       new InputRule({
-        find: /\s?(:::|↓)$/,
+        find: /\s?(:::|>>>|<<<|<>>|::\*|<<\*|<>\*|::1\.?|<<1\.?|<>1\.?|↓|↑|↕)$/,
         handler: ({ state, range, match }) => {
           const $from = state.doc.resolve(range.from)
           if ($from.parent.type.name === 'codeBlock') return null
           if ($from.parentOffset === 0) return null
           if (parentHasDelimiter($from.parent)) return null
 
-          const op = match[1] as CardOperator
+          const rawOp = match[1].replace(/1\.$/, '1')
+          const op = rawOp as CardOperator
           state.tr.replaceWith(
             range.from,
             range.to,
