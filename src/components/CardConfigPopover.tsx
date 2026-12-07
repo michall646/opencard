@@ -28,6 +28,9 @@ function getCardLabel(card: Card, idx: number): string {
   if (card.cardType === 'cloze') {
     return `Cloze ${card.clozeIndex ?? idx + 1}`
   }
+  if (card.cardType === 'image_occlusion') {
+    return `Occlusion c${card.clozeIndex ?? idx + 1}`
+  }
   return card.direction === 'reverse' ? 'Reverse' : 'Forward'
 }
 

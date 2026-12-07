@@ -164,17 +164,23 @@ export async function syncCardsForRem(remId: string): Promise<void> {
     for (const spec of specs) {
       const key = cardSpecKey(spec)
       const existing = existingByKey.get(key)
+      const nextOcclusion = spec.occlusion ?? null
 
       if (existing) {
         matchedIds.add(existing.id)
+        const occlusionChanged =
+          JSON.stringify(existing.occlusion ?? null) !==
+          JSON.stringify(nextOcclusion)
         if (
           existing.prompt !== spec.prompt ||
           existing.answer !== spec.answer ||
+          occlusionChanged ||
           existing.deletedAt !== null
         ) {
           await db.cards.update(existing.id, {
             prompt: spec.prompt,
             answer: spec.answer,
+            occlusion: nextOcclusion,
             deletedAt: null,
             updatedHlc: hlc,
           })
@@ -189,6 +195,7 @@ export async function syncCardsForRem(remId: string): Promise<void> {
           clozeIndex: spec.clozeIndex,
           prompt: spec.prompt,
           answer: spec.answer,
+          ...(nextOcclusion ? { occlusion: nextOcclusion } : {}),
           ...initial,
           suspended: preserveSuspended,
           updatedHlc: hlc,

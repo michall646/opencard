@@ -7,6 +7,7 @@ import {
   swapCardSides,
 } from '@/lib/cardParser'
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
+import { normalizeOcclusionData } from '@/lib/imageOcclusion'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import type { FlattenedTipTapRem } from '@/lib/tiptapCodec'
 import {
@@ -31,6 +32,7 @@ import {
 import type {
   CardDirection,
   HighlightColor,
+  ImageOcclusionData,
   Rem,
   RemReference,
   RemType,
@@ -380,6 +382,27 @@ export async function updateRemContent(id: string, content: string): Promise<voi
       await syncCardsForRem(existing.parentId)
     }
     await syncRefsForRem(id)
+  }
+}
+
+export async function updateRemOcclusion(
+  remId: string,
+  occlusion: ImageOcclusionData | null,
+): Promise<void> {
+  const existing = await db.rems.get(remId)
+  if (!existing) return
+
+  const normalized = occlusion ? normalizeOcclusionData(occlusion) : null
+  const nextOcclusion =
+    normalized && normalized.masks.length > 0 ? normalized : null
+
+  await db.rems.update(remId, {
+    occlusion: nextOcclusion,
+    updatedHlc: nextHlc(),
+  })
+
+  if (existing.type === 'bullet') {
+    await syncCardsForRem(remId)
   }
 }
 

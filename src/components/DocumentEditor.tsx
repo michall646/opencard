@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { ImageOcclusionModal } from '@/components/editor/ImageOcclusionModal'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { Button } from '@/components/ui/button'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
@@ -127,6 +128,11 @@ export function DocumentEditor({
   } | null>(null)
   const [portalPickerOpen, setPortalPickerOpen] = useState(false)
   const [portalSearch, setPortalSearch] = useState('')
+  const [occlusionTarget, setOcclusionTarget] = useState<{
+    remId: string
+    imageSrc: string
+    imageAlt?: string
+  } | null>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [findState, setFindState] = useState<{
     open: boolean
@@ -400,6 +406,12 @@ export function DocumentEditor({
   const configRem = configPopover
     ? allRems.find(
         (r) => r.id === configPopover.remId && r.deletedAt === null,
+      ) ?? null
+    : null
+
+  const occlusionRem = occlusionTarget
+    ? allRems.find(
+        (r) => r.id === occlusionTarget.remId && r.deletedAt === null,
       ) ?? null
     : null
 
@@ -701,6 +713,9 @@ export function DocumentEditor({
               )
             }
             onOpenPortalPicker={() => setPortalPickerOpen(true)}
+            onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
+              setOcclusionTarget({ remId, imageSrc, imageAlt })
+            }
             onSelectTag={onSelectTag}
           />
 
@@ -761,6 +776,17 @@ export function DocumentEditor({
             onStudyThisRem={(id) => onStudyScope(id, true)}
           />
         </div>
+      )}
+
+      {occlusionTarget && (
+        <ImageOcclusionModal
+          key={`${occlusionTarget.remId}-${occlusionTarget.imageSrc}`}
+          remId={occlusionTarget.remId}
+          imageSrc={occlusionTarget.imageSrc}
+          imageAlt={occlusionTarget.imageAlt}
+          initialOcclusion={occlusionRem?.occlusion ?? null}
+          onClose={() => setOcclusionTarget(null)}
+        />
       )}
     </div>
   )

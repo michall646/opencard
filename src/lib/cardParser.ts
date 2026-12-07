@@ -1,9 +1,15 @@
+import { buildOcclusionCardSpecs } from '@/lib/imageOcclusion'
 import {
   findNextClozeMatch,
   maskClozeSpans,
   maskMathSpans,
 } from '@/lib/math'
-import type { CardDirection, CardType, Rem } from '@/types/domain'
+import type {
+  CardDirection,
+  CardOcclusionMeta,
+  CardType,
+  Rem,
+} from '@/types/domain'
 
 export interface ParsedCardSpec {
   cardType: CardType
@@ -11,6 +17,7 @@ export interface ParsedCardSpec {
   clozeIndex: number | null
   prompt: string
   answer: string
+  occlusion?: CardOcclusionMeta | null
 }
 
 function renderClozePrompt(text: string, targetIndex: number): string {
@@ -238,19 +245,21 @@ export function swapCardSides(content: string): string {
 
 export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec[] {
   if (rem.deletedAt !== null || rem.type !== 'bullet') return []
+
+  const occlusionSpecs = buildOcclusionCardSpecs(rem)
   const content = rem.content.trim()
-  if (!content) return []
+  if (!content) return occlusionSpecs
 
   const clozeCards = parseClozeCards(content)
   if (clozeCards.length > 0) {
-    return clozeCards
+    return [...clozeCards, ...occlusionSpecs]
   }
 
   const delim = extractCardDelimiter(content)
-  if (!delim) return []
+  if (!delim) return occlusionSpecs
 
   const cleanLeft = delim.left.replace(BLOCK_PREFIX_STRIP_REGEX, '').trim()
-  if (!cleanLeft) return []
+  if (!cleanLeft) return occlusionSpecs
 
   if (delim.isMultiline) {
     const nonEmptyChildren = childRems
@@ -258,7 +267,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
       .map((c) => c.content.trim().replace(BLOCK_PREFIX_STRIP_REGEX, '').trim())
       .filter(Boolean)
 
-    if (nonEmptyChildren.length === 0) return []
+    if (nonEmptyChildren.length === 0) return occlusionSpecs
     return [
       {
         cardType: 'multiline',
@@ -267,6 +276,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         prompt: cleanLeft,
         answer: nonEmptyChildren.join('\n'),
       },
+      ...occlusionSpecs,
     ]
   }
 
@@ -286,6 +296,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         prompt: delim.right,
         answer: cleanLeft,
       },
+      ...occlusionSpecs,
     ]
   }
 
@@ -298,6 +309,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         prompt: delim.right,
         answer: cleanLeft,
       },
+      ...occlusionSpecs,
     ]
   }
 
@@ -309,5 +321,6 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
       prompt: cleanLeft,
       answer: delim.right,
     },
+    ...occlusionSpecs,
   ]
 }

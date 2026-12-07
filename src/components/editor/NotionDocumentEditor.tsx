@@ -52,6 +52,7 @@ interface NotionDocumentEditorProps {
   onOpenReference: (title: string) => void
   onOpenCardConfig: (remId: string, anchorRect: DOMRect) => void
   onOpenPortalPicker: () => void
+  onOpenOcclusionEditor?: (remId: string, imageSrc: string, imageAlt?: string) => void
   onSelectTag?: (tag: string) => void
 }
 
@@ -84,6 +85,7 @@ export function NotionDocumentEditor({
   onOpenReference,
   onOpenCardConfig,
   onOpenPortalPicker,
+  onOpenOcclusionEditor,
   onSelectTag,
 }: NotionDocumentEditorProps) {
   const extensions = useMemo(() => createNotionExtensions(), [])
@@ -808,6 +810,7 @@ export function NotionDocumentEditor({
           void softDeleteRem(remId)
         }
       },
+      onOpenOcclusionEditor,
     }),
     [
       allRems,
@@ -816,6 +819,7 @@ export function NotionDocumentEditor({
       onOpenCardConfig,
       onOpenReference,
       onZoomRem,
+      onOpenOcclusionEditor,
       editor,
     ],
   )
