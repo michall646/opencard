@@ -1,59 +1,51 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
-  Ban,
   BookOpen,
   ChevronDown,
-  ChevronRight,
-  CornerDownRight,
+  ChevronUp,
   Download,
   FileText,
   Hash,
-  IndentDecrease,
-  IndentIncrease,
-  Layers,
-  Link2,
-  Plus,
-  Trash2,
-  ZoomIn,
+  Search,
+  X,
 } from 'lucide-react'
-import { BulletContent } from '@/components/BulletContent'
-import { BulletTextInput } from '@/components/BulletTextInput'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
+import { ExamIndicator } from '@/components/ExamIndicator'
+import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { Button } from '@/components/ui/button'
+import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
 import {
   createRem,
-  indentRem,
-  insertOutlinePaste,
-  moveRemByOffset,
   openOrCreateDocumentByTitle,
-  outdentRem,
-  softDeleteRem,
-  toggleRemCollapsed,
   updateRemContent,
 } from '@/db/remRepository'
+import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
   exportRemTreeToMarkdown,
   exportWorkspaceToJson,
   exportWorkspaceToMarkdown,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
-import { parseOutlinePaste } from '@/lib/pasteParser'
-import { findBacklinks } from '@/lib/referenceParser'
 import { t } from '@/lib/i18n'
+import { findBacklinks } from '@/lib/referenceParser'
 import type { AppSettings } from '@/lib/settingsStore'
-import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
+import { buildBreadcrumbs, collectSubtreeIds, sortRems } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, ExamPlan, Rem } from '@/types/domain'
+import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
 interface DocumentEditorProps {
   allRems: Rem[]
   allCards: Card[]
   examPlans: ExamPlan[]
+  reviewLogs: ReviewLog[]
+  pomoLogs?: PomodoroLog[]
   settings: AppSettings
   activeRemId: string | null
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean) => void
+  onStudyExamPlan: (plan: ExamPlan) => void
+  onOpenExam: () => void
+  onSelectTag?: (tag: string) => void
 }
 
 function DocumentTitleInput({
@@ -119,23 +111,50 @@ export function DocumentEditor({
   allRems,
   allCards,
   examPlans,
+  reviewLogs,
+  pomoLogs = [],
   settings,
   activeRemId,
   onSelectRem,
   onStudyScope,
+  onStudyExamPlan,
+  onOpenExam,
+  onSelectTag,
 }: DocumentEditorProps) {
-  const [focusedBulletId, setFocusedBulletId] = useState<string | null>(null)
-  const [cursorEndTargetId, setCursorEndTargetId] = useState<string | null>(null)
-  const [configRemId, setConfigRemId] = useState<string | null>(null)
+  const [configPopover, setConfigPopover] = useState<{
+    remId: string
+    rect: DOMRect
+  } | null>(null)
   const [portalPickerOpen, setPortalPickerOpen] = useState(false)
   const [portalSearch, setPortalSearch] = useState('')
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
-  const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const [findState, setFindState] = useState<{
+    open: boolean
+    remId: string | null
+  }>({ open: false, remId: null })
+  const [findQuery, setFindQuery] = useState('')
+  const [findMatchIdx, setFindMatchIdx] = useState(0)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const editorAreaRef = useRef<HTMLDivElement>(null)
+  const [now, setNow] = useState(() => Date.now())
 
-  const remById = useMemo(
-    () => new Map(allRems.map((r) => [r.id, r])),
-    [allRems],
-  )
+  useEffect(() => {
+    const refresh = () => setNow(Date.now())
+    const id = window.setInterval(refresh, 30_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setNow(Date.now()), 0)
+    return () => window.clearTimeout(id)
+  }, [activeRemId, allCards, examPlans, reviewLogs])
 
   const cardsByRem = useMemo(() => {
     const map = new Map<string, Card[]>()
@@ -149,8 +168,70 @@ export function DocumentEditor({
   }, [allCards])
 
   const activeRem = useMemo(
-    () => allRems.find((r) => r.id === activeRemId && r.deletedAt === null) ?? null,
+    () =>
+      allRems.find((r) => r.id === activeRemId && r.deletedAt === null) ?? null,
     [allRems, activeRemId],
+  )
+
+  const activeExamPlans = useMemo(
+    () => examPlans.filter((p) => p.isActive),
+    [examPlans],
+  )
+
+  const docActiveCards = useMemo(
+    () => (activeRem ? getCardsInScope(allRems, allCards, [activeRem.id]) : []),
+    [activeRem, allRems, allCards],
+  )
+
+  const docSuspendedCount = useMemo(() => {
+    if (!activeRem) return 0
+    const subtreeIds = new Set(collectSubtreeIds(allRems, activeRem.id))
+    let count = 0
+    for (const card of allCards) {
+      if (card.deletedAt === null && card.suspended && subtreeIds.has(card.remId)) {
+        count += 1
+      }
+    }
+    return count
+  }, [activeRem, allRems, allCards])
+
+  const docDueCards = useMemo(() => {
+    if (!activeRem) return []
+    return buildStudyQueue({
+      allRems,
+      allCards,
+      scopeRemId: activeRem.id,
+      activeExamPlans,
+      burySiblings: settings.scheduler.burySiblings,
+      dailyNewLimit: settings.scheduler.dailyNewLimit,
+      dailyReviewLimit: settings.scheduler.dailyReviewLimit,
+      reviewOrder: settings.scheduler.reviewOrder,
+      newReviewMix: settings.scheduler.newReviewMix,
+      dayStartHour: settings.scheduler.dayStartHour,
+      todayReviewLogs: reviewLogs,
+      now,
+    })
+  }, [
+    activeRem,
+    allRems,
+    allCards,
+    activeExamPlans,
+    settings.scheduler.burySiblings,
+    settings.scheduler.dailyNewLimit,
+    settings.scheduler.dailyReviewLimit,
+    settings.scheduler.reviewOrder,
+    settings.scheduler.newReviewMix,
+    settings.scheduler.dayStartHour,
+    reviewLogs,
+    now,
+  ])
+
+  const upcomingExams = useMemo(
+    () =>
+      activeRem
+        ? getUpcomingExamsForRem(activeRem.id, allRems, examPlans, now)
+        : [],
+    [activeRem, allRems, examPlans, now],
   )
 
   const breadcrumbs = useMemo(
@@ -177,91 +258,112 @@ export function DocumentEditor({
       .slice(0, 12)
   }, [allRems, activeRemId, portalSearch])
 
-  const visibleBulletOrder = useMemo(() => {
-    const order: string[] = []
+  const isFindOpen = findState.open && findState.remId === (activeRem?.id ?? null)
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase()
+    if (!activeRem || !q) return []
+
+    const childrenByParent = new Map<string, Rem[]>()
+    for (const rem of allRems) {
+      if (rem.deletedAt !== null || !rem.parentId) continue
+      const list = childrenByParent.get(rem.parentId) ?? []
+      list.push(rem)
+      childrenByParent.set(rem.parentId, list)
+    }
+
+    const ordered: Rem[] = []
     function walk(parentId: string) {
-      const children = getActiveChildren(allRems, parentId).filter(
-        (r) => r.type === 'bullet' || r.type === 'portal',
-      )
+      const children = sortRems(childrenByParent.get(parentId) ?? [])
       for (const child of children) {
         if (child.type === 'bullet') {
-          order.push(child.id)
-          if (!child.collapsed) {
-            walk(child.id)
-          }
+          ordered.push(child)
         }
+        walk(child.id)
       }
     }
-    if (activeRem) walk(activeRem.id)
-    return order
-  }, [allRems, activeRem])
+    walk(activeRem.id)
 
-  const handleRegisterRef = useCallback(
-    (id: string, el: HTMLTextAreaElement | null) => {
-      if (el) {
-        inputRefs.current.set(id, el)
-      } else {
-        inputRefs.current.delete(id)
+    return ordered.filter((r) => r.content.toLowerCase().includes(q))
+  }, [activeRem, allRems, findQuery])
+
+  const safeFindIdx =
+    findMatches.length > 0
+      ? ((findMatchIdx % findMatches.length) + findMatches.length) %
+        findMatches.length
+      : 0
+
+  useEffect(() => {
+    if (!activeRem) return
+    const targetRemId = activeRem.id
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setFindState({ open: true, remId: targetRemId })
+        window.setTimeout(() => {
+          findInputRef.current?.focus()
+          findInputRef.current?.select()
+        }, 0)
+        return
       }
-    },
-    [],
-  )
+      if (e.key === 'Escape' && isFindOpen) {
+        e.preventDefault()
+        setFindState({ open: false, remId: targetRemId })
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeRem, isFindOpen])
 
-  const handleFocusBullet = useCallback((id: string) => {
-    setFocusedBulletId(id)
-  }, [])
+  useEffect(() => {
+    const container = editorAreaRef.current
+    if (!container || !isFindOpen || findMatches.length === 0) return
 
-  const handleBlurBullet = useCallback((id: string) => {
-    setFocusedBulletId((cur) => (cur === id ? null : cur))
-    setCursorEndTargetId((cur) => (cur === id ? null : cur))
-  }, [])
+    const touched: HTMLElement[] = []
+    const matchIds = new Set(findMatches.map((m) => m.id))
+    const activeMatchId = findMatches[safeFindIdx]?.id ?? null
 
-  const handleCommitContent = useCallback(
-    (id: string, nextContent: string) => updateRemContent(id, nextContent),
-    [],
-  )
+    const blocks = container.querySelectorAll<HTMLElement>('[data-rem-id]')
+    for (const el of blocks) {
+      const remId = el.getAttribute('data-rem-id')
+      if (!remId || !matchIds.has(remId)) continue
+      if (remId === activeMatchId) {
+        el.classList.add('ring-1', 'ring-primary', 'bg-primary/15', 'rounded-md')
+        el.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      } else {
+        el.classList.add('bg-primary/10', 'rounded-md')
+      }
+      touched.push(el)
+    }
+
+    return () => {
+      for (const el of touched) {
+        el.classList.remove(
+          'ring-1',
+          'ring-primary',
+          'bg-primary/15',
+          'bg-primary/10',
+          'rounded-md',
+        )
+      }
+    }
+  }, [isFindOpen, findMatches, safeFindIdx])
 
   if (!activeRem) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 text-center text-muted-foreground">
         <div className="space-y-2 max-w-sm">
-          <p className="text-sm font-medium text-foreground">No document selected</p>
+          <p className="text-sm font-medium text-foreground">
+            No document selected
+          </p>
           <p className="text-xs">
             Pick a document from the sidebar, open Today&apos;s Note, or press{' '}
-            <kbd className="rounded border px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>.
+            <kbd className="rounded border px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>
+            .
           </p>
         </div>
       </div>
     )
-  }
-
-  const rootBullets = getActiveChildren(allRems, activeRem.id).filter(
-    (r) => r.type === 'bullet' || r.type === 'portal',
-  )
-
-  function focusBullet(id: string, cursorAtEnd = true) {
-    setCursorEndTargetId(cursorAtEnd ? id : null)
-    setFocusedBulletId(id)
-    window.requestAnimationFrame(() => {
-      const el = inputRefs.current.get(id)
-      if (el) {
-        el.focus()
-        if (cursorAtEnd) {
-          const len = el.value.length
-          el.setSelectionRange(len, len)
-        }
-      }
-    })
-  }
-
-  async function handleAddFirstBullet() {
-    if (!activeRem) return
-    const created = await createRem({
-      parentId: activeRem.id,
-      type: 'bullet',
-      content: '',
-    })
-    focusBullet(created.id, true)
   }
 
   async function handleInsertPortal(targetRem: Rem) {
@@ -281,324 +383,6 @@ export function DocumentEditor({
     onSelectRem(id)
   }
 
-  async function handleKeyDown(
-    e: React.KeyboardEvent<HTMLTextAreaElement>,
-    rem: Rem,
-    siblings: Rem[],
-    index: number,
-    currentContent: string,
-    flushNow: () => Promise<void>,
-  ) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      await flushNow()
-      const nextSibling = siblings[index + 1] ?? null
-      const created = await createRem({
-        parentId: rem.parentId,
-        type: 'bullet',
-        content: '',
-        afterOrderKey: rem.orderKey,
-        beforeOrderKey: nextSibling?.orderKey ?? null,
-      })
-      focusBullet(created.id, true)
-      return
-    }
-
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      await flushNow()
-      if (e.shiftKey) {
-        await outdentRem(rem.id, activeRem?.id ?? null)
-      } else {
-        await indentRem(rem.id)
-      }
-      focusBullet(rem.id, false)
-      return
-    }
-
-    if (e.key === 'Backspace' && currentContent === '') {
-      const hasChildren = getActiveChildren(allRems, rem.id).length > 0
-      if (hasChildren) return
-      if (visibleBulletOrder.length <= 1) return
-
-      e.preventDefault()
-      const currentIdx = visibleBulletOrder.indexOf(rem.id)
-      const prevId = currentIdx > 0 ? visibleBulletOrder[currentIdx - 1] : null
-      await softDeleteRem(rem.id)
-      if (prevId) {
-        focusBullet(prevId, true)
-      }
-      return
-    }
-
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
-      const el = e.currentTarget
-      const start = el.selectionStart
-      const end = el.selectionEnd
-      if (start !== end) {
-        e.preventDefault()
-        const selected = currentContent.slice(start, end)
-        const updated = `${currentContent.slice(0, start)}{{c1::${selected}}}${currentContent.slice(end)}`
-        await updateRemContent(rem.id, updated)
-        setFocusedBulletId(null)
-        window.requestAnimationFrame(() => focusBullet(rem.id, false))
-      }
-      return
-    }
-
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      e.preventDefault()
-      await flushNow()
-      await moveRemByOffset(rem.id, e.key === 'ArrowUp' ? -1 : 1)
-      focusBullet(rem.id, false)
-      return
-    }
-
-    if (e.key === 'ArrowUp') {
-      const el = e.currentTarget
-      if (el.selectionStart === 0 && el.selectionEnd === 0) {
-        const currentIdx = visibleBulletOrder.indexOf(rem.id)
-        if (currentIdx > 0) {
-          e.preventDefault()
-          await flushNow()
-          focusBullet(visibleBulletOrder[currentIdx - 1], true)
-        }
-      }
-      return
-    }
-
-    if (e.key === 'ArrowDown') {
-      const el = e.currentTarget
-      if (el.selectionStart === el.value.length) {
-        const currentIdx = visibleBulletOrder.indexOf(rem.id)
-        if (currentIdx >= 0 && currentIdx + 1 < visibleBulletOrder.length) {
-          e.preventDefault()
-          await flushNow()
-          focusBullet(visibleBulletOrder[currentIdx + 1], true)
-        }
-      }
-    }
-  }
-
-  async function handlePasteOutline(
-    e: React.ClipboardEvent<HTMLTextAreaElement>,
-    rem: Rem,
-    _currentContent: string,
-    flushNow: () => Promise<void>,
-  ) {
-    const pasted = e.clipboardData.getData('text/plain')
-    if (!pasted || !pasted.includes('\n')) return
-
-    const lines = parseOutlinePaste(pasted)
-    if (lines.length <= 1) return
-
-    e.preventDefault()
-    await flushNow()
-    const lastId = await insertOutlinePaste(rem.id, lines)
-    if (lastId) {
-      setFocusedBulletId(null)
-      window.requestAnimationFrame(() => focusBullet(lastId, true))
-    }
-  }
-
-  function renderBullets(
-    parentId: string,
-    depth = 0,
-    visitedPortals: Set<string> = new Set(),
-  ) {
-    const siblings = getActiveChildren(allRems, parentId).filter(
-      (r) => r.type === 'bullet' || r.type === 'portal',
-    )
-    if (siblings.length === 0) return null
-
-    return (
-      <div className={cn(depth > 0 && 'ml-5 pl-3 border-l border-border/60')}>
-        {siblings.map((rem, idx) => {
-          if (rem.type === 'portal') {
-            const target = rem.portalTargetId
-              ? remById.get(rem.portalTargetId) ?? null
-              : null
-            if (!target || target.deletedAt !== null) {
-              return (
-                <div
-                  key={rem.id}
-                  className="my-2 rounded-lg border border-dashed px-3 py-2 flex items-center justify-between text-xs text-muted-foreground"
-                >
-                  <span>Portal target deleted</span>
-                  <button
-                    type="button"
-                    onClick={() => void softDeleteRem(rem.id)}
-                    className="hover:text-destructive"
-                  >
-                    Remove
-                  </button>
-                </div>
-              )
-            }
-
-            const isCycle = visitedPortals.has(target.id)
-            const nextVisited = new Set(visitedPortals).add(target.id)
-
-            return (
-              <div
-                key={rem.id}
-                className="my-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onSelectRem(target.id)}
-                    className="inline-flex items-center gap-1.5 font-medium text-sky-400 hover:underline cursor-pointer truncate"
-                  >
-                    <Link2 className="size-3.5 shrink-0" />
-                    <span className="truncate">
-                      Portal · {target.content || 'Untitled'}
-                    </span>
-                    <ArrowUpRight className="size-3 shrink-0" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Remove portal"
-                    onClick={() => void softDeleteRem(rem.id)}
-                    className="p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-
-                {isCycle ? (
-                  <p className="text-xs text-muted-foreground italic">
-                    Nested portal cycle hidden
-                  </p>
-                ) : (
-                  <div>{renderBullets(target.id, 0, nextVisited)}</div>
-                )}
-              </div>
-            )
-          }
-
-          const children = getActiveChildren(allRems, rem.id).filter(
-            (r) => r.type === 'bullet' || r.type === 'portal',
-          )
-          const hasChildren = children.length > 0
-          const remCards = cardsByRem.get(rem.id) ?? []
-          const isEditingThis = focusedBulletId === rem.id
-          const isSuspended =
-            remCards.length > 0 && remCards.every((c) => c.suspended)
-
-          return (
-            <div key={rem.id} className="py-0.5 relative">
-              <div className="group flex items-start gap-1.5">
-                <button
-                  type="button"
-                  aria-label={rem.collapsed ? 'Expand' : 'Collapse'}
-                  onClick={() => hasChildren && void toggleRemCollapsed(rem.id)}
-                  className={cn(
-                    'mt-1.5 size-4 flex items-center justify-center rounded text-muted-foreground shrink-0',
-                    hasChildren
-                      ? 'hover:bg-accent hover:text-foreground cursor-pointer'
-                      : 'opacity-0 pointer-events-none',
-                  )}
-                >
-                  {rem.collapsed ? (
-                    <ChevronRight className="size-3.5" />
-                  ) : (
-                    <ChevronDown className="size-3.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  title="Zoom into bullet"
-                  onClick={() => onSelectRem(rem.id)}
-                  className="mt-2 size-4 flex items-center justify-center shrink-0 rounded-full hover:bg-accent transition-colors"
-                >
-                  <span
-                    className={cn(
-                      'size-1.5 rounded-full bg-foreground/70 transition-transform group-hover:scale-125',
-                      hasChildren && rem.collapsed && 'ring-2 ring-muted-foreground/50',
-                    )}
-                  />
-                </button>
-
-                {isEditingThis ? (
-                  <BulletTextInput
-                    remId={rem.id}
-                    content={rem.content}
-                    allRems={allRems}
-                    autoFocusCursorEnd={cursorEndTargetId === rem.id}
-                    onRegisterRef={handleRegisterRef}
-                    onFocusBullet={handleFocusBullet}
-                    onBlurBullet={handleBlurBullet}
-                    onCommitContent={handleCommitContent}
-                    onKeyDownBullet={(e, cur, flush) =>
-                      void handleKeyDown(e, rem, siblings, idx, cur, flush)
-                    }
-                    onPasteOutline={(e, cur, flush) =>
-                      void handlePasteOutline(e, rem, cur, flush)
-                    }
-                  />
-                ) : (
-                  <BulletContent
-                    content={rem.content}
-                    hasCards={remCards.length > 0}
-                    isSuspended={isSuspended}
-                    onStartEdit={() => focusBullet(rem.id, false)}
-                    onOpenConfig={() =>
-                      setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
-                    }
-                    onOpenReference={(title) => void handleOpenReference(title)}
-                  />
-                )}
-
-                {settings.appearance.showInlineCardBadges && remCards.length > 0 && (
-                  <button
-                    type="button"
-                    title={
-                      isSuspended
-                        ? 'Card disabled — click to configure'
-                        : 'Configure flashcard'
-                    }
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() =>
-                      setConfigRemId((cur) => (cur === rem.id ? null : rem.id))
-                    }
-                    className={cn(
-                      'mt-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 transition-colors cursor-pointer',
-                      isSuspended
-                        ? 'text-muted-foreground/60 border-border/50 hover:bg-accent'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-accent',
-                    )}
-                  >
-                    {isSuspended ? (
-                      <Ban className="size-2.5" />
-                    ) : (
-                      <Layers className="size-2.5" />
-                    )}
-                    <span>{remCards.length}</span>
-                  </button>
-                )}
-              </div>
-
-              {configRemId === rem.id && (
-                <div className="ml-11">
-                  <CardConfigPopover
-                    rem={rem}
-                    cards={remCards}
-                    onClose={() => setConfigRemId(null)}
-                    onStudyThisRem={(id) => onStudyScope(id, true)}
-                  />
-                </div>
-              )}
-
-              {!rem.collapsed && renderBullets(rem.id, depth + 1, visitedPortals)}
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-
   const fontClass =
     settings.appearance.font === 'serif'
       ? 'font-serif'
@@ -613,9 +397,76 @@ export function DocumentEditor({
         ? 'text-[17px]'
         : ''
 
+  const configRem = configPopover
+    ? allRems.find(
+        (r) => r.id === configPopover.remId && r.deletedAt === null,
+      ) ?? null
+    : null
+
+  const totalCards = docActiveCards.length
+  const dueCount = docDueCards.length
+
   return (
     <div className={cn('flex-1 flex flex-col min-h-0', fontClass, densityClass)}>
-      <div className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-24">
+      <div
+        ref={editorAreaRef}
+        className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-28 relative"
+      >
+        {isFindOpen && (
+          <div className="sticky top-2 z-30 ml-auto mb-2 w-fit max-w-full flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg">
+            <Search className="size-3.5 text-muted-foreground shrink-0" />
+            <input
+              ref={findInputRef}
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value)
+                setFindMatchIdx(0)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && findMatches.length > 0) {
+                  e.preventDefault()
+                  setFindMatchIdx((i) => i + (e.shiftKey ? -1 : 1))
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setFindState({ open: false, remId: activeRem.id })
+                }
+              }}
+              placeholder="Find in note..."
+              className="w-36 sm:w-44 bg-transparent outline-none placeholder:text-muted-foreground"
+            />
+            <span className="text-[11px] text-muted-foreground tabular-nums px-1">
+              {findMatches.length > 0
+                ? `${safeFindIdx + 1} / ${findMatches.length}`
+                : '0 / 0'}
+            </span>
+            <button
+              type="button"
+              aria-label="Previous match"
+              disabled={findMatches.length === 0}
+              onClick={() => setFindMatchIdx((i) => i - 1)}
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronUp className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next match"
+              disabled={findMatches.length === 0}
+              onClick={() => setFindMatchIdx((i) => i + 1)}
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronDown className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Close find"
+              onClick={() => setFindState({ open: false, remId: activeRem.id })}
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
         <div className="max-w-3xl mx-auto space-y-5">
           {breadcrumbs.length > 1 && (
             <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
@@ -626,15 +477,13 @@ export function DocumentEditor({
                     {index > 0 && <span>/</span>}
                     <button
                       type="button"
-                      disabled={isLast || crumb.type === 'folder'}
+                      disabled={isLast}
                       onClick={() => onSelectRem(crumb.id)}
                       className={cn(
                         'rounded px-1 py-0.5 transition-colors',
                         isLast
                           ? 'text-foreground font-medium'
-                          : crumb.type !== 'folder'
-                            ? 'hover:bg-accent hover:text-foreground cursor-pointer'
-                            : 'cursor-default',
+                          : 'hover:bg-accent hover:text-foreground cursor-pointer',
                       )}
                     >
                       {crumb.content || 'Untitled'}
@@ -652,18 +501,27 @@ export function DocumentEditor({
               content={activeRem.content}
             />
             <div className="flex items-center gap-1.5 shrink-0 relative">
+              <ExamIndicator
+                exams={upcomingExams}
+                onStudyExamPlan={onStudyExamPlan}
+                onOpenExam={onOpenExam}
+              />
+
               <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                title="Embed another Rem as a live Portal"
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label="Find in note"
+                title="Find in note (Ctrl+F)"
                 onClick={() => {
-                  setExportMenuOpen(false)
-                  setPortalPickerOpen((prev) => !prev)
+                  setFindState({ open: true, remId: activeRem.id })
+                  window.setTimeout(() => {
+                    findInputRef.current?.focus()
+                    findInputRef.current?.select()
+                  }, 0)
                 }}
               >
-                <Link2 className="size-3.5" />
-                <span className="hidden sm:inline">{t(settings.language, 'editor.portal')}</span>
+                <Search className="size-3.5" />
               </Button>
 
               <Button
@@ -677,18 +535,60 @@ export function DocumentEditor({
                 }}
               >
                 <Download className="size-3.5" />
-                <span className="hidden sm:inline">{t(settings.language, 'editor.export')}</span>
+                <span className="hidden sm:inline">
+                  {t(settings.language, 'editor.export')}
+                </span>
               </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => onStudyScope(activeRem.id, false)}
-              >
-                <BookOpen className="size-3.5" />
-                <span>{t(settings.language, 'editor.study')}</span>
-              </Button>
+              {totalCards === 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  className="gap-1.5 text-muted-foreground"
+                  title={
+                    docSuspendedCount > 0
+                      ? `0 active cards (${docSuspendedCount} suspended)`
+                      : 'Add flashcards with ::, >>, <>, :::, or {{cloze}}'
+                  }
+                >
+                  <BookOpen className="size-3.5" />
+                  <span className="tabular-nums">0 cards</span>
+                </Button>
+              ) : dueCount > 0 ? (
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="gap-1.5"
+                  title={`${dueCount} due out of ${totalCards} active flashcards in this note`}
+                  onClick={() => onStudyScope(activeRem.id, false)}
+                >
+                  <BookOpen className="size-3.5" />
+                  <span>{t(settings.language, 'editor.study')}</span>
+                  <span className="rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums">
+                    <span className="sm:hidden">
+                      {dueCount}/{totalCards}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {dueCount} due · {totalCards}
+                    </span>
+                  </span>
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  title={`All ${totalCards} cards caught up — click to practice ahead`}
+                  onClick={() => onStudyScope(activeRem.id, true)}
+                >
+                  <BookOpen className="size-3.5" />
+                  <span>Practice</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    0 / {totalCards}
+                  </span>
+                </Button>
+              )}
 
               {portalPickerOpen && (
                 <div className="absolute right-0 top-full mt-2 w-72 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2">
@@ -736,7 +636,11 @@ export function DocumentEditor({
                           .trim()
                           .toLowerCase()
                           .replace(/[^a-z0-9]+/g, '-') || 'document'
-                      triggerFileDownload(`${slug}.md`, md, 'text/markdown;charset=utf-8')
+                      triggerFileDownload(
+                        `${slug}.md`,
+                        md,
+                        'text/markdown;charset=utf-8',
+                      )
                       setExportMenuOpen(false)
                     }}
                     className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
@@ -765,6 +669,8 @@ export function DocumentEditor({
                         rems: allRems,
                         cards: allCards,
                         examPlans,
+                        reviewLogs,
+                        pomoLogs,
                       })
                       triggerFileDownload(
                         'opencard-backup.json',
@@ -782,20 +688,21 @@ export function DocumentEditor({
             </div>
           </div>
 
-          <div className="space-y-1">
-            {rootBullets.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => void handleAddFirstBullet()}
-                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground py-2"
-              >
-                <Plus className="size-4" />
-                <span>{t(settings.language, 'editor.addBullet')}</span>
-              </button>
-            ) : (
-              renderBullets(activeRem.id)
-            )}
-          </div>
+          <NotionDocumentEditor
+            key={activeRem.id}
+            rootRemId={activeRem.id}
+            allRems={allRems}
+            cardsByRem={cardsByRem}
+            onZoomRem={onSelectRem}
+            onOpenReference={(title) => void handleOpenReference(title)}
+            onOpenCardConfig={(remId, rect) =>
+              setConfigPopover((cur) =>
+                cur?.remId === remId ? null : { remId, rect },
+              )
+            }
+            onOpenPortalPicker={() => setPortalPickerOpen(true)}
+            onSelectTag={onSelectTag}
+          />
 
           {/* Backlinks / References */}
           {backlinks.length > 0 && (
@@ -832,59 +739,27 @@ export function DocumentEditor({
         </div>
       </div>
 
-      {/* Mobile PWA keyboard accessory toolbar */}
-      {focusedBulletId && (
-        <div className="sm:hidden sticky bottom-0 border-t bg-card/95 backdrop-blur px-3 py-2 flex items-center justify-around gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              void outdentRem(focusedBulletId, activeRem.id).then(() =>
-                focusBullet(focusedBulletId, false),
-              )
-            }}
-          >
-            <IndentDecrease className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              void indentRem(focusedBulletId).then(() =>
-                focusBullet(focusedBulletId, false),
-              )
-            }}
-          >
-            <IndentIncrease className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={async () => {
-              const rem = allRems.find((r) => r.id === focusedBulletId)
-              if (!rem) return
-              const created = await createRem({
-                parentId: rem.parentId,
-                type: 'bullet',
-                content: '',
-                afterOrderKey: rem.orderKey,
-              })
-              focusBullet(created.id, true)
-            }}
-          >
-            <CornerDownRight className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onSelectRem(focusedBulletId)}
-          >
-            <ZoomIn className="size-4" />
-          </Button>
+      {configPopover && configRem && (
+        <div
+          style={{
+            top: Math.min(
+              configPopover.rect.bottom + 6,
+              window.innerHeight - 230,
+            ),
+            left: Math.max(
+              12,
+              Math.min(configPopover.rect.left, window.innerWidth - 336),
+            ),
+          }}
+          className="fixed z-50"
+        >
+          <CardConfigPopover
+            rem={configRem}
+            cards={cardsByRem.get(configRem.id) ?? []}
+            leechThreshold={settings.scheduler.leechThreshold}
+            onClose={() => setConfigPopover(null)}
+            onStudyThisRem={(id) => onStudyScope(id, true)}
+          />
         </div>
       )}
     </div>

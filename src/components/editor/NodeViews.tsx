@@ -1,0 +1,456 @@
+import { useState } from 'react'
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  type NodeViewProps,
+} from '@tiptap/react'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUpRight,
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+  Link2,
+  Plus,
+  Trash2,
+} from 'lucide-react'
+import type { BlockDropPlacement } from '@/components/editor/outlinerCommands'
+import { useEditorHost } from '@/components/editor/useEditorHost'
+import { FormattedText } from '@/components/FormattedText'
+import type { CardOperator } from '@/lib/cardParser'
+import { getActiveChildren } from '@/lib/tree'
+import { cn } from '@/lib/utils'
+import type { HighlightColor, Rem } from '@/types/domain'
+
+function findAncestorRemId(props: NodeViewProps): string | null {
+  const pos = props.getPos()
+  if (typeof pos !== 'number') return null
+  const $pos = props.editor.state.doc.resolve(pos)
+  for (let d = $pos.depth; d >= 1; d--) {
+    const ancestor = $pos.node(d)
+    if (
+      ancestor.type.name === 'remBlock' &&
+      typeof ancestor.attrs.id === 'string'
+    ) {
+      return ancestor.attrs.id
+    }
+  }
+  return null
+}
+
+export function CardDelimiterView(props: NodeViewProps) {
+  const host = useEditorHost()
+  const remId = findAncestorRemId(props)
+  const cards = remId ? host.cardsByRem.get(remId) ?? [] : []
+  const isSuspended = cards.length > 0 && cards.every((c) => c.suspended)
+  const op = (props.node.attrs.operator as CardOperator) || '::'
+
+  const isMultiline = op === ':::' || op === '↓'
+  const isReverse = op === '<<' || op === '←' || op === '⇐'
+  const isBidi = op === '<>' || op === '↔' || op === '⇔'
+
+  const Icon = isMultiline
+    ? ArrowDown
+    : isReverse
+      ? ArrowLeft
+      : isBidi
+        ? ArrowLeftRight
+        : ArrowRight
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className="inline-flex align-middle mx-1 select-none"
+    >
+      <button
+        type="button"
+        contentEditable={false}
+        title={
+          isSuspended
+            ? 'Card disabled — click to configure'
+            : 'Click to configure card direction or disable'
+        }
+        onMouseDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!remId) return
+          host.onOpenCardConfig(remId, e.currentTarget.getBoundingClientRect())
+        }}
+        className={cn(
+          'inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
+          props.selected && 'ring-2 ring-primary/60',
+          isSuspended
+            ? 'border-border/60 bg-muted/50 text-muted-foreground opacity-60'
+            : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20',
+        )}
+      >
+        {isSuspended ? (
+          <Ban className="size-3" />
+        ) : (
+          <Icon className="size-3.5" />
+        )}
+      </button>
+    </NodeViewWrapper>
+  )
+}
+
+export function WikiLinkView(props: NodeViewProps) {
+  const host = useEditorHost()
+  const title = String(props.node.attrs.title ?? '').trim()
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className="inline mx-0.5 align-baseline select-none"
+    >
+      <button
+        type="button"
+        contentEditable={false}
+        title={`Open [[${title}]]`}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          if (title) host.onOpenReference(title)
+        }}
+        className={cn(
+          'inline rounded px-1.5 py-0.5 bg-sky-500/15 text-sky-500 dark:text-sky-400 hover:bg-sky-500/25 border border-sky-500/30 font-medium transition-colors cursor-pointer text-[0.95em]',
+          props.selected && 'ring-2 ring-sky-400/60',
+        )}
+      >
+        {title || 'Untitled'}
+      </button>
+    </NodeViewWrapper>
+  )
+}
+
+export function BulletTodoView(props: NodeViewProps) {
+  const checked = Boolean(props.node.attrs.checked)
+
+  return (
+    <NodeViewWrapper className="flex items-start gap-2 py-0.5">
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={checked ? 'Mark incomplete' : 'Mark complete'}
+        contentEditable={false}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          props.updateAttributes({ checked: !checked })
+        }}
+        className={cn(
+          'mt-1.5 size-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer select-none',
+          checked
+            ? 'bg-primary border-primary text-primary-foreground'
+            : 'border-muted-foreground/50 hover:border-foreground',
+        )}
+      >
+        {checked && <Check className="size-3 stroke-[2.5]" />}
+      </button>
+      <NodeViewContent
+        className={cn(
+          'flex-1 min-w-0 leading-relaxed outline-none',
+          checked && 'line-through text-muted-foreground',
+        )}
+      />
+    </NodeViewWrapper>
+  )
+}
+
+function PortalPreviewTree({
+  allRems,
+  parentId,
+  depth = 0,
+  visited = new Set<string>(),
+}: {
+  allRems: Rem[]
+  parentId: string
+  depth?: number
+  visited?: Set<string>
+}) {
+  const children = getActiveChildren(allRems, parentId).filter(
+    (r) => r.type === 'bullet' || r.type === 'portal',
+  )
+  if (children.length === 0) return null
+
+  return (
+    <div className={depth > 0 ? 'ml-4 pl-3 border-l border-border/60' : ''}>
+      {children.map((child) => {
+        if (child.type === 'portal') {
+          if (child.portalTargetId && visited.has(child.portalTargetId)) {
+            return (
+              <div
+                key={child.id}
+                className="text-xs italic text-muted-foreground py-0.5"
+              >
+                Nested portal cycle hidden
+              </div>
+            )
+          }
+          return null
+        }
+        return (
+          <div key={child.id} className="py-0.5">
+            <div className="flex items-start gap-2 text-sm">
+              <span className="mt-2 size-1.5 rounded-full bg-foreground/60 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <FormattedText
+                  text={child.content || 'Empty bullet'}
+                  interactive={false}
+                />
+              </div>
+            </div>
+            {!child.collapsed && (
+              <PortalPreviewTree
+                allRems={allRems}
+                parentId={child.id}
+                depth={depth + 1}
+                visited={visited}
+              />
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+export function PortalBlockView(props: NodeViewProps) {
+  const host = useEditorHost()
+  const remId = findAncestorRemId(props)
+  const targetId = String(props.node.attrs.targetId ?? '')
+  const target = host.allRems.find(
+    (r) => r.id === targetId && r.deletedAt === null,
+  )
+
+  if (!target) {
+    return (
+      <NodeViewWrapper contentEditable={false} className="my-1.5 select-none">
+        <div className="rounded-lg border border-dashed px-3 py-2 flex items-center justify-between text-xs text-muted-foreground">
+          <span>Portal target deleted</span>
+          <button
+            type="button"
+            onClick={() => remId && host.onRemovePortal(remId)}
+            className="hover:text-destructive cursor-pointer"
+          >
+            Remove
+          </button>
+        </div>
+      </NodeViewWrapper>
+    )
+  }
+
+  return (
+    <NodeViewWrapper contentEditable={false} className="my-1.5 select-none">
+      <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => host.onZoomRem(target.id)}
+            className="inline-flex items-center gap-1.5 font-medium text-sky-500 dark:text-sky-400 hover:underline cursor-pointer truncate"
+          >
+            <Link2 className="size-3.5 shrink-0" />
+            <span className="truncate">
+              Portal · {target.content || 'Untitled'}
+            </span>
+            <ArrowUpRight className="size-3 shrink-0" />
+          </button>
+          <button
+            type="button"
+            title="Remove portal"
+            onClick={() => remId && host.onRemovePortal(remId)}
+            className="p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
+        <PortalPreviewTree
+          allRems={host.allRems}
+          parentId={target.id}
+          visited={new Set([target.id])}
+        />
+      </div>
+    </NodeViewWrapper>
+  )
+}
+
+export function RemBlockView(props: NodeViewProps) {
+  const host = useEditorHost()
+  const [dropPlacement, setDropPlacement] = useState<BlockDropPlacement | null>(
+    null,
+  )
+  const id = typeof props.node.attrs.id === 'string' ? props.node.attrs.id : ''
+  const collapsed = Boolean(props.node.attrs.collapsed)
+  const highlightColor =
+    (props.node.attrs.highlightColor as HighlightColor | null | undefined) ??
+    null
+  const hasChildren =
+    props.node.childCount > 1 && props.node.lastChild?.type.name === 'remGroup'
+  const isDraggingSelf = Boolean(id && host.draggingRemId === id)
+
+  return (
+    <NodeViewWrapper
+      data-rem-block=""
+      data-rem-id={id}
+      data-collapsed={collapsed ? 'true' : 'false'}
+      data-highlight-color={highlightColor ?? ''}
+      className={cn(
+        'rem-block group/block relative py-0.5',
+        isDraggingSelf && 'opacity-50',
+      )}
+    >
+      <div
+        onDragOver={(e) => {
+          if (!host.draggingRemId || !id || host.draggingRemId === id) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = 'move'
+          const rect = e.currentTarget.getBoundingClientRect()
+          const relY = (e.clientY - rect.top) / Math.max(1, rect.height)
+          const relX = e.clientX - rect.left
+          const next: BlockDropPlacement =
+            relY < 0.3
+              ? 'before'
+              : relY > 0.7
+                ? relX > 72
+                  ? 'inside'
+                  : 'after'
+                : 'inside'
+          if (dropPlacement !== next) {
+            setDropPlacement(next)
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDropPlacement(null)
+          }
+        }}
+        onDrop={(e) => {
+          if (!host.draggingRemId && !e.dataTransfer.types.includes('application/x-opencard-rem-block')) {
+            return
+          }
+          e.preventDefault()
+          e.stopPropagation()
+          const sourceId =
+            e.dataTransfer.getData('application/x-opencard-rem-block') ||
+            host.draggingRemId
+          const placement = dropPlacement ?? 'after'
+          setDropPlacement(null)
+          host.onDragBlockEnd()
+          if (sourceId && id && sourceId !== id) {
+            host.onMoveBlock(sourceId, id, placement)
+          }
+        }}
+        className={cn(
+          'rem-row-wrap relative flex items-start gap-1 rounded transition-colors',
+          dropPlacement === 'inside' && 'bg-primary/10 ring-1 ring-primary/50',
+        )}
+      >
+        {dropPlacement === 'before' && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-full bg-primary" />
+        )}
+        {dropPlacement === 'after' && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
+        )}
+
+        <div
+          contentEditable={false}
+          className="mt-1 flex items-center gap-0.5 shrink-0 select-none"
+        >
+          <button
+            type="button"
+            title="Add block below"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (id) host.onInsertBlockBelow(id, true)
+            }}
+            className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-drag-handle=""
+            draggable
+            title="Drag to reorder · Click for block menu"
+            onDragStart={(e) => {
+              e.stopPropagation()
+              if (!id) return
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData('application/x-opencard-rem-block', id)
+              host.onDragBlockStart(id)
+            }}
+            onDragEnd={() => {
+              setDropPlacement(null)
+              host.onDragBlockEnd()
+            }}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (id) {
+                host.onOpenBlockMenu(id, e.currentTarget.getBoundingClientRect())
+              }
+            }}
+            className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-grab active:cursor-grabbing"
+          >
+            <GripVertical className="size-3.5" />
+          </button>
+
+          {hasChildren ? (
+            <button
+              type="button"
+              aria-label={collapsed ? 'Expand' : 'Collapse'}
+              title={collapsed ? 'Expand children' : 'Collapse children'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                props.updateAttributes({ collapsed: !collapsed })
+              }}
+              className="size-4 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              {collapsed ? (
+                <ChevronRight className="size-3.5" />
+              ) : (
+                <ChevronDown className="size-3.5" />
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              title="Zoom into block"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (id) host.onZoomRem(id)
+              }}
+              className="size-4 rounded-full flex items-center justify-center hover:bg-accent transition-colors cursor-pointer"
+            >
+              <span className="size-1.5 rounded-full bg-foreground/45 group-hover/block:bg-foreground/80 transition-colors" />
+            </button>
+          )}
+        </div>
+
+        <NodeViewContent className="rem-node-content flex-1 min-w-0" />
+      </div>
+    </NodeViewWrapper>
+  )
+}

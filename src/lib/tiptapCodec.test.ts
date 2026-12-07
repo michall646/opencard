@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildTipTapDocFromRems,
+  flattenTipTapDocToRems,
+  remContentToTipTapDoc,
+  tipTapDocToRemContent,
+} from '@/lib/tiptapCodec'
+import type { Rem } from '@/types/domain'
+
+function makeRem(overrides: Partial<Rem> & { id: string }): Rem {
+  return {
+    parentId: null,
+    orderKey: 'a0',
+    type: 'bullet',
+    content: '',
+    portalTargetId: null,
+    isPinned: false,
+    collapsed: false,
+    tags: [],
+    createdAt: 0,
+    updatedHlc: '0',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+describe('tiptapCodec', () => {
+  it('round-trips paragraphs, headings, todos, quotes, dividers, and code blocks', () => {
+    const samples = [
+      'Plain bullet text',
+      '# Heading 1',
+      '## Heading 2',
+      '### Heading 3',
+      '- [ ] Incomplete task',
+      '- [x] Completed task',
+      '> Quoted line',
+      '---',
+      '```ts\nconst a = 1\n```',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+  })
+
+  it('round-trips inline formatting, colored highlights, clozes, wikilinks, and card delimiters', () => {
+    const samples = [
+      '**Bold** and *italic* and ~~strike~~ and `code`',
+      '==yellow== and ==blue:colored highlight==',
+      '{{c1::Mitochondria}} is the {{c2::powerhouse}}',
+      'See [[Cell Biology]] for details',
+      'Mitochondria :: Powerhouse of the cell',
+      'H2O <> Water',
+      'ATP << Energy currency',
+      'Three domains :::',
+      '**Term** :: ==green:Definition==',
+    ]
+
+    for (const sample of samples) {
+      const doc = remContentToTipTapDoc(sample)
+      expect(tipTapDocToRemContent(doc)).toBe(sample)
+    }
+  })
+
+  it('parses card delimiter into an atomic cardDelimiter node without corrupting marks', () => {
+    const doc = remContentToTipTapDoc('**Term** :: ==blue:Def==')
+    const para = doc.content?.[0]
+    expect(para?.content?.map((n) => n.type)).toEqual([
+      'text',
+      'cardDelimiter',
+      'text',
+    ])
+    expect(para?.content?.[1]?.attrs?.operator).toBe('::')
+  })
+
+  it('builds and flattens a nested Rem tree preserving hierarchy, colors, collapsed state, and portals', () => {
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', type: 'document', content: 'Doc' }),
+      makeRem({
+        id: 'b1',
+        parentId: 'doc1',
+        orderKey: 'a0',
+        content: '# Intro',
+        collapsed: true,
+        highlightColor: 'blue',
+      }),
+      makeRem({
+        id: 'b1a',
+        parentId: 'b1',
+        orderKey: 'a0',
+        content: 'Nested **card** :: *answer*',
+      }),
+      makeRem({
+        id: 'p1',
+        parentId: 'doc1',
+        orderKey: 'a1',
+        type: 'portal',
+        portalTargetId: 'target-doc',
+      }),
+    ]
+
+    const tipTapDoc = buildTipTapDocFromRems(rems, 'doc1')
+    expect(tipTapDoc.content).toHaveLength(2)
+
+    const flat = flattenTipTapDocToRems(tipTapDoc, 'doc1')
+    expect(flat).toEqual([
+      {
+        id: 'b1',
+        parentId: 'doc1',
+        content: '# Intro',
+        collapsed: true,
+        highlightColor: 'blue',
+        portalTargetId: null,
+        type: 'bullet',
+      },
+      {
+        id: 'b1a',
+        parentId: 'b1',
+        content: 'Nested **card** :: *answer*',
+        collapsed: false,
+        highlightColor: null,
+        portalTargetId: null,
+        type: 'bullet',
+      },
+      {
+        id: 'p1',
+        parentId: 'doc1',
+        content: '',
+        collapsed: false,
+        highlightColor: null,
+        portalTargetId: 'target-doc',
+        type: 'portal',
+      },
+    ])
+  })
+})

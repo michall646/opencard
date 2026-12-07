@@ -1,0 +1,515 @@
+import type { JSONContent } from '@tiptap/core'
+import { extractEditorCardDelimiter, type CardOperator } from '@/lib/cardParser'
+import { formatInlineHighlight } from '@/lib/highlights'
+import {
+  parseBulletBlock,
+  parseInlineMarkdown,
+  type InlineNode,
+} from '@/lib/markdownParser'
+import { getActiveChildren } from '@/lib/tree'
+import type { HighlightColor, Rem } from '@/types/domain'
+
+type MarkJSON = NonNullable<JSONContent['marks']>[number]
+
+export interface FlattenedTipTapRem {
+  id: string
+  parentId: string
+  content: string
+  collapsed: boolean
+  highlightColor: HighlightColor | null
+  portalTargetId: string | null
+  type: 'bullet' | 'portal'
+}
+
+function parseClozeIndex(raw: string): number {
+  const m = raw.match(/^\{\{c(\d+)::/)
+  return m ? Number.parseInt(m[1], 10) : 1
+}
+
+function pushTextWithBreaks(
+  out: JSONContent[],
+  text: string,
+  marks: MarkJSON[],
+) {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0) {
+      out.push(
+        marks.length > 0
+          ? { type: 'text', text: lines[i], marks: [...marks] }
+          : { type: 'text', text: lines[i] },
+      )
+    }
+    if (i < lines.length - 1) {
+      out.push({ type: 'hardBreak' })
+    }
+  }
+}
+
+function inlineNodesToTipTap(
+  nodes: InlineNode[],
+  activeMarks: MarkJSON[] = [],
+): JSONContent[] {
+  const out: JSONContent[] = []
+
+  for (const node of nodes) {
+    switch (node.type) {
+      case 'text':
+        pushTextWithBreaks(out, node.value, activeMarks)
+        break
+      case 'tag':
+        pushTextWithBreaks(out, `#${node.name}`, activeMarks)
+        break
+      case 'code':
+        pushTextWithBreaks(out, node.value, [
+          ...activeMarks,
+          { type: 'code' },
+        ])
+        break
+      case 'link':
+        pushTextWithBreaks(out, node.label, [
+          ...activeMarks,
+          { type: 'link', attrs: { href: node.url } },
+        ])
+        break
+      case 'wikilink':
+        out.push({
+          type: 'wikiLink',
+          attrs: { title: node.title },
+        })
+        break
+      case 'cloze': {
+        const clozeIndex = parseClozeIndex(node.raw)
+        const innerNodes = parseInlineMarkdown(node.value)
+        out.push(
+          ...inlineNodesToTipTap(innerNodes, [
+            ...activeMarks,
+            { type: 'cloze', attrs: { clozeIndex } },
+          ]),
+        )
+        break
+      }
+      case 'highlight':
+        out.push(
+          ...inlineNodesToTipTap(node.children, [
+            ...activeMarks,
+            { type: 'highlight', attrs: { color: node.color } },
+          ]),
+        )
+        break
+      case 'bold':
+        out.push(
+          ...inlineNodesToTipTap(node.children, [
+            ...activeMarks,
+            { type: 'bold' },
+          ]),
+        )
+        break
+      case 'italic':
+        out.push(
+          ...inlineNodesToTipTap(node.children, [
+            ...activeMarks,
+            { type: 'italic' },
+          ]),
+        )
+        break
+      case 'bolditalic':
+        out.push(
+          ...inlineNodesToTipTap(node.children, [
+            ...activeMarks,
+            { type: 'bold' },
+            { type: 'italic' },
+          ]),
+        )
+        break
+      case 'strike':
+        out.push(
+          ...inlineNodesToTipTap(node.children, [
+            ...activeMarks,
+            { type: 'strike' },
+          ]),
+        )
+        break
+    }
+  }
+
+  return out
+}
+
+function inlineTextToTipTap(text: string): JSONContent[] {
+  if (!text) return []
+  const delim = extractEditorCardDelimiter(text)
+  if (!delim) {
+    return inlineNodesToTipTap(parseInlineMarkdown(text))
+  }
+
+  const leftNodes = inlineNodesToTipTap(parseInlineMarkdown(delim.left))
+  const delimNode: JSONContent = {
+    type: 'cardDelimiter',
+    attrs: { operator: delim.operator },
+  }
+  const rightNodes = delim.right
+    ? inlineNodesToTipTap(parseInlineMarkdown(delim.right))
+    : []
+
+  return [...leftNodes, delimNode, ...rightNodes]
+}
+
+export function remContentToBlockNode(content: string): JSONContent {
+  const block = parseBulletBlock(content)
+
+  switch (block.kind) {
+    case 'divider':
+      return { type: 'horizontalRule' }
+    case 'code':
+      return {
+        type: 'codeBlock',
+        attrs: { language: block.language || null },
+        content: block.text ? [{ type: 'text', text: block.text }] : [],
+      }
+    case 'h1':
+    case 'h2':
+    case 'h3': {
+      const level = block.kind === 'h1' ? 1 : block.kind === 'h2' ? 2 : 3
+      const inline = inlineTextToTipTap(block.text)
+      return {
+        type: 'heading',
+        attrs: { level },
+        ...(inline.length > 0 ? { content: inline } : {}),
+      }
+    }
+    case 'quote': {
+      const inline = inlineTextToTipTap(block.text)
+      return {
+        type: 'blockquote',
+        content: [
+          {
+            type: 'paragraph',
+            ...(inline.length > 0 ? { content: inline } : {}),
+          },
+        ],
+      }
+    }
+    case 'todo': {
+      const inline = inlineTextToTipTap(block.text)
+      return {
+        type: 'bulletTodo',
+        attrs: { checked: block.checked },
+        ...(inline.length > 0 ? { content: inline } : {}),
+      }
+    }
+    case 'paragraph': {
+      const inline = inlineTextToTipTap(block.text)
+      return {
+        type: 'paragraph',
+        ...(inline.length > 0 ? { content: inline } : {}),
+      }
+    }
+  }
+}
+
+export function remContentToTipTapDoc(content: string): JSONContent {
+  return {
+    type: 'doc',
+    content: [remContentToBlockNode(content)],
+  }
+}
+
+function remToRemBlockNode(allRems: Rem[], rem: Rem): JSONContent {
+  if (rem.type === 'portal') {
+    return {
+      type: 'remBlock',
+      attrs: {
+        id: rem.id,
+        collapsed: false,
+        highlightColor: rem.highlightColor ?? null,
+      },
+      content: [
+        {
+          type: 'portalBlock',
+          attrs: { targetId: rem.portalTargetId ?? '' },
+        },
+      ],
+    }
+  }
+
+  const children = getActiveChildren(allRems, rem.id).filter(
+    (r) => r.type === 'bullet' || r.type === 'portal',
+  )
+  const blockContent = remContentToBlockNode(rem.content)
+  const content: JSONContent[] = [blockContent]
+  if (children.length > 0) {
+    content.push({
+      type: 'remGroup',
+      content: children.map((child) => remToRemBlockNode(allRems, child)),
+    })
+  }
+
+  return {
+    type: 'remBlock',
+    attrs: {
+      id: rem.id,
+      collapsed: rem.collapsed,
+      highlightColor: rem.highlightColor ?? null,
+    },
+    content,
+  }
+}
+
+export function buildTipTapDocFromRems(
+  allRems: Rem[],
+  rootRemId: string,
+): JSONContent {
+  const topChildren = getActiveChildren(allRems, rootRemId).filter(
+    (r) => r.type === 'bullet' || r.type === 'portal',
+  )
+  if (topChildren.length === 0) {
+    return {
+      type: 'doc',
+      content: [],
+    }
+  }
+  return {
+    type: 'doc',
+    content: topChildren.map((child) => remToRemBlockNode(allRems, child)),
+  }
+}
+
+function getMark(node: JSONContent, type: string): MarkJSON | undefined {
+  return node.marks?.find((m) => m.type === type)
+}
+
+function serializePlainMarks(text: string, marks: MarkJSON[]): string {
+  if (!text) return ''
+  let out = text
+
+  const hasCode = marks.some((m) => m.type === 'code')
+  const hasBold = marks.some((m) => m.type === 'bold')
+  const hasItalic = marks.some((m) => m.type === 'italic')
+  const hasStrike = marks.some((m) => m.type === 'strike')
+  const linkMark = marks.find((m) => m.type === 'link')
+  const hlMark = marks.find((m) => m.type === 'highlight')
+
+  if (hasCode) {
+    out = `\`${out}\``
+  } else {
+    if (hasBold && hasItalic) {
+      out = `***${out}***`
+    } else if (hasBold) {
+      out = `**${out}**`
+    } else if (hasItalic) {
+      out = `*${out}*`
+    }
+    if (hasStrike) {
+      out = `~~${out}~~`
+    }
+  }
+
+  if (linkMark && typeof linkMark.attrs?.href === 'string') {
+    out = `[${out}](${linkMark.attrs.href})`
+  }
+
+  if (hlMark) {
+    const color = (hlMark.attrs?.color as HighlightColor) ?? 'yellow'
+    const leadSpace = out.match(/^\s*/)?.[0] ?? ''
+    const trailSpace = out.match(/\s*$/)?.[0] ?? ''
+    const core = out.slice(leadSpace.length, out.length - trailSpace.length)
+    if (core) {
+      out = `${leadSpace}${formatInlineHighlight(core, color)}${trailSpace}`
+    }
+  }
+
+  return out
+}
+
+function serializeNonDelimiterRun(nodes: JSONContent[]): string {
+  let result = ''
+  let i = 0
+
+  while (i < nodes.length) {
+    const node = nodes[i]
+
+    if (node.type === 'hardBreak') {
+      result += '\n'
+      i += 1
+      continue
+    }
+
+    if (node.type === 'wikiLink') {
+      const title = String(node.attrs?.title ?? '').trim()
+      if (title) result += `[[${title}]]`
+      i += 1
+      continue
+    }
+
+    if (node.type === 'text') {
+      const clozeMark = getMark(node, 'cloze')
+      if (clozeMark) {
+        const clozeIdx = Number(clozeMark.attrs?.clozeIndex ?? 1)
+        const grouped: string[] = []
+        while (i < nodes.length) {
+          const cur = nodes[i]
+          const curCloze = cur.type === 'text' ? getMark(cur, 'cloze') : undefined
+          if (
+            !curCloze ||
+            Number(curCloze.attrs?.clozeIndex ?? 1) !== clozeIdx
+          ) {
+            break
+          }
+          const innerMarks = (cur.marks ?? []).filter((m) => m.type !== 'cloze')
+          grouped.push(serializePlainMarks(cur.text ?? '', innerMarks))
+          i += 1
+        }
+        const innerText = grouped.join('')
+        if (innerText) {
+          result += `{{c${clozeIdx}::${innerText}}}`
+        }
+        continue
+      }
+
+      const hlMark = getMark(node, 'highlight')
+      if (hlMark && (node.marks?.length ?? 0) > 1) {
+        const color = (hlMark.attrs?.color as HighlightColor) ?? 'yellow'
+        const grouped: string[] = []
+        while (i < nodes.length) {
+          const cur = nodes[i]
+          const curHl = cur.type === 'text' ? getMark(cur, 'highlight') : undefined
+          const curCloze = cur.type === 'text' ? getMark(cur, 'cloze') : undefined
+          if (
+            curCloze ||
+            !curHl ||
+            ((curHl.attrs?.color as HighlightColor) ?? 'yellow') !== color
+          ) {
+            break
+          }
+          const restMarks = (cur.marks ?? []).filter(
+            (m) => m.type !== 'highlight',
+          )
+          grouped.push(serializePlainMarks(cur.text ?? '', restMarks))
+          i += 1
+        }
+        result += formatInlineHighlight(grouped.join(''), color)
+        continue
+      }
+
+      result += serializePlainMarks(node.text ?? '', node.marks ?? [])
+      i += 1
+      continue
+    }
+
+    i += 1
+  }
+
+  return result
+}
+
+export function serializeTipTapInline(nodes: JSONContent[] = []): string {
+  const delimIdx = nodes.findIndex((n) => n.type === 'cardDelimiter')
+  if (delimIdx === -1) {
+    return serializeNonDelimiterRun(nodes)
+  }
+
+  const delimNode = nodes[delimIdx]
+  const op = (delimNode.attrs?.operator as CardOperator) ?? '::'
+  const left = serializeNonDelimiterRun(nodes.slice(0, delimIdx)).trimEnd()
+  const right = serializeNonDelimiterRun(nodes.slice(delimIdx + 1)).trimStart()
+
+  if (op === ':::' || op === '↓') {
+    return right ? `${left} ${op} ${right}` : `${left} ${op}`
+  }
+
+  return right ? `${left} ${op} ${right}` : `${left} ${op} `
+}
+
+export function serializeBlockNode(node: JSONContent): string {
+  switch (node.type) {
+    case 'horizontalRule':
+      return '---'
+    case 'codeBlock': {
+      const lang = String(node.attrs?.language ?? '')
+      const text = (node.content ?? []).map((c) => c.text ?? '').join('')
+      return `\`\`\`${lang}\n${text}\n\`\`\``
+    }
+    case 'heading': {
+      const level = Number(node.attrs?.level ?? 1)
+      const prefix = '#'.repeat(Math.max(1, Math.min(3, level)))
+      return `${prefix} ${serializeTipTapInline(node.content)}`
+    }
+    case 'bulletTodo': {
+      const checked = Boolean(node.attrs?.checked)
+      return `- [${checked ? 'x' : ' '}] ${serializeTipTapInline(node.content)}`
+    }
+    case 'blockquote': {
+      const inner = (node.content ?? [])
+        .map((c) => serializeTipTapInline(c.content))
+        .join('\n')
+      return `> ${inner}`
+    }
+    default:
+      return serializeTipTapInline(node.content)
+  }
+}
+
+export function tipTapDocToRemContent(doc: JSONContent): string {
+  const blocks = doc.content ?? []
+  if (blocks.length === 0) return ''
+  if (blocks.length === 1) {
+    return serializeBlockNode(blocks[0])
+  }
+  return blocks.map(serializeBlockNode).join('\n')
+}
+
+export function flattenTipTapDocToRems(
+  doc: JSONContent,
+  rootRemId: string,
+): FlattenedTipTapRem[] {
+  const out: FlattenedTipTapRem[] = []
+
+  function walkBlockList(nodes: JSONContent[] | undefined, parentId: string) {
+    if (!nodes) return
+    for (const node of nodes) {
+      if (node.type !== 'remBlock') continue
+      const id = typeof node.attrs?.id === 'string' ? node.attrs.id : ''
+      if (!id) continue
+
+      const collapsed = Boolean(node.attrs?.collapsed)
+      const highlightColor =
+        (node.attrs?.highlightColor as HighlightColor | null | undefined) ?? null
+      const children = node.content ?? []
+      const bodyNode = children.find((c) => c.type !== 'remGroup')
+      const groupNode = children.find((c) => c.type === 'remGroup')
+
+      if (bodyNode?.type === 'portalBlock') {
+        const targetId =
+          typeof bodyNode.attrs?.targetId === 'string' && bodyNode.attrs.targetId
+            ? bodyNode.attrs.targetId
+            : null
+        out.push({
+          id,
+          parentId,
+          content: '',
+          collapsed: false,
+          highlightColor,
+          portalTargetId: targetId,
+          type: 'portal',
+        })
+      } else {
+        out.push({
+          id,
+          parentId,
+          content: bodyNode ? serializeBlockNode(bodyNode) : '',
+          collapsed,
+          highlightColor,
+          portalTargetId: null,
+          type: 'bullet',
+        })
+        if (groupNode?.content) {
+          walkBlockList(groupNode.content, id)
+        }
+      }
+    }
+  }
+
+  walkBlockList(doc.content, rootRemId)
+  return out
+}

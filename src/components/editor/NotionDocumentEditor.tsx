@@ -1,0 +1,820 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Editor } from '@tiptap/core'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { FileText, Hash } from 'lucide-react'
+import { BlockActionsMenu } from '@/components/editor/BlockActionsMenu'
+import { EditorHostProvider } from '@/components/editor/EditorHostContext'
+import type { EditorHostApi } from '@/components/editor/useEditorHost'
+import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
+import { FullScreenActionsMenu } from '@/components/editor/FullScreenActionsMenu'
+import { MobileOutlinerBar } from '@/components/editor/MobileOutlinerBar'
+import { createNotionExtensions } from '@/components/editor/notionExtensions'
+import {
+  deleteRemBlocksByIds,
+  duplicateRemBlockById,
+  findRemBlockById,
+  getAllTouchedRemBlocks,
+  insertNewBlockBelow,
+  insertOutlinePasteInEditor,
+  moveRemBlockById,
+  setRemBlocksHighlightColor,
+  turnRemBlocksInto,
+} from '@/components/editor/outlinerCommands'
+import { setRemsCardsSuspendedBatch } from '@/db/cardRepository'
+import {
+  softDeleteRem,
+  syncDocumentTreeFromEditor,
+} from '@/db/remRepository'
+import { extractCardDelimiter } from '@/lib/cardParser'
+import { getHighlightConfig } from '@/lib/highlights'
+import { parseOutlinePaste } from '@/lib/pasteParser'
+import {
+  filterSlashCommands,
+  getActiveSlashQuery,
+  type SlashCommandDef,
+} from '@/lib/slashCommands'
+import {
+  buildTipTapDocFromRems,
+  flattenTipTapDocToRems,
+  serializeBlockNode,
+} from '@/lib/tiptapCodec'
+import { newId, todayIsoDate } from '@/lib/tree'
+import { cn } from '@/lib/utils'
+import type { Card, HighlightColor, Rem } from '@/types/domain'
+
+interface NotionDocumentEditorProps {
+  rootRemId: string
+  allRems: Rem[]
+  cardsByRem: Map<string, Card[]>
+  onZoomRem: (id: string) => void
+  onOpenReference: (title: string) => void
+  onOpenCardConfig: (remId: string, anchorRect: DOMRect) => void
+  onOpenPortalPicker: () => void
+  onSelectTag?: (tag: string) => void
+}
+
+function getActiveWikiQuery(
+  text: string,
+): { query: string; startIndex: number; endIndex: number } | null {
+  const openIdx = text.lastIndexOf('[[')
+  if (openIdx === -1) return null
+  const closeIdx = text.lastIndexOf(']]')
+  if (closeIdx > openIdx) return null
+  const query = text.slice(openIdx + 2)
+  if (query.includes('\n')) return null
+  return { query, startIndex: openIdx, endIndex: text.length }
+}
+
+interface ActivePopupState {
+  kind: 'slash' | 'wiki'
+  query: string
+  from: number
+  to: number
+  remId: string | null
+  coords: { top: number; left: number }
+}
+
+export function NotionDocumentEditor({
+  rootRemId,
+  allRems,
+  cardsByRem,
+  onZoomRem,
+  onOpenReference,
+  onOpenCardConfig,
+  onOpenPortalPicker,
+  onSelectTag,
+}: NotionDocumentEditorProps) {
+  const extensions = useMemo(() => createNotionExtensions(), [])
+  const initialDoc = useMemo(
+    () => buildTipTapDocFromRems(allRems, rootRemId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rootRemId],
+  )
+  const isEmptyDoc = (initialDoc.content?.length ?? 0) === 0
+  const starterContent = useMemo(
+    () =>
+      isEmptyDoc
+        ? {
+            type: 'doc',
+            content: [
+              {
+                type: 'remBlock',
+                attrs: { id: newId(), collapsed: false, highlightColor: null },
+                content: [{ type: 'paragraph' }],
+              },
+            ],
+          }
+        : initialDoc,
+    [isEmptyDoc, initialDoc],
+  )
+
+  const initialSig = useMemo(
+    () => JSON.stringify(flattenTipTapDocToRems(initialDoc, rootRemId)),
+    [initialDoc, rootRemId],
+  )
+  const lastKnownSigRef = useRef<string>(initialSig)
+  const lastSyncedOutSigRef = useRef<string>(initialSig)
+  const syncTimerRef = useRef<number | null>(null)
+  const rootRemIdRef = useRef(rootRemId)
+  const pendingFlushRef = useRef<(() => Promise<void>) | null>(null)
+
+  const [popup, setPopup] = useState<ActivePopupState | null>(null)
+  const [popupIndex, setPopupIndex] = useState(0)
+  const [dismissedSlashPos, setDismissedSlashPos] = useState<number | null>(null)
+  const [bubbleState, setBubbleState] = useState<{
+    position: { top: number; left: number }
+    selectionRange: { from: number; to: number }
+    touchedBlockIds: string[]
+    hasCards: boolean
+    hasBasicDelimiterCards: boolean
+    allCardsSuspended: boolean
+  } | null>(null)
+  const [moreMenuState, setMoreMenuState] = useState<{
+    selectionRange: { from: number; to: number }
+    touchedBlockIds: string[]
+    hasCards: boolean
+    hasBasicDelimiterCards: boolean
+    allCardsSuspended: boolean
+  } | null>(null)
+  const [blockMenuState, setBlockMenuState] = useState<{
+    remId: string
+    anchorRect: DOMRect
+  } | null>(null)
+  const [draggingRemId, setDraggingRemId] = useState<string | null>(null)
+
+  const menuKeyHandlerRef = useRef<(e: KeyboardEvent) => boolean>(() => false)
+  const editorRef = useRef<Editor | null>(null)
+  const onSelectTagRef = useRef(onSelectTag)
+
+  useEffect(() => {
+    onSelectTagRef.current = onSelectTag
+  }, [onSelectTag])
+
+  const editor = useEditor(
+    {
+      extensions,
+      content: starterContent,
+      immediatelyRender: true,
+      editorProps: {
+        attributes: {
+          class: 'focus:outline-none',
+        },
+        handleKeyDown: (_view, event) => {
+          return menuKeyHandlerRef.current(event)
+        },
+        handlePaste: (view, event) => {
+          if (view.state.selection.$from.parent.type.name === 'codeBlock') {
+            return false
+          }
+          const text = event.clipboardData?.getData('text/plain') ?? ''
+          if (!text.includes('\n')) return false
+          const parsed = parseOutlinePaste(text)
+          if (parsed.length <= 1) return false
+          if (
+            editorRef.current &&
+            insertOutlinePasteInEditor(editorRef.current, parsed)
+          ) {
+            event.preventDefault()
+            return true
+          }
+          return false
+        },
+        handleDrop: (_view, event) => {
+          if (
+            event.dataTransfer?.types.includes(
+              'application/x-opencard-rem-block',
+            )
+          ) {
+            event.preventDefault()
+            return true
+          }
+          return false
+        },
+        handleClick: (_view, _pos, event) => {
+          const target = event.target as HTMLElement | null
+          const tagEl = target?.closest?.('[data-tag]') as HTMLElement | null
+          const tag = tagEl?.getAttribute('data-tag')
+          if (tag && onSelectTagRef.current) {
+            event.preventDefault()
+            onSelectTagRef.current(tag)
+            return true
+          }
+          return false
+        },
+      },
+      onUpdate: ({ editor: ed }) => {
+        const currentRoot = rootRemIdRef.current
+        const flat = flattenTipTapDocToRems(ed.getJSON(), currentRoot)
+        const sig = JSON.stringify(flat)
+        if (sig === lastKnownSigRef.current) return
+        lastKnownSigRef.current = sig
+
+        if (syncTimerRef.current !== null) {
+          window.clearTimeout(syncTimerRef.current)
+        }
+        const runSync = async () => {
+          syncTimerRef.current = null
+          pendingFlushRef.current = null
+          lastSyncedOutSigRef.current = sig
+          await syncDocumentTreeFromEditor(currentRoot, flat)
+        }
+        pendingFlushRef.current = runSync
+        syncTimerRef.current = window.setTimeout(() => {
+          void runSync()
+        }, 160)
+      },
+      onBlur: () => {
+        if (syncTimerRef.current !== null) {
+          window.clearTimeout(syncTimerRef.current)
+          syncTimerRef.current = null
+        }
+        const flush = pendingFlushRef.current
+        if (flush) {
+          void flush()
+        }
+      },
+    },
+    [rootRemId],
+  )
+
+  useEffect(() => {
+    editorRef.current = editor
+  }, [editor])
+
+  useEffect(() => {
+    rootRemIdRef.current = rootRemId
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current)
+        syncTimerRef.current = null
+      }
+      const flush = pendingFlushRef.current
+      if (flush) {
+        void flush()
+      }
+    }
+  }, [rootRemId])
+
+  // Sync external Dexie changes (e.g. CardConfigPopover, Portal added, remote sync)
+  useEffect(() => {
+    if (!editor) return
+    const incomingDoc = buildTipTapDocFromRems(allRems, rootRemId)
+    if ((incomingDoc.content?.length ?? 0) === 0) return
+
+    const incomingFlat = flattenTipTapDocToRems(incomingDoc, rootRemId)
+    const incomingSig = JSON.stringify(incomingFlat)
+
+    if (incomingSig === lastSyncedOutSigRef.current) {
+      lastKnownSigRef.current = incomingSig
+      return
+    }
+    if (incomingSig !== lastKnownSigRef.current && !pendingFlushRef.current) {
+      const sel = editor.state.selection
+      lastKnownSigRef.current = incomingSig
+      lastSyncedOutSigRef.current = incomingSig
+      editor.commands.setContent(incomingDoc, { emitUpdate: false })
+      try {
+        const clampedFrom = Math.min(sel.from, editor.state.doc.content.size)
+        const clampedTo = Math.min(sel.to, editor.state.doc.content.size)
+        editor.commands.setTextSelection({ from: clampedFrom, to: clampedTo })
+      } catch {
+        // Ignore if previous offset is invalid after structural change
+      }
+    }
+  }, [editor, allRems, rootRemId])
+
+  // Track selection -> Bubble Menu, Slash Menu, WikiLink Menu
+  const refreshSelectionOverlays = useCallback(() => {
+    if (!editor) return
+    const { state, view } = editor
+    const { selection } = state
+    const { $from, from, to, empty } = selection
+
+    if (!empty) {
+      setPopup(null)
+      const touched = getAllTouchedRemBlocks(state.doc, from, to)
+      const touchedIds = touched.map((b) => b.id)
+
+      // Don't show bubble bar for single horizontalRule/portal selection
+      if (
+        touched.length === 1 &&
+        (touched[0].node.firstChild?.type.name === 'horizontalRule' ||
+          touched[0].node.firstChild?.type.name === 'portalBlock')
+      ) {
+        setBubbleState(null)
+        return
+      }
+
+      if (touchedIds.length > 0 && editor.isFocused) {
+        let totalCards = 0
+        let suspended = 0
+        let basicDelims = 0
+        for (const b of touched) {
+          const cards = cardsByRem.get(b.id) ?? []
+          for (const c of cards) {
+            totalCards += 1
+            if (c.suspended) suspended += 1
+          }
+          const body = b.node.firstChild
+          if (body && body.type.name !== 'portalBlock' && body.type.name !== 'codeBlock') {
+            const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))
+            if (delim && !delim.isMultiline) basicDelims += 1
+          }
+        }
+
+        const startCoords = view.coordsAtPos(from)
+        const endCoords = view.coordsAtPos(to)
+        const midLeft = Math.max(
+          160,
+          Math.min(
+            (startCoords.left + endCoords.left) / 2,
+            window.innerWidth - 160,
+          ),
+        )
+        const top = Math.max(48, Math.min(startCoords.top, endCoords.top) - 10)
+
+        setBubbleState({
+          position: { top, left: midLeft },
+          selectionRange: { from, to },
+          touchedBlockIds: touchedIds,
+          hasCards: totalCards > 0,
+          hasBasicDelimiterCards: basicDelims > 0,
+          allCardsSuspended: totalCards > 0 && suspended === totalCards,
+        })
+      } else {
+        setBubbleState(null)
+      }
+      return
+    }
+
+    setBubbleState(null)
+
+    if (!editor.isFocused || !$from.parent.isTextblock || $from.parent.type.name === 'codeBlock') {
+      setPopup(null)
+      return
+    }
+
+    const textBefore = $from.parent.textBetween(
+      0,
+      $from.parentOffset,
+      undefined,
+      '\ufffc',
+    )
+    const blockStart = $from.pos - $from.parentOffset
+    let remId: string | null = null
+    for (let d = $from.depth; d >= 1; d--) {
+      if ($from.node(d).type.name === 'remBlock') {
+        remId = ($from.node(d).attrs.id as string) ?? null
+        break
+      }
+    }
+
+    const wiki = getActiveWikiQuery(textBefore)
+    if (wiki) {
+      const coords = view.coordsAtPos($from.pos)
+      setPopup({
+        kind: 'wiki',
+        query: wiki.query,
+        from: blockStart + wiki.startIndex,
+        to: $from.pos,
+        remId,
+        coords: {
+          top: Math.min(coords.bottom + 6, window.innerHeight - 260),
+          left: Math.max(12, Math.min(coords.left, window.innerWidth - 300)),
+        },
+      })
+      setPopupIndex(0)
+      return
+    }
+
+    const slash = getActiveSlashQuery(textBefore, textBefore.length)
+    if (slash) {
+      const pmFrom = blockStart + slash.startIndex
+      if (dismissedSlashPos === pmFrom) {
+        setPopup(null)
+        return
+      }
+      const coords = view.coordsAtPos($from.pos)
+      setPopup({
+        kind: 'slash',
+        query: slash.query,
+        from: pmFrom,
+        to: $from.pos,
+        remId,
+        coords: {
+          top: Math.min(coords.bottom + 6, window.innerHeight - 300),
+          left: Math.max(12, Math.min(coords.left, window.innerWidth - 300)),
+        },
+      })
+      setPopupIndex(0)
+      return
+    }
+
+    setDismissedSlashPos(null)
+    setPopup(null)
+  }, [editor, cardsByRem, dismissedSlashPos])
+
+  useEffect(() => {
+    if (!editor) return
+    editor.on('selectionUpdate', refreshSelectionOverlays)
+    editor.on('update', refreshSelectionOverlays)
+    editor.on('blur', () => {
+      window.setTimeout(() => {
+        if (!editor.isFocused) {
+          setBubbleState(null)
+        }
+      }, 150)
+    })
+    return () => {
+      editor.off('selectionUpdate', refreshSelectionOverlays)
+      editor.off('update', refreshSelectionOverlays)
+    }
+  }, [editor, refreshSelectionOverlays])
+
+  const wikiCandidates = useMemo(() => {
+    if (!popup || popup.kind !== 'wiki') return []
+    const q = popup.query.trim().toLowerCase()
+    return allRems
+      .filter(
+        (r) =>
+          r.deletedAt === null &&
+          r.id !== popup.remId &&
+          (r.type === 'document' || r.type === 'bullet') &&
+          r.content.trim().length > 0 &&
+          (!q || r.content.toLowerCase().includes(q)),
+      )
+      .slice(0, 7)
+  }, [popup, allRems])
+
+  const slashCandidates = useMemo(() => {
+    if (!popup || popup.kind !== 'slash') return []
+    return filterSlashCommands(popup.query).slice(0, 10)
+  }, [popup])
+
+  const executeWikiPick = useCallback(
+    (title: string) => {
+      if (!editor || !popup || popup.kind !== 'wiki') return
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: popup.from, to: popup.to })
+        .insertContent({ type: 'wikiLink', attrs: { title } })
+        .run()
+      setPopup(null)
+    },
+    [editor, popup],
+  )
+
+  const executeSlashPick = useCallback(
+    (cmd: SlashCommandDef) => {
+      if (!editor || !popup || popup.kind !== 'slash') return
+      const targetRemId = popup.remId
+
+      editor.chain().focus().deleteRange({ from: popup.from, to: popup.to }).run()
+      setPopup(null)
+
+      if (!targetRemId) return
+
+      if (
+        cmd.id === 'h1' ||
+        cmd.id === 'h2' ||
+        cmd.id === 'h3' ||
+        cmd.id === 'todo' ||
+        cmd.id === 'quote' ||
+        cmd.id === 'code'
+      ) {
+        turnRemBlocksInto(editor, [targetRemId], cmd.id)
+        return
+      }
+
+      if (cmd.id === 'divider') {
+        turnRemBlocksInto(editor, [targetRemId], 'divider')
+        insertNewBlockBelow(editor, targetRemId)
+        return
+      }
+
+      if (
+        cmd.id === 'card-forward' ||
+        cmd.id === 'card-bidi' ||
+        cmd.id === 'card-multi'
+      ) {
+        const op =
+          cmd.id === 'card-forward'
+            ? '::'
+            : cmd.id === 'card-bidi'
+              ? '<>'
+              : ':::'
+        editor
+          .chain()
+          .focus()
+          .insertContent({ type: 'cardDelimiter', attrs: { operator: op } })
+          .run()
+        return
+      }
+
+      if (cmd.id === 'cloze') {
+        editor.chain().focus().toggleCloze(1).run()
+        return
+      }
+
+      if (cmd.id === 'link') {
+        editor.chain().focus().insertContent('[[').run()
+        return
+      }
+
+      if (cmd.id === 'portal') {
+        onOpenPortalPicker()
+        return
+      }
+
+      if (cmd.id === 'hl-inline') {
+        editor.chain().focus().toggleHighlight({ color: 'yellow' }).run()
+        return
+      }
+
+      if (cmd.id.startsWith('color-')) {
+        const raw = cmd.id.replace('color-', '')
+        const color = raw === 'clear' ? null : (raw as HighlightColor)
+        setRemBlocksHighlightColor(editor, [targetRemId], color)
+        return
+      }
+
+      if (cmd.id === 'today') {
+        editor.chain().focus().insertContent(todayIsoDate()).run()
+        return
+      }
+
+      if (cmd.id === 'collapse') {
+        const found = findRemBlockById(editor.state.doc, targetRemId)
+        if (found) {
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(found.pos, undefined, {
+              ...found.node.attrs,
+              collapsed: !found.node.attrs.collapsed,
+            }),
+          )
+        }
+        return
+      }
+
+      if (cmd.id === 'duplicate') {
+        duplicateRemBlockById(editor, targetRemId)
+        return
+      }
+
+      if (cmd.id === 'delete') {
+        deleteRemBlocksByIds(editor, [targetRemId])
+      }
+    },
+    [editor, popup, onOpenPortalPicker],
+  )
+
+  // Keyboard navigation for Slash / WikiLink menus
+  useEffect(() => {
+    menuKeyHandlerRef.current = (e: KeyboardEvent) => {
+      if (!popup) return false
+      const items =
+        popup.kind === 'wiki' ? wikiCandidates : slashCandidates
+      if (items.length === 0) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          if (popup.kind === 'slash') setDismissedSlashPos(popup.from)
+          setPopup(null)
+          return true
+        }
+        return false
+      }
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setPopupIndex((i) => (i + 1) % items.length)
+        return true
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setPopupIndex((i) => (i - 1 + items.length) % items.length)
+        return true
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        if (popup.kind === 'wiki') {
+          const chosen = wikiCandidates[popupIndex] ?? wikiCandidates[0]
+          if (chosen) executeWikiPick(chosen.content.trim())
+        } else {
+          const chosen = slashCandidates[popupIndex] ?? slashCandidates[0]
+          if (chosen) executeSlashPick(chosen)
+        }
+        return true
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (popup.kind === 'slash') setDismissedSlashPos(popup.from)
+        setPopup(null)
+        return true
+      }
+      return false
+    }
+  }, [
+    popup,
+    wikiCandidates,
+    slashCandidates,
+    popupIndex,
+    executeWikiPick,
+    executeSlashPick,
+  ])
+
+  const hostApi = useMemo<EditorHostApi>(
+    () => ({
+      allRems,
+      cardsByRem,
+      draggingRemId,
+      onDragBlockStart: (remId) => setDraggingRemId(remId),
+      onDragBlockEnd: () => setDraggingRemId(null),
+      onMoveBlock: (sourceId, targetId, placement) => {
+        if (!editor) return
+        moveRemBlockById(editor, sourceId, targetId, placement)
+      },
+      onOpenCardConfig,
+      onOpenReference,
+      onZoomRem,
+      onOpenBlockMenu: (remId, anchorRect) =>
+        setBlockMenuState((cur) =>
+          cur?.remId === remId ? null : { remId, anchorRect },
+        ),
+      onInsertBlockBelow: (remId, openSlash) => {
+        if (!editor) return
+        insertNewBlockBelow(editor, remId, openSlash ? '/' : '')
+      },
+      onRemovePortal: (remId) => {
+        if (editor) {
+          deleteRemBlocksByIds(editor, [remId])
+        } else {
+          void softDeleteRem(remId)
+        }
+      },
+    }),
+    [
+      allRems,
+      cardsByRem,
+      draggingRemId,
+      onOpenCardConfig,
+      onOpenReference,
+      onZoomRem,
+      editor,
+    ],
+  )
+
+  const blockMenuHasBasicDelim = useMemo(() => {
+    if (!blockMenuState || !editor) return false
+    const found = findRemBlockById(editor.state.doc, blockMenuState.remId)
+    const body = found?.node.firstChild
+    if (!body || body.type.name === 'portalBlock' || body.type.name === 'codeBlock') {
+      return false
+    }
+    const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))
+    return Boolean(delim && !delim.isMultiline)
+  }, [blockMenuState, editor])
+
+  return (
+    <div className="notion-tiptap relative">
+      <EditorHostProvider value={hostApi}>
+        <EditorContent editor={editor} />
+      </EditorHostProvider>
+
+      {editor && <MobileOutlinerBar editor={editor} />}
+
+      {/* Floating Notion Bubble Toolbar */}
+      {editor && bubbleState && !popup && !moreMenuState && (
+        <FloatingBubbleMenu
+          editor={editor}
+          position={bubbleState.position}
+          selectionRange={bubbleState.selectionRange}
+          touchedBlockIds={bubbleState.touchedBlockIds}
+          hasBasicDelimiterCards={bubbleState.hasBasicDelimiterCards}
+          onOpenMoreMenu={() => {
+            setMoreMenuState({
+              selectionRange: bubbleState.selectionRange,
+              touchedBlockIds: bubbleState.touchedBlockIds,
+              hasCards: bubbleState.hasCards,
+              hasBasicDelimiterCards: bubbleState.hasBasicDelimiterCards,
+              allCardsSuspended: bubbleState.allCardsSuspended,
+            })
+            setBubbleState(null)
+          }}
+        />
+      )}
+
+      {/* Full-Screen More Actions Menu (⋯) */}
+      {editor && moreMenuState && (
+        <FullScreenActionsMenu
+          editor={editor}
+          selectionRange={moreMenuState.selectionRange}
+          touchedBlockIds={moreMenuState.touchedBlockIds}
+          hasCards={moreMenuState.hasCards}
+          hasBasicDelimiterCards={moreMenuState.hasBasicDelimiterCards}
+          allCardsSuspended={moreMenuState.allCardsSuspended}
+          onToggleCardsSuspended={(ids, nextSuspended) => {
+            void setRemsCardsSuspendedBatch(ids, nextSuspended)
+          }}
+          onClose={() => setMoreMenuState(null)}
+        />
+      )}
+
+      {/* Block Handle (⋮⋮) Actions Menu */}
+      {editor && blockMenuState && (
+        <BlockActionsMenu
+          editor={editor}
+          remId={blockMenuState.remId}
+          anchorRect={blockMenuState.anchorRect}
+          hasBasicDelimiter={blockMenuHasBasicDelim}
+          onZoomRem={onZoomRem}
+          onClose={() => setBlockMenuState(null)}
+        />
+      )}
+
+      {/* WikiLink Autocomplete Popover */}
+      {popup?.kind === 'wiki' && wikiCandidates.length > 0 && (
+        <div
+          style={{ top: popup.coords.top, left: popup.coords.left }}
+          onMouseDown={(e) => e.preventDefault()}
+          className="fixed z-50 w-72 max-w-[90vw] rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl"
+        >
+          <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Link to Rem
+          </div>
+          {wikiCandidates.map((cand, idx) => (
+            <button
+              key={cand.id}
+              type="button"
+              onClick={() => executeWikiPick(cand.content.trim())}
+              className={cn(
+                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                idx === popupIndex
+                  ? 'bg-accent text-accent-foreground'
+                  : 'hover:bg-accent/60',
+              )}
+            >
+              {cand.type === 'document' ? (
+                <FileText className="size-3.5 text-muted-foreground shrink-0" />
+              ) : (
+                <Hash className="size-3.5 text-muted-foreground shrink-0" />
+              )}
+              <span className="truncate">{cand.content}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Slash Command Popover */}
+      {popup?.kind === 'slash' && slashCandidates.length > 0 && (
+        <div
+          style={{ top: popup.coords.top, left: popup.coords.left }}
+          onMouseDown={(e) => e.preventDefault()}
+          className="fixed z-50 w-72 max-w-[90vw] rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl max-h-72 overflow-y-auto"
+        >
+          <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Slash Commands
+          </div>
+          {slashCandidates.map((cmd, idx) => {
+            const swatchCfg =
+              cmd.swatchColor && cmd.swatchColor !== 'clear'
+                ? getHighlightConfig(cmd.swatchColor)
+                : null
+            return (
+              <button
+                key={cmd.id}
+                type="button"
+                onClick={() => executeSlashPick(cmd)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                  idx === popupIndex
+                    ? 'bg-accent text-accent-foreground'
+                    : 'hover:bg-accent/60',
+                )}
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  {cmd.swatchColor === 'clear' ? (
+                    <span className="size-3 rounded-full border border-muted-foreground/60 shrink-0" />
+                  ) : swatchCfg ? (
+                    <span
+                      className={`size-3 rounded-full shrink-0 ${swatchCfg.swatchClass}`}
+                    />
+                  ) : null}
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{cmd.label}</div>
+                    <div className="text-[10px] text-muted-foreground truncate">
+                      {cmd.description}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10px] text-muted-foreground shrink-0">
+                  {cmd.category}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

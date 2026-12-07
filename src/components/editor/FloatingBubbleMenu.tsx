@@ -1,0 +1,199 @@
+import { useState } from 'react'
+import type { Editor } from '@tiptap/core'
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  Bold,
+  Code,
+  Eraser,
+  Highlighter,
+  Italic,
+  MoreHorizontal,
+} from 'lucide-react'
+import { rewriteRemBlocksCardDirection } from '@/components/editor/outlinerCommands'
+import { HIGHLIGHT_COLORS } from '@/lib/highlights'
+import { cn } from '@/lib/utils'
+import type { CardDirection } from '@/types/domain'
+
+interface FloatingBubbleMenuProps {
+  editor: Editor
+  position: { top: number; left: number }
+  selectionRange: { from: number; to: number }
+  touchedBlockIds: string[]
+  hasBasicDelimiterCards: boolean
+  onOpenMoreMenu: () => void
+}
+
+export function FloatingBubbleMenu({
+  editor,
+  position,
+  selectionRange,
+  touchedBlockIds,
+  hasBasicDelimiterCards,
+  onOpenMoreMenu,
+}: FloatingBubbleMenuProps) {
+  const [showHighlightPicker, setShowHighlightPicker] = useState(false)
+
+  function runWithSelection(fn: () => void) {
+    const maxPos = editor.state.doc.content.size
+    const from = Math.min(selectionRange.from, maxPos)
+    const to = Math.min(selectionRange.to, maxPos)
+    editor.chain().focus().setTextSelection({ from, to }).run()
+    fn()
+  }
+
+  return (
+    <div
+      style={{ top: position.top, left: position.left }}
+      onMouseDown={(e) => e.preventDefault()}
+      className="fixed z-40 -translate-x-1/2 -translate-y-full rounded-xl border bg-popover/95 backdrop-blur px-1.5 py-1 text-popover-foreground shadow-2xl flex items-center gap-0.5 max-w-[94vw]"
+    >
+      {/* Core inline formatting */}
+      <button
+        type="button"
+        title="Bold (Ctrl+B)"
+        onClick={() =>
+          runWithSelection(() => editor.chain().focus().toggleBold().run())
+        }
+        className={cn(
+          'rounded-md p-1.5 hover:bg-accent cursor-pointer',
+          editor.isActive('bold') && 'bg-accent text-primary',
+        )}
+      >
+        <Bold className="size-3.5" />
+      </button>
+
+      <button
+        type="button"
+        title="Italic (Ctrl+I)"
+        onClick={() =>
+          runWithSelection(() => editor.chain().focus().toggleItalic().run())
+        }
+        className={cn(
+          'rounded-md p-1.5 hover:bg-accent cursor-pointer',
+          editor.isActive('italic') && 'bg-accent text-primary',
+        )}
+      >
+        <Italic className="size-3.5" />
+      </button>
+
+      <button
+        type="button"
+        title="Inline code (Ctrl+E)"
+        onClick={() =>
+          runWithSelection(() => editor.chain().focus().toggleCode().run())
+        }
+        className={cn(
+          'rounded-md p-1.5 hover:bg-accent cursor-pointer',
+          editor.isActive('code') && 'bg-accent text-primary',
+        )}
+      >
+        <Code className="size-3.5" />
+      </button>
+
+      <button
+        type="button"
+        title="Cloze deletion (Ctrl+Shift+C)"
+        onClick={() =>
+          runWithSelection(() => editor.chain().focus().toggleCloze(1).run())
+        }
+        className={cn(
+          'rounded-md px-1.5 py-1 text-[11px] font-mono font-medium hover:bg-accent cursor-pointer',
+          editor.isActive('cloze') && 'bg-accent text-primary',
+        )}
+      >
+        {'{{c}}'}
+      </button>
+
+      {/* Inline highlight color picker */}
+      <div className="relative">
+        <button
+          type="button"
+          title="Text highlight color"
+          onClick={() => setShowHighlightPicker((p) => !p)}
+          className={cn(
+            'rounded-md p-1.5 hover:bg-accent cursor-pointer',
+            (showHighlightPicker || editor.isActive('highlight')) &&
+              'bg-accent text-primary',
+          )}
+        >
+          <Highlighter className="size-3.5" />
+        </button>
+
+        {showHighlightPicker && (
+          <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 rounded-lg border bg-popover p-1.5 shadow-xl flex items-center gap-1 z-50">
+            {HIGHLIGHT_COLORS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                title={`Highlight ${c.label}`}
+                onClick={() => {
+                  runWithSelection(() =>
+                    editor.chain().focus().setHighlight({ color: c.id }).run(),
+                  )
+                  setShowHighlightPicker(false)
+                }}
+                className="rounded p-1 hover:bg-accent cursor-pointer"
+              >
+                <span className={`block size-3.5 rounded-full ${c.swatchClass}`} />
+              </button>
+            ))}
+            <button
+              type="button"
+              title="Remove text highlight"
+              onClick={() => {
+                runWithSelection(() =>
+                  editor.chain().focus().unsetHighlight().run(),
+                )
+                setShowHighlightPicker(false)
+              }}
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              <Eraser className="size-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Quick card direction controls when cards are selected */}
+      {hasBasicDelimiterCards && (
+        <>
+          <div className="h-4 w-px bg-border mx-0.5" />
+          {(
+            [
+              ['forward', 'Forward (::)', ArrowRight],
+              ['reverse', 'Reverse (<<)', ArrowLeft],
+              ['bidirectional', 'Bidirectional (<>)', ArrowLeftRight],
+            ] as Array<[CardDirection, string, typeof ArrowRight]>
+          ).map(([dir, label, Icon]) => (
+            <button
+              key={dir}
+              type="button"
+              title={label}
+              onClick={() =>
+                rewriteRemBlocksCardDirection(editor, touchedBlockIds, dir)
+              }
+              className="rounded-md p-1.5 hover:bg-accent cursor-pointer"
+            >
+              <Icon className="size-3.5" />
+            </button>
+          ))}
+        </>
+      )}
+
+      <div className="h-4 w-px bg-border mx-0.5" />
+
+      {/* 3-dots button opens full-screen actions menu */}
+      <button
+        type="button"
+        title="More actions"
+        aria-label="More actions"
+        onClick={onOpenMoreMenu}
+        className="rounded-md p-1.5 hover:bg-accent cursor-pointer"
+      >
+        <MoreHorizontal className="size-3.5" />
+      </button>
+    </div>
+  )
+}

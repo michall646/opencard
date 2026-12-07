@@ -84,6 +84,34 @@ export function getCardsInScope(
   )
 }
 
+export function getRemIdsForTag(allRems: Rem[], tag: string): Set<string> {
+  const normalized = tag.trim().replace(/^#/, '').toLowerCase()
+  const allowed = new Set<string>()
+  if (!normalized) return allowed
+
+  for (const rem of allRems) {
+    if (rem.deletedAt !== null) continue
+    if (rem.tags.some((t) => t.toLowerCase() === normalized)) {
+      for (const subId of collectSubtreeIds(allRems, rem.id)) {
+        allowed.add(subId)
+      }
+    }
+  }
+  return allowed
+}
+
+export function getCardsForTag(
+  allRems: Rem[],
+  allCards: Card[],
+  tag: string,
+): Card[] {
+  const allowedIds = getRemIdsForTag(allRems, tag)
+  if (allowedIds.size === 0) return []
+  return allCards.filter(
+    (c) => c.deletedAt === null && !c.suspended && allowedIds.has(c.remId),
+  )
+}
+
 export function findSoonestExamForRem(
   remId: string,
   allRems: Rem[],
@@ -185,6 +213,7 @@ export function buildStudyQueue(params: {
   allRems: Rem[]
   allCards: Card[]
   scopeRemId?: string | null
+  scopeTag?: string | null
   activeExamPlans?: ExamPlan[]
   focusedExamPlan?: ExamPlan | null
   cramMode?: boolean
@@ -216,10 +245,33 @@ export function buildStudyQueue(params: {
   const todaysLogs = (params.todayReviewLogs ?? []).filter(
     (l) => l.reviewedAt >= dayStartMs,
   )
-  const newSeenToday = new Set(
+  const loggedCardIdsToday = new Set(todaysLogs.map((l) => l.cardId))
+  const loggedNewCardIdsToday = new Set(
     todaysLogs.filter((l) => l.stateBefore === 'new').map((l) => l.cardId),
-  ).size
-  const reviewsDoneToday = todaysLogs.length
+  )
+
+  let unloggedNewToday = 0
+  let unloggedReviewsToday = 0
+  for (const card of params.allCards) {
+    if (
+      card.deletedAt !== null ||
+      card.lastReviewedAt === null ||
+      card.lastReviewedAt < dayStartMs ||
+      loggedCardIdsToday.has(card.id)
+    ) {
+      continue
+    }
+    unloggedReviewsToday += 1
+    if (
+      card.reps === 1 ||
+      (card.elapsedDays === 0 && card.fsrsState === 'learning')
+    ) {
+      unloggedNewToday += 1
+    }
+  }
+
+  const newSeenToday = loggedNewCardIdsToday.size + unloggedNewToday
+  const reviewsDoneToday = todaysLogs.length + unloggedReviewsToday
 
   if (params.focusedExamPlan) {
     const scopedCards = getCardsInScope(
@@ -268,6 +320,16 @@ export function buildStudyQueue(params: {
   let allowedRemIds: Set<string> | null = null
   if (params.scopeRemId) {
     allowedRemIds = new Set(collectSubtreeIds(params.allRems, params.scopeRemId))
+  }
+  if (params.scopeTag) {
+    const tagAllowedIds = getRemIdsForTag(params.allRems, params.scopeTag)
+    if (allowedRemIds) {
+      for (const id of allowedRemIds) {
+        if (!tagAllowedIds.has(id)) allowedRemIds.delete(id)
+      }
+    } else {
+      allowedRemIds = tagAllowedIds
+    }
   }
 
   // Compute daily exam allocations for any active upcoming exam plans
@@ -347,6 +409,11 @@ export function buildStudyQueue(params: {
   return applyNewReviewMix(queue, newReviewMix)
 }
 
+export interface ReviewTrackingOptions {
+  trackingEnabled?: boolean
+  trackResponseTime?: boolean
+}
+
 export async function recordCardReview(
   card: Card,
   rating: RatingValue,
@@ -355,7 +422,10 @@ export async function recordCardReview(
   schedulerPrefs?: SchedulerPrefs | null,
   leechThreshold = 0,
   leechAction: LeechAction = 'suspend',
+  tracking?: ReviewTrackingOptions,
 ): Promise<{ updatedCard: Card; reviewLogId: string; becameLeech: boolean }> {
+  const trackingEnabled = tracking?.trackingEnabled ?? true
+  const trackResponseTime = tracking?.trackResponseTime ?? true
   const now = Date.now()
   const { updatedFields, stateBefore, stateAfter } = scheduleCardReview(
     card,
@@ -365,20 +435,10 @@ export async function recordCardReview(
     schedulerPrefs,
   )
   const hlc = nextHlc()
-  const reviewLogId = newId()
+  const reviewLogId = trackingEnabled ? newId() : ''
   const becameLeech =
     leechThreshold > 0 && rating === 1 && updatedFields.lapses >= leechThreshold
   const shouldSuspend = becameLeech && leechAction === 'suspend'
-
-  const log: ReviewLog = {
-    id: reviewLogId,
-    cardId: card.id,
-    rating,
-    elapsedMs,
-    reviewedAt: now,
-    stateBefore,
-    stateAfter,
-  }
 
   const updatedCard: Card = {
     ...card,
@@ -387,14 +447,32 @@ export async function recordCardReview(
     updatedHlc: hlc,
   }
 
-  await db.transaction('rw', db.cards, db.reviewLogs, async () => {
+  if (trackingEnabled) {
+    const log: ReviewLog = {
+      id: reviewLogId,
+      cardId: card.id,
+      rating,
+      elapsedMs: trackResponseTime ? elapsedMs : 0,
+      reviewedAt: now,
+      stateBefore,
+      stateAfter,
+    }
+
+    await db.transaction('rw', db.cards, db.reviewLogs, async () => {
+      await db.cards.update(card.id, {
+        ...updatedFields,
+        suspended: shouldSuspend ? true : card.suspended,
+        updatedHlc: hlc,
+      })
+      await db.reviewLogs.add(log)
+    })
+  } else {
     await db.cards.update(card.id, {
       ...updatedFields,
       suspended: shouldSuspend ? true : card.suspended,
       updatedHlc: hlc,
     })
-    await db.reviewLogs.add(log)
-  })
+  }
 
   return { updatedCard, reviewLogId, becameLeech }
 }
@@ -415,14 +493,68 @@ export async function setRemCardsSuspended(
     })
 }
 
+export async function setRemsCardsSuspendedBatch(
+  remIds: string[],
+  suspended: boolean,
+): Promise<void> {
+  if (remIds.length === 0) return
+  const targetSet = new Set(remIds)
+  const hlc = nextHlc()
+  await db.cards
+    .filter((c) => c.deletedAt === null && targetSet.has(c.remId))
+    .modify((card) => {
+      card.suspended = suspended
+      card.updatedHlc = hlc
+    })
+}
+
+export async function setCardsSuspendedByIds(
+  cardIds: string[],
+  suspended: boolean,
+): Promise<void> {
+  if (cardIds.length === 0) return
+  const targetSet = new Set(cardIds)
+  const hlc = nextHlc()
+  await db.cards
+    .filter((c) => c.deletedAt === null && targetSet.has(c.id))
+    .modify((card) => {
+      card.suspended = suspended
+      card.updatedHlc = hlc
+    })
+}
+
+export async function resetCardsProgress(cardIds: string[]): Promise<void> {
+  if (cardIds.length === 0) return
+  const targetSet = new Set(cardIds)
+  const initial = createInitialCardSchedule(Date.now())
+  const hlc = nextHlc()
+  await db.cards
+    .filter((c) => c.deletedAt === null && targetSet.has(c.id))
+    .modify((card) => {
+      card.fsrsState = initial.fsrsState
+      card.stability = initial.stability
+      card.difficulty = initial.difficulty
+      card.elapsedDays = initial.elapsedDays
+      card.scheduledDays = initial.scheduledDays
+      card.reps = initial.reps
+      card.lapses = initial.lapses
+      card.learningSteps = initial.learningSteps
+      card.dueAt = initial.dueAt
+      card.lastReviewedAt = initial.lastReviewedAt
+      card.updatedHlc = hlc
+    })
+}
+
 export async function undoCardReview(
   previousCard: Card,
   reviewLogId?: string,
 ): Promise<void> {
-  await db.transaction('rw', db.cards, db.reviewLogs, async () => {
-    await db.cards.put(previousCard)
-    if (reviewLogId) {
+  if (reviewLogId) {
+    await db.transaction('rw', db.cards, db.reviewLogs, async () => {
+      await db.cards.put(previousCard)
       await db.reviewLogs.delete(reviewLogId)
-    }
-  })
+    })
+  } else {
+    await db.cards.put(previousCard)
+  }
 }

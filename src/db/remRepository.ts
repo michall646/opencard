@@ -1,21 +1,39 @@
 import { syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
+import {
+  extractCardDelimiter,
+  rewriteCardDirection,
+  swapCardSides,
+} from '@/lib/cardParser'
+import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
+import type { FlattenedTipTapRem } from '@/lib/tiptapCodec'
 import {
   extractTags,
   extractWikiLinkTitles,
   resolveRemByTitle,
 } from '@/lib/referenceParser'
 import {
+  canMoveSidebarRem,
+  computeSidebarDropOrderKey,
+} from '@/lib/sidebarTree'
+import {
   collectSubtreeIds,
   computeKeyAfterLast,
   computeKeyBetween,
+  getActiveChildren,
   newId,
   nextHlc,
   sortRems,
   todayIsoDate,
 } from '@/lib/tree'
-import type { Rem, RemReference, RemType } from '@/types/domain'
+import type {
+  CardDirection,
+  HighlightColor,
+  Rem,
+  RemReference,
+  RemType,
+} from '@/types/domain'
 
 const DAILY_NOTES_FOLDER_TITLE = 'Daily Notes'
 
@@ -518,6 +536,668 @@ export async function softDeleteRem(id: string): Promise<void> {
   }
 }
 
+export async function updateRemsHighlightColor(
+  ids: string[],
+  highlightColor: HighlightColor | null,
+): Promise<void> {
+  if (ids.length === 0) return
+  const hlc = nextHlc()
+  const targetSet = new Set(ids)
+  await db.rems
+    .filter((r) => r.deletedAt === null && targetSet.has(r.id))
+    .modify((rem) => {
+      rem.highlightColor = highlightColor
+      rem.updatedHlc = hlc
+    })
+}
+
+export async function setRemsCollapsedBatch(
+  ids: string[],
+  collapsed: boolean,
+): Promise<void> {
+  if (ids.length === 0) return
+  const hlc = nextHlc()
+  const targetSet = new Set(ids)
+  await db.rems
+    .filter((r) => r.deletedAt === null && targetSet.has(r.id))
+    .modify((rem) => {
+      rem.collapsed = collapsed
+      rem.updatedHlc = hlc
+    })
+}
+
+export async function indentRemsBatch(orderedTopIds: string[]): Promise<void> {
+  const selectedSet = new Set(orderedTopIds)
+  for (const id of orderedTopIds) {
+    const rem = await db.rems.get(id)
+    if (!rem || rem.deletedAt !== null) continue
+    const siblings = sortRems(
+      await db.rems
+        .filter((r) => r.deletedAt === null && r.parentId === rem.parentId)
+        .toArray(),
+    )
+    const idx = siblings.findIndex((s) => s.id === id)
+    if (idx <= 0) continue
+    if (selectedSet.has(siblings[idx - 1].id)) continue
+    await indentRem(id)
+  }
+}
+
+export async function outdentRemsBatch(
+  orderedTopIds: string[],
+  stopAtParentId: string | null,
+): Promise<void> {
+  for (let i = orderedTopIds.length - 1; i >= 0; i--) {
+    await outdentRem(orderedTopIds[i], stopAtParentId)
+  }
+}
+
+export async function moveRemsBatch(
+  orderedTopIds: string[],
+  direction: -1 | 1,
+): Promise<void> {
+  const selectedSet = new Set(orderedTopIds)
+  const list =
+    direction === -1 ? orderedTopIds : [...orderedTopIds].reverse()
+
+  for (const id of list) {
+    const rem = await db.rems.get(id)
+    if (!rem || rem.deletedAt !== null) continue
+    const siblings = sortRems(
+      await db.rems
+        .filter((r) => r.deletedAt === null && r.parentId === rem.parentId)
+        .toArray(),
+    )
+    const idx = siblings.findIndex((s) => s.id === id)
+    const neighborIdx = idx + direction
+    if (idx === -1 || neighborIdx < 0 || neighborIdx >= siblings.length) continue
+    if (selectedSet.has(siblings[neighborIdx].id)) continue
+    await moveRemByOffset(id, direction)
+  }
+}
+
+export async function softDeleteRemsBatch(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  const all = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const deleteIds = new Set<string>()
+  const parentIdsToSync = new Set<string>()
+  const byId = new Map(all.map((r) => [r.id, r]))
+
+  for (const id of ids) {
+    const target = byId.get(id)
+    if (target?.parentId) parentIdsToSync.add(target.parentId)
+    for (const subId of collectSubtreeIds(all, id)) {
+      deleteIds.add(subId)
+    }
+  }
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  await db.transaction('rw', db.rems, db.cards, async () => {
+    for (const targetId of deleteIds) {
+      await db.rems.update(targetId, {
+        deletedAt: now,
+        updatedHlc: hlc,
+      })
+      await db.cards
+        .where('remId')
+        .equals(targetId)
+        .modify({ deletedAt: now, updatedHlc: hlc })
+    }
+  })
+
+  for (const parentId of parentIdsToSync) {
+    if (!deleteIds.has(parentId)) {
+      await syncCardsForRem(parentId)
+    }
+  }
+}
+
+export async function duplicateRemsBatch(
+  orderedTopIds: string[],
+): Promise<string[]> {
+  if (orderedTopIds.length === 0) return []
+  const all = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const byId = new Map(all.map((r) => [r.id, r]))
+  const createdTopIds: string[] = []
+  const createdAllIds: string[] = []
+  const parentIdsToSync = new Set<string>()
+  const now = Date.now()
+  const hlc = nextHlc()
+
+  const toAdd: Rem[] = []
+
+  for (let i = orderedTopIds.length - 1; i >= 0; i--) {
+    const source = byId.get(orderedTopIds[i])
+    if (!source || source.type === 'document' || source.type === 'folder') {
+      continue
+    }
+    const siblings = sortRems(
+      all.filter((r) => r.parentId === source.parentId),
+    )
+    const idx = siblings.findIndex((s) => s.id === source.id)
+    const nextSibling =
+      idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1] : null
+    const topOrderKey = computeKeyBetween(
+      source.orderKey,
+      nextSibling?.orderKey ?? null,
+    )
+
+    function cloneSubtree(
+      orig: Rem,
+      newParentId: string | null,
+      orderKey: string,
+    ): string {
+      const cloneId = newId()
+      const clone: Rem = {
+        ...orig,
+        id: cloneId,
+        parentId: newParentId,
+        orderKey,
+        createdAt: now,
+        updatedHlc: hlc,
+        deletedAt: null,
+      }
+      toAdd.push(clone)
+      all.push(clone)
+      createdAllIds.push(cloneId)
+
+      const children = getActiveChildren(all, orig.id)
+      let prevKey: string | null = null
+      for (const child of children) {
+        const childKey = computeKeyBetween(prevKey, null)
+        prevKey = childKey
+        cloneSubtree(child, cloneId, childKey)
+      }
+      return cloneId
+    }
+
+    const newTopId = cloneSubtree(source, source.parentId, topOrderKey)
+    createdTopIds.unshift(newTopId)
+    if (source.parentId) parentIdsToSync.add(source.parentId)
+  }
+
+  if (toAdd.length > 0) {
+    await db.rems.bulkAdd(toAdd)
+  }
+  for (const id of createdAllIds) {
+    await syncCardsForRem(id)
+    await syncRefsForRem(id)
+  }
+  for (const parentId of parentIdsToSync) {
+    await syncCardsForRem(parentId)
+  }
+
+  return createdTopIds
+}
+
+export type BatchTransformMode =
+  | 'todo'
+  | 'toggle_done'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'quote'
+  | 'plain'
+  | 'clear_formatting'
+
+function stripInlineMarkdown(content: string): string {
+  return content
+    .replace(/==(?:(?:yellow|red|green|blue|purple|orange):)?(\S|\S[^=\n]*?\S)==/g, '$1')
+    .replace(/\*\*\*(\S|\S[^*\n]*?\S)\*\*\*/g, '$1')
+    .replace(/(\*\*|__)(\S|\S[^\n]*?\S)\1/g, '$2')
+    .replace(/~~(\S|\S[^~\n]*?\S)~~/g, '$1')
+    .replace(/(?<![a-zA-Z0-9])(\*|_)(\S|\S[^\n]*?\S)\1(?![a-zA-Z0-9])/g, '$2')
+}
+
+export async function transformRemsBatch(
+  ids: string[],
+  mode: BatchTransformMode,
+): Promise<void> {
+  if (ids.length === 0) return
+  const hlc = nextHlc()
+  const parentIds = new Set<string>()
+  const updatedIds: string[] = []
+
+  for (const id of ids) {
+    const rem = await db.rems.get(id)
+    if (!rem || rem.deletedAt !== null || rem.type !== 'bullet') continue
+    let nextContent = rem.content
+    if (mode === 'todo') {
+      nextContent = setBlockPrefix(rem.content, '- [ ] ')
+    } else if (mode === 'toggle_done') {
+      nextContent = toggleTodoLine(rem.content)
+    } else if (mode === 'h1') {
+      nextContent = setBlockPrefix(rem.content, '# ')
+    } else if (mode === 'h2') {
+      nextContent = setBlockPrefix(rem.content, '## ')
+    } else if (mode === 'h3') {
+      nextContent = setBlockPrefix(rem.content, '### ')
+    } else if (mode === 'quote') {
+      nextContent = setBlockPrefix(rem.content, '> ')
+    } else if (mode === 'plain') {
+      nextContent = setBlockPrefix(rem.content, '')
+    } else if (mode === 'clear_formatting') {
+      nextContent = stripInlineMarkdown(setBlockPrefix(rem.content, ''))
+    }
+
+    if (nextContent !== rem.content) {
+      await db.rems.update(id, {
+        content: nextContent,
+        tags: extractTags(nextContent),
+        updatedHlc: hlc,
+      })
+      updatedIds.push(id)
+      if (rem.parentId) parentIds.add(rem.parentId)
+    }
+  }
+
+  for (const id of updatedIds) {
+    await syncCardsForRem(id)
+    await syncRefsForRem(id)
+  }
+  for (const parentId of parentIds) {
+    await syncCardsForRem(parentId)
+  }
+}
+
+export async function rewriteRemsCardDirectionBatch(
+  ids: string[],
+  direction: CardDirection,
+): Promise<void> {
+  if (ids.length === 0) return
+  const hlc = nextHlc()
+  const updatedIds: string[] = []
+
+  for (const id of ids) {
+    const rem = await db.rems.get(id)
+    if (!rem || rem.deletedAt !== null || rem.type !== 'bullet') continue
+    const delim = extractCardDelimiter(rem.content)
+    if (!delim || delim.isMultiline) continue
+    const nextContent = rewriteCardDirection(rem.content, direction)
+    if (nextContent !== rem.content) {
+      await db.rems.update(id, {
+        content: nextContent,
+        updatedHlc: hlc,
+      })
+      updatedIds.push(id)
+    }
+  }
+
+  for (const id of updatedIds) {
+    await syncCardsForRem(id)
+  }
+}
+
+export async function swapRemsCardSidesBatch(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  const hlc = nextHlc()
+  const updatedIds: string[] = []
+
+  for (const id of ids) {
+    const rem = await db.rems.get(id)
+    if (!rem || rem.deletedAt !== null || rem.type !== 'bullet') continue
+    const nextContent = swapCardSides(rem.content)
+    if (nextContent !== rem.content) {
+      await db.rems.update(id, {
+        content: nextContent,
+        updatedHlc: hlc,
+      })
+      updatedIds.push(id)
+    }
+  }
+
+  for (const id of updatedIds) {
+    await syncCardsForRem(id)
+  }
+}
+
+export async function sortRemsBatch(
+  orderedTopIds: string[],
+  direction: 'asc' | 'desc' = 'asc',
+): Promise<void> {
+  if (orderedTopIds.length < 2) return
+  const rems = await db.rems.bulkGet(orderedTopIds)
+  const valid = rems.filter(
+    (r): r is Rem => Boolean(r && r.deletedAt === null && r.type === 'bullet'),
+  )
+  const byParent = new Map<string, Rem[]>()
+  for (const r of valid) {
+    const key = r.parentId ?? '__root__'
+    const list = byParent.get(key) ?? []
+    list.push(r)
+    byParent.set(key, list)
+  }
+
+  const hlc = nextHlc()
+  await db.transaction('rw', db.rems, async () => {
+    for (const group of byParent.values()) {
+      if (group.length < 2) continue
+      const keySlots = sortRems(group).map((r) => r.orderKey)
+      const sortedByText = [...group].sort((a, b) => {
+        const cmp = a.content.localeCompare(b.content, undefined, {
+          sensitivity: 'base',
+        })
+        return direction === 'asc' ? cmp : -cmp
+      })
+      for (let i = 0; i < sortedByText.length; i++) {
+        await db.rems.update(sortedByText[i].id, {
+          orderKey: keySlots[i],
+          updatedHlc: hlc,
+        })
+      }
+    }
+  })
+}
+
+export async function mergeRemsBatch(
+  orderedTopIds: string[],
+): Promise<string | null> {
+  if (orderedTopIds.length < 2) return null
+  const all = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const byId = new Map(all.map((r) => [r.id, r]))
+  const first = byId.get(orderedTopIds[0])
+  if (!first || first.type !== 'bullet') return null
+
+  const parts: string[] = [first.content]
+  const deleteIds: string[] = []
+  const parentIdsToSync = new Set<string>()
+
+  for (let i = 1; i < orderedTopIds.length; i++) {
+    const item = byId.get(orderedTopIds[i])
+    if (!item || item.type !== 'bullet') continue
+    const hasKids = all.some((r) => r.parentId === item.id)
+    if (hasKids) continue
+    if (item.content.trim()) {
+      parts.push(item.content.trim())
+    }
+    deleteIds.push(item.id)
+    if (item.parentId) parentIdsToSync.add(item.parentId)
+  }
+
+  if (deleteIds.length === 0) return first.id
+
+  const merged = parts.join(' ')
+  const now = Date.now()
+  const hlc = nextHlc()
+
+  await db.transaction('rw', db.rems, db.cards, async () => {
+    await db.rems.update(first.id, {
+      content: merged,
+      tags: extractTags(merged),
+      updatedHlc: hlc,
+    })
+    for (const delId of deleteIds) {
+      await db.rems.update(delId, {
+        deletedAt: now,
+        updatedHlc: hlc,
+      })
+      await db.cards
+        .where('remId')
+        .equals(delId)
+        .modify({ deletedAt: now, updatedHlc: hlc })
+    }
+  })
+
+  await syncCardsForRem(first.id)
+  await syncRefsForRem(first.id)
+  for (const pId of parentIdsToSync) {
+    await syncCardsForRem(pId)
+  }
+  return first.id
+}
+
+export async function mergeRemWithPrevious(
+  remId: string,
+  prevRemId: string,
+): Promise<number | null> {
+  const [rem, prevRem] = await Promise.all([
+    db.rems.get(remId),
+    db.rems.get(prevRemId),
+  ])
+  if (
+    !rem ||
+    !prevRem ||
+    rem.deletedAt !== null ||
+    prevRem.deletedAt !== null ||
+    rem.type !== 'bullet' ||
+    prevRem.type !== 'bullet'
+  ) {
+    return null
+  }
+
+  const children = await db.rems
+    .filter((r) => r.deletedAt === null && r.parentId === remId)
+    .count()
+  if (children > 0) return null
+
+  const joinOffset = prevRem.content.length
+  const merged = `${prevRem.content}${rem.content}`
+  const now = Date.now()
+  const hlc = nextHlc()
+
+  await db.transaction('rw', db.rems, db.cards, async () => {
+    await db.rems.update(prevRemId, {
+      content: merged,
+      tags: extractTags(merged),
+      updatedHlc: hlc,
+    })
+    await db.rems.update(remId, {
+      deletedAt: now,
+      updatedHlc: hlc,
+    })
+    await db.cards
+      .where('remId')
+      .equals(remId)
+      .modify({ deletedAt: now, updatedHlc: hlc })
+  })
+
+  await syncCardsForRem(prevRemId)
+  await syncRefsForRem(prevRemId)
+  if (rem.parentId) await syncCardsForRem(rem.parentId)
+  if (prevRem.parentId && prevRem.parentId !== rem.parentId) {
+    await syncCardsForRem(prevRem.parentId)
+  }
+
+  return joinOffset
+}
+
+export async function syncDocumentTreeFromEditor(
+  rootRemId: string,
+  flattened: FlattenedTipTapRem[],
+): Promise<void> {
+  const allActive = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  const byId = new Map(allActive.map((r) => [r.id, r]))
+
+  // Collect only bullet & portal descendants of rootRemId (never touch sub-documents/folders)
+  const existingDescendantIds = new Set<string>()
+  const queue: string[] = [rootRemId]
+  while (queue.length > 0) {
+    const curId = queue.shift()!
+    for (const r of allActive) {
+      if (
+        r.parentId === curId &&
+        (r.type === 'bullet' || r.type === 'portal') &&
+        !existingDescendantIds.has(r.id)
+      ) {
+        existingDescendantIds.add(r.id)
+        queue.push(r.id)
+      }
+    }
+  }
+
+  // Group flattened items by parentId to compute stable fractional orderKeys
+  const groups = new Map<string, FlattenedTipTapRem[]>()
+  for (const item of flattened) {
+    const list = groups.get(item.parentId) ?? []
+    list.push(item)
+    groups.set(item.parentId, list)
+  }
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  const toAdd: Rem[] = []
+  const toUpdate: Array<{ id: string; changes: Partial<Rem> }> = []
+  const seenIds = new Set<string>()
+  const syncCardIds = new Set<string>()
+  const syncRefIds = new Set<string>()
+
+  for (const [parentId, items] of groups.entries()) {
+    let prevKey: string | null = null
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      seenIds.add(item.id)
+      const existing = byId.get(item.id)
+
+      const laterKeys = items
+        .slice(i + 1)
+        .map((later) => byId.get(later.id))
+        .filter(
+          (r): r is Rem => Boolean(r && r.parentId === parentId),
+        )
+        .map((r) => r.orderKey)
+
+      const canKeep =
+        existing !== undefined &&
+        existing.parentId === parentId &&
+        (prevKey === null || existing.orderKey > prevKey) &&
+        !laterKeys.some((k) => k <= existing.orderKey)
+
+      let orderKey: string
+      if (canKeep) {
+        orderKey = existing.orderKey
+      } else {
+        const validUpperBounds = laterKeys.filter(
+          (k) => prevKey === null || k > prevKey,
+        )
+        const minUpper =
+          validUpperBounds.length > 0
+            ? validUpperBounds.reduce((min, k) => (k < min ? k : min))
+            : null
+        orderKey = computeKeyBetween(prevKey, minUpper)
+      }
+      prevKey = orderKey
+
+      if (!existing) {
+        toAdd.push({
+          id: item.id,
+          parentId,
+          orderKey,
+          type: item.type,
+          content: item.content,
+          portalTargetId: item.portalTargetId,
+          isPinned: false,
+          collapsed: item.collapsed,
+          tags: extractTags(item.content),
+          highlightColor: item.highlightColor,
+          createdAt: now,
+          updatedHlc: hlc,
+          deletedAt: null,
+        })
+        if (item.type === 'bullet') {
+          syncCardIds.add(item.id)
+          syncRefIds.add(item.id)
+        }
+        syncCardIds.add(parentId)
+      } else {
+        const changes: Partial<Rem> = {}
+        let changed = false
+
+        if (existing.parentId !== parentId) {
+          changes.parentId = parentId
+          changed = true
+          if (existing.parentId) syncCardIds.add(existing.parentId)
+          syncCardIds.add(parentId)
+        }
+        if (existing.orderKey !== orderKey) {
+          changes.orderKey = orderKey
+          changed = true
+          syncCardIds.add(parentId)
+        }
+        if (existing.content !== item.content) {
+          changes.content = item.content
+          changes.tags = extractTags(item.content)
+          changed = true
+          if (item.type === 'bullet') {
+            syncCardIds.add(item.id)
+            syncRefIds.add(item.id)
+          }
+          syncCardIds.add(parentId)
+        }
+        if (existing.collapsed !== item.collapsed) {
+          changes.collapsed = item.collapsed
+          changed = true
+        }
+        if ((existing.highlightColor ?? null) !== item.highlightColor) {
+          changes.highlightColor = item.highlightColor
+          changed = true
+        }
+        if (existing.portalTargetId !== item.portalTargetId) {
+          changes.portalTargetId = item.portalTargetId
+          changed = true
+        }
+
+        if (changed) {
+          changes.updatedHlc = hlc
+          toUpdate.push({ id: item.id, changes })
+        }
+      }
+    }
+  }
+
+  const toDeleteIds: string[] = []
+  for (const oldId of existingDescendantIds) {
+    if (!seenIds.has(oldId)) {
+      toDeleteIds.push(oldId)
+      const oldRem = byId.get(oldId)
+      if (oldRem?.parentId && !toDeleteIds.includes(oldRem.parentId)) {
+        syncCardIds.add(oldRem.parentId)
+      }
+    }
+  }
+
+  if (toAdd.length === 0 && toUpdate.length === 0 && toDeleteIds.length === 0) {
+    return
+  }
+
+  await db.transaction('rw', db.rems, db.cards, async () => {
+    if (toAdd.length > 0) {
+      await db.rems.bulkAdd(toAdd)
+    }
+    for (const upd of toUpdate) {
+      await db.rems.update(upd.id, upd.changes)
+    }
+    for (const delId of toDeleteIds) {
+      await db.rems.update(delId, {
+        deletedAt: now,
+        updatedHlc: hlc,
+      })
+      await db.cards
+        .where('remId')
+        .equals(delId)
+        .modify({ deletedAt: now, updatedHlc: hlc })
+    }
+  })
+
+  const deletedSet = new Set(toDeleteIds)
+  for (const id of syncCardIds) {
+    if (!deletedSet.has(id) && id !== rootRemId) {
+      await syncCardsForRem(id)
+    } else if (id === rootRemId) {
+      const rootRem = byId.get(rootRemId)
+      if (rootRem?.type === 'bullet') {
+        await syncCardsForRem(rootRemId)
+      }
+    }
+  }
+  for (const id of syncRefIds) {
+    if (!deletedSet.has(id)) {
+      await syncRefsForRem(id)
+    }
+  }
+}
+
 export async function getOrCreateDailyNote(
   dateStr = todayIsoDate(),
 ): Promise<string> {
@@ -557,4 +1237,192 @@ export async function getOrCreateDailyNote(
     content: '',
   })
   return doc.id
+}
+
+export async function moveSidebarRem(
+  remId: string,
+  targetParentId: string | null,
+  position: { beforeId?: string | null; afterId?: string | null } = {},
+): Promise<boolean> {
+  const rem = await db.rems.get(remId)
+  if (
+    !rem ||
+    rem.deletedAt !== null ||
+    (rem.type !== 'folder' && rem.type !== 'document')
+  ) {
+    return false
+  }
+
+  const allActive = await db.rems.filter((r) => r.deletedAt === null).toArray()
+  if (!canMoveSidebarRem(allActive, remId, targetParentId)) {
+    return false
+  }
+
+  const siblingsInTarget = allActive.filter(
+    (r) => r.parentId === targetParentId,
+  )
+  const orderKey = computeSidebarDropOrderKey(siblingsInTarget, remId, position)
+  const hlc = nextHlc()
+
+  await db.transaction('rw', db.rems, async () => {
+    await db.rems.update(remId, {
+      parentId: targetParentId,
+      orderKey,
+      updatedHlc: hlc,
+    })
+
+    if (targetParentId) {
+      const targetParent = allActive.find((r) => r.id === targetParentId)
+      if (targetParent?.collapsed) {
+        await db.rems.update(targetParentId, {
+          collapsed: false,
+          updatedHlc: hlc,
+        })
+      }
+    }
+  })
+
+  return true
+}
+
+export async function restoreRemSubtree(rootId: string): Promise<boolean> {
+  const root = await db.rems.get(rootId)
+  if (!root || root.deletedAt === null) return false
+
+  const allRems = await db.rems.toArray()
+  const deletedByParent = new Map<string, Rem[]>()
+  for (const r of allRems) {
+    if (r.deletedAt === null || !r.parentId) continue
+    const list = deletedByParent.get(r.parentId) ?? []
+    list.push(r)
+    deletedByParent.set(r.parentId, list)
+  }
+
+  const subtreeIds: string[] = [rootId]
+  const seen = new Set<string>([rootId])
+  const queue: string[] = [rootId]
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    for (const child of deletedByParent.get(cur) ?? []) {
+      if (seen.has(child.id)) continue
+      seen.add(child.id)
+      subtreeIds.push(child.id)
+      queue.push(child.id)
+    }
+  }
+
+  const byId = new Map(allRems.map((r) => [r.id, r]))
+  const parent = root.parentId ? byId.get(root.parentId) : undefined
+  const parentIsActive = Boolean(parent && parent.deletedAt === null)
+
+  let restoredParentId = root.parentId
+  let restoredOrderKey = root.orderKey
+  if (root.parentId !== null && !parentIsActive) {
+    restoredParentId = null
+    const rootSiblings = allRems.filter(
+      (r) => r.deletedAt === null && r.parentId === null,
+    )
+    restoredOrderKey = computeKeyAfterLast(rootSiblings)
+  }
+
+  const hlc = nextHlc()
+  await db.transaction('rw', db.rems, db.cards, async () => {
+    for (const id of subtreeIds) {
+      if (id === rootId) {
+        await db.rems.update(id, {
+          parentId: restoredParentId,
+          orderKey: restoredOrderKey,
+          deletedAt: null,
+          updatedHlc: hlc,
+        })
+      } else {
+        await db.rems.update(id, {
+          deletedAt: null,
+          updatedHlc: hlc,
+        })
+      }
+      await db.cards
+        .where('remId')
+        .equals(id)
+        .modify({ deletedAt: null, updatedHlc: hlc })
+    }
+  })
+
+  for (const id of subtreeIds) {
+    const item = byId.get(id)
+    if (item?.type === 'bullet') {
+      await syncCardsForRem(id)
+      await syncRefsForRem(id)
+    }
+  }
+  if (restoredParentId) {
+    const restoredParent = byId.get(restoredParentId)
+    if (restoredParent?.type === 'bullet') {
+      await syncCardsForRem(restoredParentId)
+    }
+  }
+
+  return true
+}
+
+export async function permanentlyDeleteRemSubtree(rootId: string): Promise<void> {
+  const allRems = await db.rems.toArray()
+  const childrenByParent = new Map<string, Rem[]>()
+  for (const r of allRems) {
+    if (!r.parentId) continue
+    const list = childrenByParent.get(r.parentId) ?? []
+    list.push(r)
+    childrenByParent.set(r.parentId, list)
+  }
+
+  const ids: string[] = [rootId]
+  const seen = new Set<string>([rootId])
+  const queue: string[] = [rootId]
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    for (const child of childrenByParent.get(cur) ?? []) {
+      if (seen.has(child.id)) continue
+      seen.add(child.id)
+      ids.push(child.id)
+      queue.push(child.id)
+    }
+  }
+
+  const idSet = new Set(ids)
+  await db.transaction('rw', db.rems, db.cards, db.remRefs, async () => {
+    await db.rems.bulkDelete(ids)
+    for (const id of ids) {
+      await db.cards.where('remId').equals(id).delete()
+    }
+    await db.remRefs
+      .filter((ref) => idSet.has(ref.sourceRemId) || idSet.has(ref.targetRemId))
+      .delete()
+  })
+}
+
+export async function emptyTrash(): Promise<void> {
+  const [trashedRems, trashedCards] = await Promise.all([
+    db.rems.filter((r) => r.deletedAt !== null).toArray(),
+    db.cards.filter((c) => c.deletedAt !== null).toArray(),
+  ])
+
+  const remIds = trashedRems.map((r) => r.id)
+  const remIdSet = new Set(remIds)
+  const cardIds = trashedCards.map((c) => c.id)
+
+  await db.transaction('rw', db.rems, db.cards, db.remRefs, async () => {
+    if (remIds.length > 0) {
+      await db.rems.bulkDelete(remIds)
+      await db.cards.filter((c) => remIdSet.has(c.remId)).delete()
+      await db.remRefs
+        .filter(
+          (ref) =>
+            remIdSet.has(ref.sourceRemId) || remIdSet.has(ref.targetRemId),
+        )
+        .delete()
+    }
+    if (cardIds.length > 0) {
+      await db.cards.bulkDelete(cardIds)
+    }
+  })
 }
