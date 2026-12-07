@@ -143,23 +143,22 @@ describe('NotionDocumentEditor React integration', () => {
     ) as HTMLButtonElement[]
     expect(buttons).toHaveLength(4)
 
-    const expected: Array<[string, string]> = [
-      ['forward', 'lucide-arrow-right'],
-      ['reverse', 'lucide-arrow-left'],
-      ['bidirectional', 'lucide-arrow-left-right'],
-      ['multiline', 'lucide-arrow-down'],
+    const expected: Array<string> = [
+      'forward',
+      'reverse',
+      'bidirectional',
+      'multiline',
     ]
 
     buttons.forEach((btn, idx) => {
-      const [dir, iconClass] = expected[idx]
+      const dir = expected[idx]
       expect(btn.getAttribute('data-suspended')).toBe('true')
       expect(btn.getAttribute('data-direction')).toBe(dir)
       expect(btn.className).toContain('border-dashed')
-      expect(btn.className).toContain('line-through')
-      expect(btn.querySelector('[data-disabled-strike]')).toBeTruthy()
-      const svg = btn.querySelector('svg')
+      const svg = btn.querySelector(`svg[data-direction-icon="${dir}"]`)
       expect(svg).toBeTruthy()
-      expect(svg?.getAttribute('class')).toContain(iconClass)
+      expect(svg?.querySelector('mask')).toBeTruthy()
+      expect(svg?.querySelector('[data-disabled-strike]')).toBeTruthy()
       expect(btn.querySelector('svg.lucide-ban')).toBeNull()
     })
 

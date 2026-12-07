@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -42,6 +42,75 @@ function findAncestorRemId(props: NodeViewProps): string | null {
   return null
 }
 
+type CardDirectionKind = 'forward' | 'reverse' | 'bidirectional' | 'multiline'
+
+function DisabledDirectionIcon({
+  direction,
+}: {
+  direction: CardDirectionKind
+}) {
+  const maskId = useId()
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      data-direction-icon={direction}
+      className="size-3.5"
+    >
+      <defs>
+        <mask id={maskId}>
+          <rect width="24" height="24" fill="white" />
+          <line
+            x1="3"
+            y1="3"
+            x2="21"
+            y2="21"
+            stroke="black"
+            strokeWidth={5.2}
+            strokeLinecap="round"
+          />
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        {direction === 'forward' && (
+          <>
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </>
+        )}
+        {direction === 'reverse' && (
+          <>
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </>
+        )}
+        {direction === 'bidirectional' && (
+          <>
+            <path d="M4 7h16" />
+            <path d="m16 3 4 4-4 4" />
+            <path d="M20 17H4" />
+            <path d="m8 21-4-4 4-4" />
+          </>
+        )}
+        {direction === 'multiline' && (
+          <>
+            <path d="M12 5v14" />
+            <path d="m19 12-7 7-7-7" />
+          </>
+        )}
+      </g>
+      <line x1="4" y1="4" x2="20" y2="20" data-disabled-strike="" />
+    </svg>
+  )
+}
+
 export function CardDelimiterView(props: NodeViewProps) {
   const host = useEditorHost()
   const remId = findAncestorRemId(props)
@@ -52,7 +121,7 @@ export function CardDelimiterView(props: NodeViewProps) {
   const isMultiline = op === ':::' || op === '↓'
   const isReverse = op === '<<' || op === '←' || op === '⇐'
   const isBidi = op === '<>' || op === '↔' || op === '⇔'
-  const directionLabel = isMultiline
+  const directionLabel: CardDirectionKind = isMultiline
     ? 'multiline'
     : isReverse
       ? 'reverse'
@@ -103,19 +172,12 @@ export function CardDelimiterView(props: NodeViewProps) {
           'inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
           props.selected && 'ring-2 ring-primary/60',
           isSuspended
-            ? 'border-dashed border-muted-foreground/50 bg-muted/40 text-muted-foreground opacity-70 line-through hover:opacity-100 hover:bg-muted/70'
+            ? 'border-dashed border-muted-foreground/45 bg-transparent text-muted-foreground hover:border-muted-foreground/80 hover:bg-muted/40 hover:text-foreground'
             : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20',
         )}
       >
         {isSuspended ? (
-          <span className="relative inline-flex items-center justify-center">
-            <Icon className="size-3.5" />
-            <span
-              aria-hidden="true"
-              data-disabled-strike=""
-              className="pointer-events-none absolute -inset-x-0.5 top-1/2 h-[1.5px] -translate-y-1/2 -rotate-12 rounded-full bg-current"
-            />
-          </span>
+          <DisabledDirectionIcon direction={directionLabel} />
         ) : (
           <Icon className="size-3.5" />
         )}
