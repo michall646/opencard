@@ -3,6 +3,7 @@ import {
   extractCardDelimiter,
   parseRemToCards,
   rewriteCardDirection,
+  swapCardSides,
 } from '@/lib/cardParser'
 import type { Rem } from '@/types/domain'
 
@@ -166,5 +167,51 @@ describe('cardParser', () => {
         answer: 'Astrocytes\nOligodendrocytes',
       },
     ])
+  })
+
+  it('does not confuse ==highlight== or inline code spans with == card delimiters', () => {
+    expect(parseRemToCards(makeRem('This is ==important=='))).toEqual([])
+    expect(parseRemToCards(makeRem('Use ==blue:colored== highlights'))).toEqual([])
+    expect(parseRemToCards(makeRem('In JS, `a == b` checks equality'))).toEqual([])
+
+    expect(
+      parseRemToCards(makeRem('ATP :: ==Energy currency== of the cell')),
+    ).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'ATP',
+        answer: '==Energy currency== of the cell',
+      },
+    ])
+
+    expect(
+      parseRemToCards(makeRem('`a == b` :: loose equality check')),
+    ).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: '`a == b`',
+        answer: 'loose equality check',
+      },
+    ])
+  })
+
+  it('handles ===, :::, wikilinks with ::, block prefixes, and swapping card sides', () => {
+    expect(parseRemToCards(makeRem('In JS `a === b` checks strict equality'))).toEqual([])
+    expect(parseRemToCards(makeRem('See [[Doc :: Sub]] for details'))).toEqual([])
+    expect(parseRemToCards(makeRem('## Heading :: Answer'))).toEqual([
+      {
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Heading',
+        answer: 'Answer',
+      },
+    ])
+    expect(swapCardSides('## Front :: Back')).toBe('## Back :: Front')
+    expect(swapCardSides('Left << Right')).toBe('Right << Left')
   })
 })

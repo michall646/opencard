@@ -93,8 +93,40 @@ const INLINE_OPS: ReadonlyArray<CardOperator> = [
   ...FORWARD_OPS,
 ]
 
+const CODE_SPAN_MASK_REGEX = /```[\s\S]*?```|`[^`\n]+`/g
+const HIGHLIGHT_SPAN_MASK_REGEX =
+  /==(?:(?:yellow|red|green|blue|purple|orange):)?(?:\S|\S[^=\n]*?\S)==/g
+const CLOZE_MASK_REGEX = /\{\{(?:c\d+::)?[\s\S]+?\}\}/g
+const WIKILINK_MASK_REGEX = /\[\[[^\]]+\]\]/g
+const MD_LINK_MASK_REGEX = /\[[^\]]+\]\([^)\s]+\)/g
+const BLOCK_PREFIX_STRIP_REGEX = /^(?:#{1,3}\s+|-\s+\[[ xX]\]\s*|>\s+)/
+
+function maskNonDelimiterSpans(content: string): string {
+  return content
+    .replace(CODE_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
+    .replace(HIGHLIGHT_SPAN_MASK_REGEX, (m) => ' '.repeat(m.length))
+    .replace(CLOZE_MASK_REGEX, (m) => ' '.repeat(m.length))
+    .replace(WIKILINK_MASK_REGEX, (m) => ' '.repeat(m.length))
+    .replace(MD_LINK_MASK_REGEX, (m) => ' '.repeat(m.length))
+}
+
+function isIsolatedOperator(
+  masked: string,
+  idx: number,
+  op: CardOperator,
+): boolean {
+  const prev = idx > 0 ? masked[idx - 1] : ''
+  const next = idx + op.length < masked.length ? masked[idx + op.length] : ''
+  if (op === '::' && (prev === ':' || next === ':')) return false
+  if (op === '==' && (prev === '=' || next === '=')) return false
+  if (op === '<<' && (prev === '<' || next === '<')) return false
+  if (op === '>>' && (prev === '>' || next === '>')) return false
+  return true
+}
+
 function findFirstDelimiter(content: string): DelimiterMatch | null {
-  const trimmed = content.trimEnd()
+  const masked = maskNonDelimiterSpans(content)
+  const trimmed = masked.trimEnd()
   for (const multiOp of MULTILINE_OPS) {
     if (trimmed.endsWith(multiOp)) {
       return { operator: multiOp, index: trimmed.length - multiOp.length }
@@ -103,15 +135,36 @@ function findFirstDelimiter(content: string): DelimiterMatch | null {
 
   let best: DelimiterMatch | null = null
   for (const op of INLINE_OPS) {
-    const idx = content.indexOf(op)
-    if (idx !== -1 && (best === null || idx < best.index)) {
-      best = { operator: op, index: idx }
+    let from = 0
+    while (from < masked.length) {
+      const idx = masked.indexOf(op, from)
+      if (idx === -1) break
+      if (isIsolatedOperator(masked, idx, op)) {
+        if (best === null || idx < best.index) {
+          best = { operator: op, index: idx }
+        }
+        break
+      }
+      from = idx + 1
     }
   }
   return best
 }
 
 export function extractCardDelimiter(content: string): BasicDelimiterInfo | null {
+  return extractDelimiterInternal(content, false)
+}
+
+export function extractEditorCardDelimiter(
+  content: string,
+): BasicDelimiterInfo | null {
+  return extractDelimiterInternal(content, true)
+}
+
+function extractDelimiterInternal(
+  content: string,
+  allowEmptyRight: boolean,
+): BasicDelimiterInfo | null {
   const match = findFirstDelimiter(content)
   if (!match) return null
 
@@ -119,7 +172,7 @@ export function extractCardDelimiter(content: string): BasicDelimiterInfo | null
   const left = content.slice(0, match.index).trim()
   const right = content.slice(match.index + match.operator.length).trim()
   if (!left) return null
-  if (!isMultiline && !right) return null
+  if (!isMultiline && !allowEmptyRight && !right) return null
 
   let direction: CardDirection = 'forward'
   if (REVERSE_OPS.includes(match.operator)) direction = 'reverse'
@@ -154,6 +207,16 @@ export function rewriteCardDirection(
   return `${info.left} ${nextOp} ${info.right}`
 }
 
+export function swapCardSides(content: string): string {
+  const info = extractCardDelimiter(content)
+  if (!info || info.isMultiline) return content
+  const blockMatch = info.left.match(BLOCK_PREFIX_STRIP_REGEX)
+  const prefix = blockMatch ? blockMatch[0] : ''
+  const cleanLeft = prefix ? info.left.slice(prefix.length).trim() : info.left
+  if (!cleanLeft || !info.right) return content
+  return `${prefix}${info.right} ${info.operator} ${cleanLeft}`
+}
+
 export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec[] {
   if (rem.deletedAt !== null || rem.type !== 'bullet') return []
   const content = rem.content.trim()
@@ -167,10 +230,14 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
   const delim = extractCardDelimiter(content)
   if (!delim) return []
 
+  const cleanLeft = delim.left.replace(BLOCK_PREFIX_STRIP_REGEX, '').trim()
+  if (!cleanLeft) return []
+
   if (delim.isMultiline) {
     const nonEmptyChildren = childRems
       .filter((c) => c.deletedAt === null && c.content.trim().length > 0)
-      .map((c) => c.content.trim())
+      .map((c) => c.content.trim().replace(BLOCK_PREFIX_STRIP_REGEX, '').trim())
+      .filter(Boolean)
 
     if (nonEmptyChildren.length === 0) return []
     return [
@@ -178,7 +245,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         cardType: 'multiline',
         direction: 'forward',
         clozeIndex: null,
-        prompt: delim.left,
+        prompt: cleanLeft,
         answer: nonEmptyChildren.join('\n'),
       },
     ]
@@ -190,7 +257,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         cardType: 'basic',
         direction: 'forward',
         clozeIndex: null,
-        prompt: delim.left,
+        prompt: cleanLeft,
         answer: delim.right,
       },
       {
@@ -198,7 +265,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         direction: 'reverse',
         clozeIndex: null,
         prompt: delim.right,
-        answer: delim.left,
+        answer: cleanLeft,
       },
     ]
   }
@@ -210,7 +277,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
         direction: 'reverse',
         clozeIndex: null,
         prompt: delim.right,
-        answer: delim.left,
+        answer: cleanLeft,
       },
     ]
   }
@@ -220,7 +287,7 @@ export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec
       cardType: 'basic',
       direction: 'forward',
       clozeIndex: null,
-      prompt: delim.left,
+      prompt: cleanLeft,
       answer: delim.right,
     },
   ]

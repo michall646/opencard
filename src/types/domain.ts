@@ -10,6 +10,14 @@ export type ExamQuestionMode = 'recall' | 'type_in' | 'multiple_choice'
 
 export type ExamIntensity = 'standard' | 'intensive' | 'cram'
 
+export type HighlightColor =
+  | 'yellow'
+  | 'red'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'orange'
+
 export interface ExamPlan {
   id: string
   title: string
@@ -33,6 +41,7 @@ export interface Rem {
   isPinned: boolean
   collapsed: boolean
   tags: string[]
+  highlightColor?: HighlightColor | null
   createdAt: number
   updatedHlc: string
   deletedAt: number | null
@@ -111,9 +120,18 @@ export interface PomodoroLog {
   completedAt: number
 }
 
+export type SyncOutboxEntity =
+  | 'rems'
+  | 'rem_refs'
+  | 'cards'
+  | 'review_logs'
+  | 'exams'
+  | 'exam_plans'
+  | 'pomo_logs'
+
 export interface SyncOutboxItem {
   id: string
-  entity: 'rems' | 'rem_refs' | 'cards' | 'review_logs' | 'exams' | 'pomo_logs'
+  entity: SyncOutboxEntity
   recordId: string
   operation: 'upsert' | 'delete'
   payloadJson: string

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -12,23 +12,69 @@ import { Button } from '@/components/ui/button'
 import { setRemCardsSuspended } from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
 import { extractCardDelimiter, rewriteCardDirection } from '@/lib/cardParser'
+import { formatCardDueStatus } from '@/lib/docContext'
 import { cn } from '@/lib/utils'
 import type { Card, CardDirection, Rem } from '@/types/domain'
 
 interface CardConfigPopoverProps {
   rem: Rem
   cards: Card[]
+  leechThreshold?: number
   onClose: () => void
   onStudyThisRem: (remId: string) => void
+}
+
+function getCardLabel(card: Card, idx: number): string {
+  if (card.cardType === 'cloze') {
+    return `Cloze ${card.clozeIndex ?? idx + 1}`
+  }
+  return card.direction === 'reverse' ? 'Reverse' : 'Forward'
+}
+
+function getStateBadge(card: Card): { label: string; className: string } {
+  if (card.suspended) {
+    return {
+      label: 'Suspended',
+      className: 'border-border bg-muted text-muted-foreground',
+    }
+  }
+  switch (card.fsrsState) {
+    case 'review':
+      return {
+        label: 'Review',
+        className:
+          'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+      }
+    case 'learning':
+      return {
+        label: 'Learning',
+        className:
+          'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+      }
+    case 'relearning':
+      return {
+        label: 'Relearning',
+        className:
+          'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+      }
+    case 'new':
+    default:
+      return {
+        label: 'New',
+        className: 'border-primary/35 bg-primary/10 text-primary',
+      }
+  }
 }
 
 export function CardConfigPopover({
   rem,
   cards,
+  leechThreshold = 0,
   onClose,
   onStudyThisRem,
 }: CardConfigPopoverProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const [now] = useState(() => Date.now())
   const delim = extractCardDelimiter(rem.content)
   const isBasicEditable = delim !== null && !delim.isMultiline
   const allSuspended = cards.length > 0 && cards.every((c) => c.suspended)
@@ -81,7 +127,7 @@ export function CardConfigPopover({
     <div
       ref={containerRef}
       onClick={(e) => e.stopPropagation()}
-      className="z-30 mt-1.5 w-72 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3"
+      className="z-30 mt-1.5 w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs font-medium">
@@ -99,6 +145,75 @@ export function CardConfigPopover({
           <X className="size-3.5" />
         </button>
       </div>
+
+      {cards.length > 0 && (
+        <div className="space-y-1.5 max-h-36 overflow-y-auto">
+          {cards.map((card, idx) => {
+            const stateBadge = getStateBadge(card)
+            const dueStatus = formatCardDueStatus(card, now)
+            const isLeech =
+              leechThreshold > 0 && card.lapses >= leechThreshold
+
+            return (
+              <div
+                key={card.id}
+                className="rounded-md border bg-card/50 px-2.5 py-2 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {cards.length > 1 && (
+                      <span className="font-medium text-foreground truncate">
+                        {getCardLabel(card, idx)}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none',
+                        stateBadge.className,
+                      )}
+                    >
+                      {stateBadge.label}
+                    </span>
+                    {isLeech && (
+                      <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-destructive">
+                        Leech
+                      </span>
+                    )}
+                  </div>
+
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium tabular-nums shrink-0',
+                      dueStatus.isOverdue
+                        ? 'text-destructive'
+                        : dueStatus.isDue
+                          ? 'text-primary'
+                          : 'text-muted-foreground',
+                    )}
+                  >
+                    {dueStatus.label}
+                  </span>
+                </div>
+
+                <div className="text-[11px] text-muted-foreground tabular-nums">
+                  {card.reps} rev · {card.lapses}{' '}
+                  {card.lapses === 1 ? 'lapse' : 'lapses'}
+                  {card.reps > 0 && card.stability > 0 && (
+                    <span>
+                      {' '}
+                      ·{' '}
+                      {card.stability >= 1
+                        ? `${Math.round(card.stability)}d`
+                        : '<1d'}{' '}
+                      stab
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {isBasicEditable && delim && (
         <div className="space-y-1.5">
