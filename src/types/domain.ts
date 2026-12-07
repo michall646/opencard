@@ -45,18 +45,24 @@ export interface TableCell {
 
 export interface TableRow {
   id: string
+  label: string
   cells: Record<string, TableCell>
   excludeCards?: boolean
 }
 
 export interface RemTableData {
   title: string
+  rowHeaderLabel: string
+  rowHeaderWidth: number
   columns: TableColumn[]
   rows: TableRow[]
-  keyColumnId: string
   showHeaderRow: boolean
-  highlightKeyColumn: boolean
+  highlightRowHeaders: boolean
   density: TableDensity
+  /** @deprecated Migrated into TableRow.label by normalizeTableData */
+  keyColumnId?: string
+  /** @deprecated Migrated into highlightRowHeaders by normalizeTableData */
+  highlightKeyColumn?: boolean
 }
 
 export interface CardTablePreviewCell {

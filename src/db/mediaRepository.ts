@@ -102,6 +102,11 @@ export function collectReferencedMediaIds(
     }
     if (rem.table) {
       for (const row of rem.table.rows) {
+        if (row.label) {
+          for (const id of extractMediaAssetIds(row.label)) {
+            ids.add(id)
+          }
+        }
         for (const col of rem.table.columns) {
           const val = row.cells[col.id]?.value ?? ''
           if (!val) continue

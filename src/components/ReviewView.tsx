@@ -24,6 +24,7 @@ import {
   recordCardReview,
   undoCardReview,
 } from '@/db/cardRepository'
+import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
 import { updateRemContent, updateTableCellValue } from '@/db/remRepository'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
@@ -685,14 +686,14 @@ export function ReviewView({
       currentCard.tableMeta &&
       currentRem?.table
     ) {
-      const targetColId =
-        currentCard.direction === 'reverse'
-          ? currentCard.tableMeta.keyColumnId
-          : currentCard.tableMeta.columnId
       const row = currentRem.table.rows.find(
         (r) => r.id === currentCard.tableMeta!.rowId,
       )
-      setTableCellDraft(row?.cells[targetColId]?.value ?? currentCard.answer)
+      setTableCellDraft(
+        currentCard.direction === 'reverse'
+          ? (row?.label ?? currentCard.answer)
+          : (row?.cells[currentCard.tableMeta.columnId]?.value ?? currentCard.answer),
+      )
       setChildDrafts([])
     } else if (currentCard && isChildCardType(currentCard.cardType)) {
       const items = collectEditableChildBullets(allRems, currentCard.remId)
@@ -712,7 +713,7 @@ export function ReviewView({
     ) {
       const targetColId =
         currentCard.direction === 'reverse'
-          ? currentCard.tableMeta.keyColumnId
+          ? TABLE_ROW_LABEL_COL_ID
           : currentCard.tableMeta.columnId
       await updateTableCellValue(
         currentRem.id,
@@ -1120,16 +1121,25 @@ export function ReviewView({
                   currentCard.cardType === 'table' && currentCard.tableMeta ? (
                     <div className="space-y-3">
                       <div className="text-xs font-medium text-muted-foreground">
-                        Editing{' '}
-                        <span className="text-foreground font-semibold">
-                          {currentCard.direction === 'reverse'
-                            ? currentCard.tableMeta.keyColumnHeader
-                            : currentCard.tableMeta.columnHeader}
-                        </span>{' '}
-                        for row{' '}
-                        <span className="text-foreground font-semibold">
-                          {currentCard.tableMeta.rowHeader}
-                        </span>
+                        {currentCard.direction === 'reverse' ? (
+                          <>
+                            Editing row label for{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.rowHeader}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            Editing{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.columnHeader}
+                            </span>{' '}
+                            for{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.rowHeader}
+                            </span>
+                          </>
+                        )}
                       </div>
                       <input
                         autoFocus

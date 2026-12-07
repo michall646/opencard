@@ -9,6 +9,7 @@ import {
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
 import { normalizeOcclusionData } from '@/lib/imageOcclusion'
 import {
+  TABLE_ROW_LABEL_COL_ID,
   collectTableTags,
   getTableContentSummary,
   normalizeTableData,
@@ -181,6 +182,11 @@ export async function syncRefsForRem(remId: string): Promise<void> {
   const titleList = [...extractWikiLinkTitles(rem.content)]
   if (rem.table) {
     for (const row of rem.table.rows) {
+      if (row.label) {
+        for (const t of extractWikiLinkTitles(row.label)) {
+          titleList.push(t)
+        }
+      }
       for (const col of rem.table.columns) {
         const val = row.cells[col.id]?.value ?? ''
         if (!val) continue
@@ -482,20 +488,25 @@ export async function updateTableCellValue(
   const existing = await db.rems.get(remId)
   if (!existing || existing.deletedAt !== null || !existing.table) return
 
-  const nextRows = existing.table.rows.map((row) =>
-    row.id === rowId
-      ? {
-          ...row,
-          cells: {
-            ...row.cells,
-            [columnId]: {
-              ...(row.cells[columnId] ?? {}),
-              value,
-            },
-          },
-        }
-      : row,
-  )
+  const nextRows = existing.table.rows.map((row) => {
+    if (row.id !== rowId) return row
+    if (columnId === TABLE_ROW_LABEL_COL_ID) {
+      return {
+        ...row,
+        label: value,
+      }
+    }
+    return {
+      ...row,
+      cells: {
+        ...row.cells,
+        [columnId]: {
+          ...(row.cells[columnId] ?? {}),
+          value,
+        },
+      },
+    }
+  })
 
   await updateRemTable(remId, {
     ...existing.table,

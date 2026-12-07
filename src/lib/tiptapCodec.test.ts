@@ -225,23 +225,12 @@ describe('tiptapCodec', () => {
       content: 'Pharmacology',
       table: {
         title: 'Pharmacology',
-        keyColumnId: 'c1',
+        rowHeaderLabel: 'Drug',
+        rowHeaderWidth: 160,
         showHeaderRow: true,
-        highlightKeyColumn: true,
+        highlightRowHeaders: true,
         density: 'compact',
         columns: [
-          {
-            id: 'c1',
-            title: 'Drug',
-            type: 'text',
-            align: 'left',
-            width: 180,
-            color: null,
-            hidden: false,
-            srEnabled: false,
-            srDirection: 'forward',
-            srPattern: 'key_to_cell',
-          },
           {
             id: 'c2',
             title: 'Class',
@@ -259,8 +248,8 @@ describe('tiptapCodec', () => {
         rows: [
           {
             id: 'r1',
+            label: 'Propranolol',
             cells: {
-              c1: { value: 'Propranolol' },
               c2: { value: 'Beta blocker' },
             },
           },

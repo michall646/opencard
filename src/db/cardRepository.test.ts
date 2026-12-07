@@ -246,26 +246,27 @@ describe('tag-scoped cards & study queue', () => {
         content: 'Biochem Enzymes',
         table: {
           title: 'Biochem Enzymes',
-          keyColumnId: 'c_enz',
+          rowHeaderLabel: 'Enzyme',
+          rowHeaderWidth: 160,
           showHeaderRow: true,
-          highlightKeyColumn: true,
+          highlightRowHeaders: true,
           density: 'comfortable',
           columns: [
             {
-              id: 'c_enz',
-              title: 'Enzyme',
+              id: 'c_sub',
+              title: 'Substrate',
               type: 'text',
               align: 'left',
               width: 180,
               color: null,
               hidden: false,
-              srEnabled: false,
+              srEnabled: true,
               srDirection: 'forward',
               srPattern: 'key_to_cell',
             },
             {
-              id: 'c_sub',
-              title: 'Substrate',
+              id: 'c_prod',
+              title: 'Product',
               type: 'text',
               align: 'left',
               width: 180,
@@ -279,16 +280,18 @@ describe('tag-scoped cards & study queue', () => {
           rows: [
             {
               id: 'r_hex',
+              label: 'Hexokinase',
               cells: {
-                c_enz: { value: 'Hexokinase' },
                 c_sub: { value: 'Glucose' },
+                c_prod: { value: 'G6P' },
               },
             },
             {
               id: 'r_pfk',
+              label: 'PFK-1',
               cells: {
-                c_enz: { value: 'PFK-1' },
                 c_sub: { value: 'Fructose-6-phosphate' },
+                c_prod: { value: '' },
               },
             },
           ],
@@ -297,9 +300,13 @@ describe('tag-scoped cards & study queue', () => {
       remStore.set(rem.id, rem)
 
       await syncCardsForRem(rem.id)
-      const initial = [...cardStore.values()].filter((c) => c.remId === rem.id && c.deletedAt === null)
-      expect(initial).toHaveLength(2)
-      const hexCard = initial.find((c) => c.stableKey === 'table:r_hex:c_sub:forward')!
+      const initial = [...cardStore.values()].filter(
+        (c) => c.remId === rem.id && c.deletedAt === null,
+      )
+      expect(initial).toHaveLength(3)
+      const hexCard = initial.find(
+        (c) => c.stableKey === 'table:r_hex:c_sub:forward',
+      )!
       expect(hexCard).toBeDefined()
       cardStore.set(hexCard.id, { ...hexCard, stability: 42, reps: 7 })
 
@@ -307,24 +314,20 @@ describe('tag-scoped cards & study queue', () => {
       const reorderedRem: Rem = {
         ...rem,
         table: {
-          title: 'Biochem Enzymes',
-          keyColumnId: 'c_enz',
-          showHeaderRow: true,
-          highlightKeyColumn: true,
-          density: 'comfortable',
+          ...rem.table!,
           columns: [
+            rem.table!.columns[1],
             {
-              ...rem.table!.columns[1],
+              ...rem.table!.columns[0],
               srPattern: 'cell_cloze',
             },
-            rem.table!.columns[0],
           ],
           rows: [
             rem.table!.rows[1],
             {
               ...rem.table!.rows[0],
               cells: {
-                c_enz: { value: 'Hexokinase' },
+                ...rem.table!.rows[0].cells,
                 c_sub: { value: 'Glucose', color: 'yellow' },
               },
             },

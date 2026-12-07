@@ -16,7 +16,10 @@ function makeTableCard(
     direction: 'forward',
     clozeIndex: null,
     stableKey: 'table:r1:c2:forward',
-    prompt: pattern === 'cell_cloze' ? 'NSAIDs · Aspirin (Half-life): [...]' : 'Aspirin — Half-life',
+    prompt:
+      pattern === 'cell_cloze'
+        ? 'NSAIDs · Aspirin × Half-life: [...]'
+        : 'Aspirin × Half-life',
     answer: '0.25 h',
     tableMeta: {
       tableTitle: 'NSAIDs',
@@ -89,6 +92,8 @@ describe('TableFlashcardView', () => {
     const revealedHtml = renderToStaticMarkup(
       <TableFlashcardView card={card} revealed={true} />,
     )
+    expect(revealedHtml).toContain('Aspirin')
+    expect(revealedHtml).toContain('Half-life')
     expect(revealedHtml).toContain('0.25 h')
     expect(revealedHtml).toContain('Row Context')
     expect(revealedHtml).toContain('Oral')
