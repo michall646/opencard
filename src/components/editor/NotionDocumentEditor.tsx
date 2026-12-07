@@ -32,6 +32,11 @@ import { getHighlightConfig } from '@/lib/highlights'
 import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 import {
+  createDefaultTable,
+  parseDelimitedTable,
+  parseMarkdownTable,
+} from '@/lib/tableData'
+import {
   filterSlashCommands,
   getActiveSlashQuery,
   type SlashCommandDef,
@@ -204,6 +209,27 @@ export function NotionDocumentEditor({
           }
           const text = event.clipboardData?.getData('text/plain') ?? ''
           if (!text.includes('\n')) return false
+          const pastedTable =
+            parseMarkdownTable(text) ?? parseDelimitedTable(text)
+          if (pastedTable && editorRef.current) {
+            const ed = editorRef.current
+            const { $from } = ed.state.selection
+            const node = ed.state.schema.nodes.tableBlock.create({
+              tableData: pastedTable,
+            })
+            if (
+              $from.parent.type.name === 'paragraph' &&
+              $from.parent.content.size === 0
+            ) {
+              ed.view.dispatch(
+                ed.state.tr.replaceWith($from.before(), $from.after(), node),
+              )
+            } else {
+              ed.chain().focus().insertContent(node.toJSON()).run()
+            }
+            event.preventDefault()
+            return true
+          }
           const parsed = parseOutlinePaste(text)
           if (parsed.length <= 1) return false
           if (
@@ -651,6 +677,32 @@ export function NotionDocumentEditor({
       if (cmd.id === 'image') {
         pendingImageTargetRef.current = targetRemId
         imageInputRef.current?.click()
+        return
+      }
+
+      if (cmd.id === 'table') {
+        const found = findRemBlockById(editor.state.doc, targetRemId)
+        const body = found?.node.firstChild
+        const tableNode = editor.state.schema.nodes.tableBlock.create({
+          tableData: createDefaultTable(),
+        })
+        if (found && body && body.type.name === 'paragraph' && body.content.size === 0) {
+          const bodyPos = found.pos + 1
+          editor.view.dispatch(
+            editor.state.tr.replaceWith(
+              bodyPos,
+              bodyPos + body.nodeSize,
+              tableNode,
+            ),
+          )
+        } else {
+          const newRem = editor.state.schema.nodes.remBlock.create(
+            { id: newId(), collapsed: false, highlightColor: null },
+            [tableNode],
+          )
+          const insertPos = found ? found.pos + found.node.nodeSize : editor.state.doc.content.size
+          editor.view.dispatch(editor.state.tr.insert(insertPos, newRem))
+        }
         return
       }
 

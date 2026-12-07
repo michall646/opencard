@@ -80,9 +80,23 @@ export function generateMultipleChoiceOptions(
   const targetNorm = normalizeAnswer(targetAnswer)
   const targetDocId = getParentDocId(allRems, targetCard.remId)
 
+  const sameColumnDistractors: string[] = []
   const sameDocDistractors: string[] = []
   const otherDistractors: string[] = []
   const seenNorm = new Set<string>([targetNorm])
+
+  if (
+    targetCard.cardType === 'table' &&
+    targetCard.tableMeta?.columnDistractors?.length
+  ) {
+    for (const rawDist of targetCard.tableMeta.columnDistractors) {
+      const ans = rawDist.trim()
+      const norm = normalizeAnswer(ans)
+      if (!ans || !norm || seenNorm.has(norm)) continue
+      seenNorm.add(norm)
+      sameColumnDistractors.push(ans)
+    }
+  }
 
   for (const candidate of poolCards) {
     if (candidate.id === targetCard.id || candidate.deletedAt !== null) continue
@@ -100,6 +114,7 @@ export function generateMultipleChoiceOptions(
   }
 
   const distractors = [
+    ...shuffleArray(sameColumnDistractors, rng),
     ...shuffleArray(sameDocDistractors, rng),
     ...shuffleArray(otherDistractors, rng),
   ].slice(0, totalChoices - 1)
@@ -194,7 +209,7 @@ export function buildExamItems(params: {
         if (mc && mc.length >= 3 && card.answer.length <= 80) {
           itemMode = 'multiple_choice'
           choices = mc
-        } else if (card.answer.length <= 45) {
+        } else if (card.cardType !== 'table' && card.answer.length <= 45) {
           itemMode = 'type_in'
         } else {
           itemMode = 'recall'

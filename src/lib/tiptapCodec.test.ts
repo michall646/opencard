@@ -216,4 +216,68 @@ describe('tiptapCodec', () => {
     )
     expect(JSON.stringify(direct)).toBe(JSON.stringify(builtFlat))
   })
+
+  it('round-trips tableBlock rems and matches flattenRemsDirectForSignature', () => {
+    const tableRem = makeRem({
+      id: 'tbl1',
+      parentId: 'doc1',
+      orderKey: 'a0',
+      content: 'Pharmacology',
+      table: {
+        title: 'Pharmacology',
+        keyColumnId: 'c1',
+        showHeaderRow: true,
+        highlightKeyColumn: true,
+        density: 'compact',
+        columns: [
+          {
+            id: 'c1',
+            title: 'Drug',
+            type: 'text',
+            align: 'left',
+            width: 180,
+            color: null,
+            hidden: false,
+            srEnabled: false,
+            srDirection: 'forward',
+            srPattern: 'key_to_cell',
+          },
+          {
+            id: 'c2',
+            title: 'Class',
+            type: 'select',
+            align: 'left',
+            width: 180,
+            color: 'blue',
+            hidden: false,
+            srEnabled: true,
+            srDirection: 'forward',
+            srPattern: 'key_to_cell',
+            options: ['Beta blocker', 'ACE inhibitor'],
+          },
+        ],
+        rows: [
+          {
+            id: 'r1',
+            cells: {
+              c1: { value: 'Propranolol' },
+              c2: { value: 'Beta blocker' },
+            },
+          },
+        ],
+      },
+    })
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', type: 'document', content: 'Doc' }),
+      tableRem,
+    ]
+    const direct = flattenRemsDirectForSignature(rems, 'doc1')
+    const builtFlat = flattenTipTapDocToRems(
+      buildTipTapDocFromRems(rems, 'doc1'),
+      'doc1',
+    )
+    expect(builtFlat).toHaveLength(1)
+    expect(builtFlat[0].table?.title).toBe('Pharmacology')
+    expect(JSON.stringify(direct)).toBe(JSON.stringify(builtFlat))
+  })
 })

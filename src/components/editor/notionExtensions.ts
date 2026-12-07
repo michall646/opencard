@@ -13,6 +13,7 @@ import { HashTagPlugin } from '@/components/editor/HashTagPlugin'
 import { ImageBlockNode, ImageInlineNode } from '@/components/editor/ImageNodes'
 import { MathBlockNode, MathInlineNode } from '@/components/editor/MathNodes'
 import { PortalBlockNode } from '@/components/editor/PortalBlockNode'
+import { TableBlockNode } from '@/components/editor/TableBlockNode'
 import {
   NotionDoc,
   OutlinerExtension,
@@ -90,6 +91,7 @@ export function createNotionExtensions() {
     MathInlineNode,
     ImageBlockNode,
     ImageInlineNode,
+    TableBlockNode,
     CardDelimiterNode,
     WikiLinkNode,
     ClozeMark,

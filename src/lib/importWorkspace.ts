@@ -3,6 +3,11 @@ import { db } from '@/db/database'
 import { importSerializedMediaAssets } from '@/db/mediaRepository'
 import { createRem, syncRefsForRem } from '@/db/remRepository'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
+import {
+  collectTableTags,
+  getTableContentSummary,
+  parseMarkdownTable,
+} from '@/lib/tableData'
 import { extractTags } from '@/lib/referenceParser'
 import { mergeHlcLists, unionById } from '@/lib/sync/syncMerge'
 import { computeKeyBetween, newId, nextHlc } from '@/lib/tree'
@@ -223,7 +228,11 @@ export function parseMarkdownToDocument(
     }
   }
 
-  const collected: Array<{ indentCols: number; content: string }> = []
+  const collected: Array<{
+    indentCols: number
+    content: string
+    table?: import('@/types/domain').RemTableData
+  }> = []
   let i = startIdx
 
   while (i < rawLines.length) {
@@ -275,6 +284,32 @@ export function parseMarkdownToDocument(
       continue
     }
 
+    // Preserve consecutive Markdown table lines (|...| header + separator + rows) as a single table block
+    if (trimmedStart.trim().startsWith('|') && i + 1 < rawLines.length) {
+      const nextTrimmed = rawLines[i + 1].trim()
+      if (nextTrimmed.startsWith('|') && nextTrimmed.includes('---')) {
+        const tableLines: string[] = [trimmedStart.trim()]
+        i += 1
+        while (i < rawLines.length && rawLines[i].trim().startsWith('|')) {
+          tableLines.push(rawLines[i].trim())
+          i += 1
+        }
+        const parsedTable = parseMarkdownTable(tableLines.join('\n'), title)
+        if (parsedTable) {
+          collected.push({
+            indentCols,
+            content: getTableContentSummary(parsedTable),
+            table: parsedTable,
+          })
+          continue
+        }
+        for (const tl of tableLines) {
+          collected.push({ indentCols, content: tl })
+        }
+        continue
+      }
+    }
+
     // Keep Markdown block prefixes intact (##, ###, >, - [ ] / - [x]),
     // while stripping plain list markers (-, *, +, 1.)
     let content = trimmedStart.trim()
@@ -314,6 +349,7 @@ export function parseMarkdownToDocument(
     lines.push({
       depth: indentStack.length - 1,
       content: item.content,
+      ...(item.table ? { table: item.table } : {}),
     })
   }
 
@@ -364,7 +400,13 @@ export async function importMarkdownFile(
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
-      tags: extractTags(line.content),
+      tags: [
+        ...new Set([
+          ...extractTags(line.content),
+          ...collectTableTags(line.table),
+        ]),
+      ],
+      ...(line.table ? { table: line.table } : {}),
       createdAt: now,
       updatedHlc: hlc,
       deletedAt: null,

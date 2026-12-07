@@ -1,4 +1,5 @@
 import { exportReferencedMediaAssets } from '@/db/mediaRepository'
+import { tableToMarkdown } from '@/lib/tableData'
 import { getActiveChildren } from '@/lib/tree'
 import type {
   Card,
@@ -25,6 +26,11 @@ export function exportRemTreeToMarkdown(
       if (child.type === 'portal' && child.portalTargetId) {
         const target = byId.get(child.portalTargetId)
         lines.push(`${indent}- [[${target?.content || 'Portal'}]]`)
+      } else if (child.table) {
+        const mdTable = tableToMarkdown(child.table)
+        const tableLines = mdTable.split('\n').map((l) => `${indent}${l}`)
+        lines.push(...tableLines)
+        walkBullets(child.id, depth + 1)
       } else {
         lines.push(`${indent}- ${child.content}`)
         walkBullets(child.id, depth + 1)

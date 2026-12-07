@@ -45,6 +45,11 @@ function getCardLabel(card: Card, idx: number): string {
   if (card.cardType === 'multiline') {
     return card.direction === 'reverse' ? 'Multiline (Reverse)' : 'Multiline'
   }
+  if (card.cardType === 'table') {
+    return card.tableMeta
+      ? `Table: ${card.tableMeta.rowHeader} · ${card.tableMeta.columnHeader}`
+      : 'Table'
+  }
   return card.direction === 'reverse' ? 'Reverse' : 'Forward'
 }
 

@@ -239,5 +239,109 @@ describe('tag-scoped cards & study queue', () => {
       expect(updated[0].stability).toBe(18)
       expect(updated[0].answer).toContain('94C-98C melts dsDNA')
     })
+
+    it('preserves FSRS scheduling when table rows/columns reorder, cells are tinted, or pattern toggles', async () => {
+      const rem = makeRem({
+        id: 'rem-table-sync',
+        content: 'Biochem Enzymes',
+        table: {
+          title: 'Biochem Enzymes',
+          keyColumnId: 'c_enz',
+          showHeaderRow: true,
+          highlightKeyColumn: true,
+          density: 'comfortable',
+          columns: [
+            {
+              id: 'c_enz',
+              title: 'Enzyme',
+              type: 'text',
+              align: 'left',
+              width: 180,
+              color: null,
+              hidden: false,
+              srEnabled: false,
+              srDirection: 'forward',
+              srPattern: 'key_to_cell',
+            },
+            {
+              id: 'c_sub',
+              title: 'Substrate',
+              type: 'text',
+              align: 'left',
+              width: 180,
+              color: null,
+              hidden: false,
+              srEnabled: true,
+              srDirection: 'forward',
+              srPattern: 'key_to_cell',
+            },
+          ],
+          rows: [
+            {
+              id: 'r_hex',
+              cells: {
+                c_enz: { value: 'Hexokinase' },
+                c_sub: { value: 'Glucose' },
+              },
+            },
+            {
+              id: 'r_pfk',
+              cells: {
+                c_enz: { value: 'PFK-1' },
+                c_sub: { value: 'Fructose-6-phosphate' },
+              },
+            },
+          ],
+        },
+      })
+      remStore.set(rem.id, rem)
+
+      await syncCardsForRem(rem.id)
+      const initial = [...cardStore.values()].filter((c) => c.remId === rem.id && c.deletedAt === null)
+      expect(initial).toHaveLength(2)
+      const hexCard = initial.find((c) => c.stableKey === 'table:r_hex:c_sub:forward')!
+      expect(hexCard).toBeDefined()
+      cardStore.set(hexCard.id, { ...hexCard, stability: 42, reps: 7 })
+
+      // Reorder columns and rows, add cell tint color, and switch srPattern to cell_cloze
+      const reorderedRem: Rem = {
+        ...rem,
+        table: {
+          title: 'Biochem Enzymes',
+          keyColumnId: 'c_enz',
+          showHeaderRow: true,
+          highlightKeyColumn: true,
+          density: 'comfortable',
+          columns: [
+            {
+              ...rem.table!.columns[1],
+              srPattern: 'cell_cloze',
+            },
+            rem.table!.columns[0],
+          ],
+          rows: [
+            rem.table!.rows[1],
+            {
+              ...rem.table!.rows[0],
+              cells: {
+                c_enz: { value: 'Hexokinase' },
+                c_sub: { value: 'Glucose', color: 'yellow' },
+              },
+            },
+          ],
+        },
+      }
+      remStore.set(reorderedRem.id, reorderedRem)
+
+      await syncCardsForRem(reorderedRem.id)
+      const synced = [...cardStore.values()].filter((c) => c.remId === reorderedRem.id && c.deletedAt === null)
+      const preservedHex = synced.find(
+        (c) => c.stableKey === 'table:r_hex:c_sub:forward',
+      )!
+      expect(preservedHex.id).toBe(hexCard.id)
+      expect(preservedHex.stability).toBe(42)
+      expect(preservedHex.reps).toBe(7)
+      expect(preservedHex.tableMeta?.pattern).toBe('cell_cloze')
+    })
   })
 })

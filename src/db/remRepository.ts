@@ -8,6 +8,11 @@ import {
 } from '@/lib/cardParser'
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
 import { normalizeOcclusionData } from '@/lib/imageOcclusion'
+import {
+  collectTableTags,
+  getTableContentSummary,
+  normalizeTableData,
+} from '@/lib/tableData'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import type { FlattenedTipTapRem } from '@/lib/tiptapCodec'
 import {
@@ -35,6 +40,7 @@ import type {
   ImageOcclusionData,
   Rem,
   RemReference,
+  RemTableData,
   RemType,
 } from '@/types/domain'
 
@@ -172,7 +178,19 @@ export async function syncRefsForRem(remId: string): Promise<void> {
   await db.remRefs.where('sourceRemId').equals(remId).delete()
   if (!rem || rem.deletedAt !== null || rem.type === 'portal') return
 
-  const titles = extractWikiLinkTitles(rem.content)
+  const titleList = [...extractWikiLinkTitles(rem.content)]
+  if (rem.table) {
+    for (const row of rem.table.rows) {
+      for (const col of rem.table.columns) {
+        const val = row.cells[col.id]?.value ?? ''
+        if (!val) continue
+        for (const t of extractWikiLinkTitles(val)) {
+          titleList.push(t)
+        }
+      }
+    }
+  }
+  const titles = [...new Set(titleList)]
   if (titles.length === 0) return
 
   const allRems = await db.rems.filter((r) => r.deletedAt === null).toArray()
@@ -427,6 +445,62 @@ export async function updateRemOcclusion(
   if (existing.type === 'bullet') {
     await syncCardsForRem(remId)
   }
+}
+
+export async function updateRemTable(
+  remId: string,
+  table: RemTableData | null,
+): Promise<void> {
+  const existing = await db.rems.get(remId)
+  if (!existing || existing.deletedAt !== null) return
+
+  const normalized = normalizeTableData(table)
+  const content = normalized
+    ? getTableContentSummary(normalized)
+    : existing.content
+  const tags = normalized
+    ? [...new Set([...extractTags(content), ...collectTableTags(normalized)])]
+    : extractTags(existing.content)
+
+  await db.rems.update(remId, {
+    table: normalized,
+    content,
+    tags,
+    updatedHlc: nextHlc(),
+  })
+
+  await syncCardsForRem(remId)
+  await syncRefsForRem(remId)
+}
+
+export async function updateTableCellValue(
+  remId: string,
+  rowId: string,
+  columnId: string,
+  value: string,
+): Promise<void> {
+  const existing = await db.rems.get(remId)
+  if (!existing || existing.deletedAt !== null || !existing.table) return
+
+  const nextRows = existing.table.rows.map((row) =>
+    row.id === rowId
+      ? {
+          ...row,
+          cells: {
+            ...row.cells,
+            [columnId]: {
+              ...(row.cells[columnId] ?? {}),
+              value,
+            },
+          },
+        }
+      : row,
+  )
+
+  await updateRemTable(remId, {
+    ...existing.table,
+    rows: nextRows,
+  })
 }
 
 export async function toggleRemCollapsed(id: string): Promise<void> {
@@ -1139,6 +1213,7 @@ export async function syncDocumentTreeFromEditor(
       prevKey = orderKey
 
       if (!existing) {
+        const normalizedTable = item.table ? normalizeTableData(item.table) : null
         toAdd.push({
           id: item.id,
           parentId,
@@ -1148,8 +1223,14 @@ export async function syncDocumentTreeFromEditor(
           portalTargetId: item.portalTargetId,
           isPinned: false,
           collapsed: item.collapsed,
-          tags: extractTags(item.content),
+          tags: [
+            ...new Set([
+              ...extractTags(item.content),
+              ...collectTableTags(normalizedTable),
+            ]),
+          ],
           highlightColor: item.highlightColor,
+          ...(normalizedTable ? { table: normalizedTable } : {}),
           createdAt: now,
           updatedHlc: hlc,
           deletedAt: null,
@@ -1162,6 +1243,12 @@ export async function syncDocumentTreeFromEditor(
       } else {
         const changes: Partial<Rem> = {}
         let changed = false
+        const normalizedIncomingTable = item.table
+          ? normalizeTableData(item.table)
+          : null
+        const tableChanged =
+          JSON.stringify(existing.table ?? null) !==
+          JSON.stringify(normalizedIncomingTable)
 
         if (existing.parentId !== parentId) {
           changes.parentId = parentId
@@ -1174,9 +1261,17 @@ export async function syncDocumentTreeFromEditor(
           changed = true
           syncCardIds.add(parentId)
         }
-        if (existing.content !== item.content) {
+        if (existing.content !== item.content || tableChanged) {
           changes.content = item.content
-          changes.tags = extractTags(item.content)
+          changes.tags = [
+            ...new Set([
+              ...extractTags(item.content),
+              ...collectTableTags(normalizedIncomingTable),
+            ]),
+          ]
+          if (tableChanged) {
+            changes.table = normalizedIncomingTable
+          }
           changed = true
           if (item.type === 'bullet') {
             syncCardIds.add(item.id)

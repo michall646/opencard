@@ -498,7 +498,8 @@ export function splitRemBlockOnEnter(editor: Editor): boolean {
     bodyNode.type.name === 'portalBlock' ||
     bodyNode.type.name === 'horizontalRule' ||
     bodyNode.type.name === 'mathBlock' ||
-    bodyNode.type.name === 'imageBlock'
+    bodyNode.type.name === 'imageBlock' ||
+    bodyNode.type.name === 'tableBlock'
   ) {
     const newRem = remBlock.create(
       { id: newId(), collapsed: false, highlightColor: null },
@@ -705,7 +706,8 @@ export function backspaceInRemBlock(editor: Editor): boolean {
   if (
     bodyNode.type.name === 'horizontalRule' ||
     bodyNode.type.name === 'mathBlock' ||
-    bodyNode.type.name === 'imageBlock'
+    bodyNode.type.name === 'imageBlock' ||
+    bodyNode.type.name === 'tableBlock'
   ) {
     const tr = state.tr.replaceWith(
       bodyPos,

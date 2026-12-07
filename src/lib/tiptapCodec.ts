@@ -11,8 +11,9 @@ import {
   parseInlineMarkdown,
   type InlineNode,
 } from '@/lib/markdownParser'
+import { getTableContentSummary } from '@/lib/tableData'
 import { getActiveChildren } from '@/lib/tree'
-import type { HighlightColor, Rem } from '@/types/domain'
+import type { HighlightColor, Rem, RemTableData } from '@/types/domain'
 
 type MarkJSON = NonNullable<JSONContent['marks']>[number]
 
@@ -24,6 +25,7 @@ export interface FlattenedTipTapRem {
   highlightColor: HighlightColor | null
   portalTargetId: string | null
   type: 'bullet' | 'portal'
+  table?: RemTableData | null
 }
 
 function parseClozeIndex(raw: string): number {
@@ -284,7 +286,12 @@ function remToRemBlockNode(allRems: Rem[], rem: Rem): JSONContent {
   const children = getActiveChildren(allRems, rem.id).filter(
     (r) => r.type === 'bullet' || r.type === 'portal',
   )
-  const blockContent = remContentToBlockNode(rem.content)
+  const blockContent: JSONContent = rem.table
+    ? {
+        type: 'tableBlock',
+        attrs: { tableData: rem.table },
+      }
+    : remContentToBlockNode(rem.content)
   const content: JSONContent[] = [blockContent]
   if (children.length > 0) {
     content.push({
@@ -522,6 +529,10 @@ export function serializeBlockNode(node: JSONContent): string {
       if (latex.includes('\n')) return `$$\n${latex}\n$$`
       return `$$${latex}$$`
     }
+    case 'tableBlock': {
+      const table = (node.attrs?.tableData as RemTableData | null | undefined) ?? null
+      return table ? getTableContentSummary(table) : '[Table: Study Table]'
+    }
     case 'imageBlock': {
       const src = String(node.attrs?.src ?? '').trim()
       if (!src) return ''
@@ -594,6 +605,11 @@ export function flattenTipTapDocToRems(
           type: 'portal',
         })
       } else {
+        const tableData =
+          bodyNode?.type === 'tableBlock'
+            ? ((bodyNode.attrs?.tableData as RemTableData | null | undefined) ??
+              null)
+            : null
         out.push({
           id,
           parentId,
@@ -602,6 +618,7 @@ export function flattenTipTapDocToRems(
           highlightColor,
           portalTargetId: null,
           type: 'bullet',
+          ...(tableData ? { table: tableData } : {}),
         })
         if (groupNode?.content) {
           walkBlockList(groupNode.content, id)
@@ -636,14 +653,16 @@ export function flattenRemsDirectForSignature(
           type: 'portal',
         })
       } else {
+        const tableData = rem.table ?? null
         out.push({
           id: rem.id,
           parentId,
-          content: rem.content,
+          content: tableData ? getTableContentSummary(tableData) : rem.content,
           collapsed: rem.collapsed,
           highlightColor: rem.highlightColor ?? null,
           portalTargetId: null,
           type: 'bullet',
+          ...(tableData ? { table: tableData } : {}),
         })
         walk(rem.id)
       }

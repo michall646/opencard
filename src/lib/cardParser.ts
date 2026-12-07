@@ -1,4 +1,5 @@
 import { buildOcclusionCardSpecs } from '@/lib/imageOcclusion'
+import { buildTableCardSpecs } from '@/lib/tableData'
 import {
   findNextClozeMatch,
   maskClozeSpans,
@@ -7,6 +8,7 @@ import {
 import type {
   CardDirection,
   CardOcclusionMeta,
+  CardTableMeta,
   CardType,
   Rem,
   StructuredCardItem,
@@ -19,8 +21,10 @@ export interface ParsedCardSpec {
   clozeIndex: number | null
   prompt: string
   answer: string
+  stableKey?: string | null
   items?: StructuredCardItem[] | null
   occlusion?: CardOcclusionMeta | null
+  tableMeta?: CardTableMeta | null
 }
 
 function renderClozePrompt(text: string, targetIndex: number): string {
@@ -390,9 +394,13 @@ function collectStructuredChildItems(
 export function parseRemToCards(rem: Rem, childRems: Rem[] = []): ParsedCardSpec[] {
   if (rem.deletedAt !== null || rem.type !== 'bullet') return []
 
+  const tableSpecs = buildTableCardSpecs(rem)
   const occlusionSpecs = buildOcclusionCardSpecs(rem)
+  if (rem.table) {
+    return [...tableSpecs, ...occlusionSpecs]
+  }
   const content = rem.content.trim()
-  if (!content) return occlusionSpecs
+  if (!content) return [...tableSpecs, ...occlusionSpecs]
 
   const clozeCards = parseClozeCards(content)
   if (clozeCards.length > 0) {

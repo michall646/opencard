@@ -95,4 +95,45 @@ describe('examEngine', () => {
     expect(items[0].cardId).toBe('c1')
     expect(items[0].mode).toBe('recall')
   })
+
+  it('prefers same-column distractors for table cards in multiple choice', () => {
+    const rems: Rem[] = [
+      makeRem('doc1', null, 'document'),
+      makeRem('r1', 'doc1', 'bullet'),
+      makeRem('r2', 'doc1', 'bullet'),
+    ]
+    const tableCard = makeCard('c1', 'r1', 'Beta blocker', {
+      cardType: 'table',
+      tableMeta: {
+        tableTitle: 'Cardio',
+        rowId: 'row1',
+        columnId: 'col_class',
+        keyColumnId: 'col_drug',
+        rowHeader: 'Metoprolol',
+        columnHeader: 'Class',
+        keyColumnHeader: 'Drug',
+        pattern: 'key_to_cell',
+        rowPreview: [],
+        columnDistractors: ['ACE inhibitor', 'Calcium channel blocker', 'Loop diuretic'],
+      },
+    })
+    const unrelatedCard = makeCard('c2', 'r2', 'Mitochondria')
+
+    const options = generateMultipleChoiceOptions(
+      tableCard,
+      [tableCard, unrelatedCard],
+      rems,
+      4,
+      () => 0.3,
+    )
+    expect(options).toEqual(
+      expect.arrayContaining([
+        'Beta blocker',
+        'ACE inhibitor',
+        'Calcium channel blocker',
+        'Loop diuretic',
+      ]),
+    )
+    expect(options).not.toContain('Mitochondria')
+  })
 })

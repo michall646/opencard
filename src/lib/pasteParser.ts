@@ -1,6 +1,9 @@
+import type { RemTableData } from '@/types/domain'
+
 export interface ParsedOutlineLine {
   depth: number
   content: string
+  table?: RemTableData
 }
 
 const BULLET_PREFIX_REGEX = /^(?:[-*•+]|\d+[.)])\s+/
