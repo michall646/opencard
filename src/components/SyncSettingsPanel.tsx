@@ -1,0 +1,591 @@
+import { useRef, useState } from 'react'
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FolderSync,
+  GitBranch,
+  HardDrive,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { triggerFileDownload } from '@/lib/exportWorkspace'
+import {
+  loadGitHubConfig,
+  saveGitHubConfig,
+  testGitHubConnection,
+  type GitHubSyncConfig,
+} from '@/lib/sync/adapters/githubAdapter'
+import {
+  createAndLinkSyncFile,
+  getLinkedFileStatus,
+  linkExistingSyncFile,
+  supportsFileSystemAccess,
+  unlinkSyncFile,
+} from '@/lib/sync/adapters/localFileAdapter'
+import {
+  getActiveSyncProviderId,
+  setActiveSyncProviderId,
+  UPCOMING_SYNC_PROVIDERS,
+} from '@/lib/sync/registry'
+import {
+  exportLocalSnapshot,
+  mergeIncomingSnapshotJson,
+} from '@/lib/sync/syncEngine'
+import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import { cn } from '@/lib/utils'
+
+interface SyncSettingsPanelProps {
+  syncing: boolean
+  syncStatus: SyncStatusKind
+  hasPendingChanges: boolean
+  lastSyncedAt: number | null
+  lastError: string | null
+  onRunSync: () => Promise<SyncResult | void>
+  onClearError?: () => void
+}
+
+type ProviderTab = 'github' | 'folder' | 'more'
+
+export function SyncSettingsPanel({
+  syncing,
+  syncStatus,
+  hasPendingChanges,
+  lastSyncedAt,
+  lastError,
+  onRunSync,
+  onClearError,
+}: SyncSettingsPanelProps) {
+  const [tab, setTab] = useState<ProviderTab>(() =>
+    getActiveSyncProviderId() === 'local-file' ? 'folder' : 'github',
+  )
+  const [ghConfig, setGhConfig] = useState<GitHubSyncConfig>(loadGitHubConfig)
+  const [testResult, setTestResult] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [localMsg, setLocalMsg] = useState<string | null>(null)
+  const [linkedFile, setLinkedFile] = useState(getLinkedFileStatus)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const activeProvider = getActiveSyncProviderId()
+  const fsSupported = supportsFileSystemAccess()
+
+  async function handleTestGitHub() {
+    setTesting(true)
+    setTestResult(null)
+    setLocalMsg(null)
+    onClearError?.()
+    try {
+      const info = await testGitHubConnection(ghConfig)
+      setTestResult(
+        `Connected to ${info.fullName} (${info.isPrivate ? 'Private' : 'Public'})`,
+      )
+    } catch (err) {
+      setLocalMsg(err instanceof Error ? err.message : 'Connection failed.')
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  async function handleSaveAndSyncGitHub(e: React.FormEvent) {
+    e.preventDefault()
+    setLocalMsg(null)
+    onClearError?.()
+    saveGitHubConfig(ghConfig)
+    setActiveSyncProviderId('github')
+    await onRunSync()
+  }
+
+  async function handleExportSnapshot() {
+    const snapshot = await exportLocalSnapshot()
+    triggerFileDownload(
+      'opencard-sync.json',
+      JSON.stringify(snapshot, null, 2),
+      'application/json;charset=utf-8',
+    )
+    onClearError?.()
+    setLocalMsg('Exported opencard-sync.json')
+  }
+
+  async function handleImportMergeFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      const res = await mergeIncomingSnapshotJson(text)
+      onClearError?.()
+      setLocalMsg(
+        `Merged successfully (${res.mergedCounts.rems} rems, ${res.mergedCounts.cards} cards).`,
+      )
+    } catch (err) {
+      setLocalMsg(err instanceof Error ? err.message : 'Failed to merge file.')
+    } finally {
+      e.target.value = ''
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Current Sync Summary Card */}
+      <div className="rounded-lg border bg-card/60 p-4 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">
+            Active Provider:{' '}
+            {activeProvider === 'github'
+              ? 'GitHub Repository'
+              : activeProvider === 'local-file'
+                ? 'Cloud Folder File'
+                : 'Local Only (IndexedDB)'}
+          </span>
+          <span
+            className={cn(
+              'rounded border px-2 py-0.5 text-[11px] font-medium capitalize',
+              syncStatus === 'synced' &&
+                'border-emerald-500/40 text-emerald-500',
+              syncStatus === 'error' &&
+                'border-destructive/40 text-destructive',
+              (syncStatus === 'pending' ||
+                syncStatus === 'unlinked' ||
+                syncStatus === 'offline') &&
+                'border-amber-500/40 text-amber-500',
+              (syncStatus === 'syncing' || syncStatus === 'local') &&
+                'text-muted-foreground',
+            )}
+          >
+            {syncStatus === 'unlinked' ? 'Needs relink' : syncStatus}
+          </span>
+        </div>
+
+        <p className="text-xs text-muted-foreground">
+          {lastSyncedAt
+            ? `Last synced ${new Date(lastSyncedAt).toLocaleString()}`
+            : 'Not synced with an external provider yet.'}
+          {hasPendingChanges && activeProvider
+            ? ' · Unsynced local changes queued.'
+            : ''}
+        </p>
+
+        {activeProvider && (
+          <div className="pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncing || syncStatus === 'offline'}
+              onClick={() => void onRunSync()}
+              className="gap-1.5"
+            >
+              <RefreshCw
+                className={cn('size-3.5', syncing && 'animate-spin')}
+              />
+              <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Provider Tabs */}
+      <div className="flex items-center gap-1.5 rounded-lg border bg-muted/20 p-1">
+        <button
+          type="button"
+          onClick={() => setTab('github')}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+            tab === 'github'
+              ? 'bg-background text-foreground shadow-xs border'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <GitBranch className="size-3.5" />
+          <span>GitHub</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('folder')}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+            tab === 'folder'
+              ? 'bg-background text-foreground shadow-xs border'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <FolderSync className="size-3.5" />
+          <span>Drive / Folder</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('more')}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+            tab === 'more'
+              ? 'bg-background text-foreground shadow-xs border'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <HardDrive className="size-3.5" />
+          <span>More Providers</span>
+        </button>
+      </div>
+
+      {tab === 'github' && (
+        <form onSubmit={handleSaveAndSyncGitHub} className="space-y-4">
+          <div className="rounded-lg border bg-card/60 p-3 text-xs text-muted-foreground space-y-1.5">
+            <p className="font-medium text-foreground">
+              Sync to your own private GitHub repository
+            </p>
+            <p>
+              1. Create a private repo on GitHub (e.g.{' '}
+              <code>opencard-notes</code>). 2. Generate a{' '}
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2"
+              >
+                Fine-grained Token
+                <ExternalLink className="size-3" />
+              </a>{' '}
+              with <strong>Contents: Read &amp; Write</strong> on that repo.
+            </p>
+            <p className="text-[11px]">
+              Uses incremental delta files (<code>sync/deltas/</code>) with
+              automatic compaction into <code>sync/base.json</code> and{' '}
+              <code>304</code> caching so only changed records are
+              transferred. Your token stays only in this browser&apos;s
+              localStorage.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                GitHub Username / Owner
+              </span>
+              <input
+                required
+                value={ghConfig.owner}
+                onChange={(e) =>
+                  setGhConfig((p) => ({ ...p, owner: e.target.value }))
+                }
+                placeholder="e.g. octocat"
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Repository Name
+              </span>
+              <input
+                required
+                value={ghConfig.repo}
+                onChange={(e) =>
+                  setGhConfig((p) => ({ ...p, repo: e.target.value }))
+                }
+                placeholder="e.g. opencard-notes"
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Branch
+              </span>
+              <input
+                required
+                value={ghConfig.branch}
+                onChange={(e) =>
+                  setGhConfig((p) => ({ ...p, branch: e.target.value }))
+                }
+                placeholder="main"
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                File Path
+              </span>
+              <input
+                required
+                value={ghConfig.path}
+                onChange={(e) =>
+                  setGhConfig((p) => ({ ...p, path: e.target.value }))
+                }
+                placeholder="opencard-sync.json"
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Personal Access Token
+            </span>
+            <input
+              required
+              type="password"
+              value={ghConfig.token}
+              onChange={(e) =>
+                setGhConfig((p) => ({ ...p, token: e.target.value }))
+              }
+              placeholder="github_pat_..."
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+            />
+          </label>
+
+          {testResult && (
+            <div className="flex items-center gap-1.5 text-xs text-emerald-500">
+              <CheckCircle2 className="size-3.5" />
+              <span>{testResult}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  testing ||
+                  !ghConfig.owner ||
+                  !ghConfig.repo ||
+                  !ghConfig.token
+                }
+                onClick={() => void handleTestGitHub()}
+              >
+                {testing ? 'Testing...' : 'Test Connection'}
+              </Button>
+
+              {activeProvider === 'github' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setActiveSyncProviderId(null)
+                    onClearError?.()
+                    setLocalMsg('Switched to Local Only')
+                  }}
+                >
+                  Disconnect
+                </Button>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              size="sm"
+              disabled={syncing}
+              className="gap-1.5"
+            >
+              <RefreshCw
+                className={cn('size-3.5', syncing && 'animate-spin')}
+              />
+              <span>{syncing ? 'Syncing...' : 'Save & Sync Now'}</span>
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {tab === 'folder' && (
+        <div className="space-y-4">
+          {fsSupported ? (
+            <div className="rounded-lg border bg-card/60 p-4 space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-medium">
+                  Sync via Cloud Folder (Google Drive / Dropbox / iCloud)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Link an <code>opencard-sync.json</code> file inside any
+                  cloud-synced folder on your computer for 1-click two-way HLC
+                  merge.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    const ok = await linkExistingSyncFile()
+                    if (ok) {
+                      setLinkedFile(true)
+                      setActiveSyncProviderId('local-file')
+                      onClearError?.()
+                      await onRunSync()
+                    }
+                  }}
+                >
+                  Link Existing File
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    const ok = await createAndLinkSyncFile()
+                    if (ok) {
+                      setLinkedFile(true)
+                      setActiveSyncProviderId('local-file')
+                      onClearError?.()
+                      await onRunSync()
+                    }
+                  }}
+                >
+                  Create New Sync File
+                </Button>
+                {linkedFile && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={syncing}
+                      onClick={() => void onRunSync()}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw
+                        className={cn('size-3.5', syncing && 'animate-spin')}
+                      />
+                      <span>Sync File Now</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        unlinkSyncFile()
+                        setLinkedFile(false)
+                        if (activeProvider === 'local-file') {
+                          setActiveSyncProviderId(null)
+                        }
+                      }}
+                    >
+                      Unlink
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border bg-card/60 p-3 text-xs text-muted-foreground">
+              Direct folder linking requires a Chromium desktop browser. Use
+              Snapshot Merge below on mobile/Firefox/Safari.
+            </div>
+          )}
+
+          <div className="rounded-lg border bg-card/60 p-4 space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium">
+                Manual Snapshot Merge (Works Everywhere)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Download or merge an <code>opencard-sync.json</code> file via
+                Google Drive, Dropbox, iCloud, or AirDrop without overwriting
+                newer edits.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => void handleExportSnapshot()}
+              >
+                <Download className="size-3.5" />
+                <span>Export Sync Snapshot</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="size-3.5" />
+                <span>Merge Sync Snapshot</span>
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleImportMergeFile(e)}
+                className="hidden"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'more' && (
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            openCard uses a modular <code>SyncAdapter</code> interface so
+            contributors can plug in additional storage backends without touching
+            the outliner or FSRS engine:
+          </p>
+          <div className="space-y-2">
+            {UPCOMING_SYNC_PROVIDERS.map((provider) => (
+              <div
+                key={provider.id}
+                className="rounded-lg border bg-card/50 p-3 space-y-1"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium">{provider.name}</span>
+                  <span className="text-[10px] rounded border px-1.5 py-0.5 text-muted-foreground">
+                    Extensible Adapter
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {provider.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(localMsg ||
+        lastError ||
+        syncStatus === 'pending' ||
+        syncStatus === 'offline' ||
+        syncStatus === 'unlinked') && (
+        <div className="border-t pt-3 space-y-1 text-xs">
+          {(localMsg || lastError) && (
+            <p className={cn(lastError ? 'text-destructive' : 'text-emerald-500')}>
+              {lastError || localMsg}
+            </p>
+          )}
+          {!lastError && syncStatus === 'unlinked' && (
+            <p className="text-amber-500">
+              {activeProvider === 'local-file'
+                ? 'Browser file handle resets on reload — click Link Existing File to resume autosync.'
+                : 'Active sync provider needs configuration before autosync can run.'}
+            </p>
+          )}
+          {!lastError && syncStatus === 'offline' && (
+            <p className="text-amber-500">
+              {hasPendingChanges
+                ? 'Offline with unsynced changes — autosync will run when back online.'
+                : 'Offline — waiting for network connection.'}
+            </p>
+          )}
+          {!lastError && syncStatus === 'pending' && (
+            <p className="text-amber-500">
+              Unsynced changes detected — autosyncing shortly.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

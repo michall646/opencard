@@ -1,3 +1,4 @@
+import { notifySyncConfigChange } from '@/lib/sync/syncEvents'
 import type { SyncAdapter, WorkspaceSnapshot } from '@/lib/sync/types'
 
 interface FileSystemFileHandleLike {
@@ -38,6 +39,7 @@ export async function linkExistingSyncFile(): Promise<boolean> {
   })
   if (handles[0]) {
     linkedFileHandle = handles[0]
+    notifySyncConfigChange()
     return true
   }
   return false
@@ -56,11 +58,13 @@ export async function createAndLinkSyncFile(): Promise<boolean> {
     ],
   })
   linkedFileHandle = handle
+  notifySyncConfigChange()
   return true
 }
 
 export function unlinkSyncFile(): void {
   linkedFileHandle = null
+  notifySyncConfigChange()
 }
 
 export function createLocalFileSyncAdapter(): SyncAdapter {

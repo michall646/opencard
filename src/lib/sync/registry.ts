@@ -1,5 +1,6 @@
 import { createGitHubSyncAdapter } from '@/lib/sync/adapters/githubAdapter'
 import { createLocalFileSyncAdapter } from '@/lib/sync/adapters/localFileAdapter'
+import { notifySyncConfigChange } from '@/lib/sync/syncEvents'
 import type { SyncAdapter } from '@/lib/sync/types'
 
 export type SyncProviderId = 'github' | 'local-file'
@@ -27,6 +28,7 @@ export function setActiveSyncProviderId(id: SyncProviderId | null): void {
   } else {
     localStorage.removeItem(ACTIVE_PROVIDER_KEY)
   }
+  notifySyncConfigChange()
 }
 
 export interface PlannedSyncProviderMeta {

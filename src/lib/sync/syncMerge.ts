@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from '@/lib/sync/types'
+import type { WorkspaceDelta, WorkspaceSnapshot } from '@/lib/sync/types'
 
 export interface HlcRecord {
   id: string
@@ -80,12 +80,141 @@ export function mergeSnapshots(
   }
 }
 
-export function snapshotSignature(snapshot: WorkspaceSnapshot): string {
+export function isDeltaEmpty(delta: WorkspaceDelta): boolean {
+  return (
+    delta.rems.length === 0 &&
+    delta.cards.length === 0 &&
+    delta.reviewLogs.length === 0 &&
+    delta.examPlans.length === 0 &&
+    delta.pomoLogs.length === 0 &&
+    (delta.deletedExamPlanIds?.length ?? 0) === 0 &&
+    (delta.deletedReviewLogIds?.length ?? 0) === 0 &&
+    (delta.deletedPomoLogIds?.length ?? 0) === 0
+  )
+}
+
+export function applyDeltaToSnapshot(
+  base: WorkspaceSnapshot,
+  delta: WorkspaceDelta,
+): WorkspaceSnapshot {
+  const deletedExamPlanSet = new Set(delta.deletedExamPlanIds ?? [])
+  const deletedReviewLogSet = new Set(delta.deletedReviewLogIds ?? [])
+  const deletedPomoLogSet = new Set(delta.deletedPomoLogIds ?? [])
+
+  const examPlansMap = new Map(
+    base.examPlans
+      .filter((p) => !deletedExamPlanSet.has(p.id))
+      .map((p) => [p.id, p]),
+  )
+  for (const plan of delta.examPlans) {
+    examPlansMap.set(plan.id, plan)
+  }
+
+  const reviewLogsMap = new Map(
+    base.reviewLogs
+      .filter((l) => !deletedReviewLogSet.has(l.id))
+      .map((l) => [l.id, l]),
+  )
+  for (const log of delta.reviewLogs) {
+    reviewLogsMap.set(log.id, log)
+  }
+
+  const pomoLogsMap = new Map(
+    base.pomoLogs
+      .filter((l) => !deletedPomoLogSet.has(l.id))
+      .map((l) => [l.id, l]),
+  )
+  for (const log of delta.pomoLogs) {
+    pomoLogsMap.set(log.id, log)
+  }
+
+  return {
+    app: 'openCard',
+    version: 1,
+    updatedAt: Math.max(base.updatedAt, delta.createdAt, Date.now()),
+    deviceId: base.deviceId,
+    rems: mergeHlcLists(base.rems, delta.rems),
+    cards: mergeHlcLists(base.cards, delta.cards),
+    reviewLogs: [...reviewLogsMap.values()],
+    examPlans: [...examPlansMap.values()],
+    pomoLogs: [...pomoLogsMap.values()],
+  }
+}
+
+/**
+ * Computes a minimal delta containing records from `local` that are absent
+ * or strictly newer than `remote`. Used on first bootstrap against an existing repo.
+ */
+export function buildDeltaFromSnapshots(
+  local: WorkspaceSnapshot,
+  remote: WorkspaceSnapshot,
+  deviceId: string,
+  deltaId: string,
+): WorkspaceDelta {
+  const remoteRemById = new Map(remote.rems.map((r) => [r.id, r]))
+  const remoteCardById = new Map(remote.cards.map((c) => [c.id, c]))
+  const remoteReviewIds = new Set(remote.reviewLogs.map((l) => l.id))
+  const remoteExamPlanIds = new Set(remote.examPlans.map((p) => lId(p)))
+  const remotePomoIds = new Set(remote.pomoLogs.map((l) => l.id))
+
+  const rems = local.rems.filter((r) =>
+    shouldAcceptRemoteRecord(remoteRemById.get(r.id), r),
+  )
+  const cards = local.cards.filter((c) =>
+    shouldAcceptRemoteRecord(remoteCardById.get(c.id), c),
+  )
+  const reviewLogs = local.reviewLogs.filter((l) => !remoteReviewIds.has(l.id))
+  const examPlans = local.examPlans.filter((p) => !remoteExamPlanIds.has(p.id))
+  const pomoLogs = local.pomoLogs.filter((l) => !remotePomoIds.has(l.id))
+
+  return {
+    app: 'openCard',
+    kind: 'delta',
+    version: 1,
+    id: deltaId,
+    createdAt: Date.now(),
+    deviceId,
+    rems,
+    cards,
+    reviewLogs,
+    examPlans,
+    pomoLogs,
+  }
+}
+
+function lId(item: { id: string }): string {
+  return item.id
+}
+
+export type SnapshotData = Pick<
+  WorkspaceSnapshot,
+  'rems' | 'cards' | 'reviewLogs' | 'examPlans' | 'pomoLogs'
+>
+
+export function snapshotSignature(snapshot: SnapshotData): string {
   return JSON.stringify({
     rems: [...snapshot.rems].sort((a, b) => a.id.localeCompare(b.id)),
     cards: [...snapshot.cards].sort((a, b) => a.id.localeCompare(b.id)),
-    reviewLogs: snapshot.reviewLogs.length,
+    reviewLogs: [...snapshot.reviewLogs].sort((a, b) => a.id.localeCompare(b.id)),
     examPlans: [...snapshot.examPlans].sort((a, b) => a.id.localeCompare(b.id)),
-    pomoLogs: snapshot.pomoLogs.length,
+    pomoLogs: [...snapshot.pomoLogs].sort((a, b) => a.id.localeCompare(b.id)),
   })
+}
+
+/**
+ * Compact deterministic 64-bit hex fingerprint (two 32-bit FNV-1a lanes)
+ * suitable for comparing workspace state and storing in localStorage.
+ */
+export function hashSnapshot(snapshot: SnapshotData): string {
+  const sig = snapshotSignature(snapshot)
+  let h1 = 0x811c9dc5
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9
+  for (let i = 0; i < sig.length; i++) {
+    const code = sig.charCodeAt(i)
+    h1 ^= code
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= code ^ (i & 0xff)
+    h2 = Math.imul(h2, 0x01000193)
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
 }

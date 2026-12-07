@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
+import {
+  getActiveSyncProviderId,
+  getSyncAdapterById,
+  type SyncProviderId,
+} from '@/lib/sync/registry'
+import { runSyncWithAdapter } from '@/lib/sync/syncEngine'
+import { subscribeSyncConfigChange } from '@/lib/sync/syncEvents'
+import { hashSnapshot } from '@/lib/sync/syncMerge'
+import {
+  deriveSyncStatus,
+  getAutoSyncDebounceMs,
+  shouldScheduleAutoSync,
+} from '@/lib/sync/syncStatus'
+import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
+
+const LAST_SYNCED_KEY = 'opencard-last-synced'
+const LAST_SYNCED_HASH_KEY = 'opencard-last-synced-hash'
+const FOCUS_PULL_COOLDOWN_MS = 15_000
+
+export interface UseAutoSyncParams {
+  workspaceReady: boolean
+  dataLoaded: boolean
+  rems: Rem[]
+  cards: Card[]
+  examPlans: ExamPlan[]
+  reviewLogs: ReviewLog[]
+  pomoLogs: PomodoroLog[]
+  debounceMs?: number
+}
+
+export interface UseAutoSyncReturn {
+  providerId: SyncProviderId | null
+  syncStatus: SyncStatusKind
+  hasPendingChanges: boolean
+  syncing: boolean
+  syncError: string | null
+  lastSyncedAt: number | null
+  isOnline: boolean
+  runSync: (options?: { manual?: boolean }) => Promise<SyncResult | undefined>
+  clearSyncError: () => void
+}
+
+function readStoredNumber(key: string): number | null {
+  const raw = localStorage.getItem(key)
+  if (!raw) return null
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : null
+}
+
+export function useAutoSync({
+  workspaceReady,
+  dataLoaded,
+  rems,
+  cards,
+  examPlans,
+  reviewLogs,
+  pomoLogs,
+  debounceMs,
+}: UseAutoSyncParams): UseAutoSyncReturn {
+  const [providerId, setProviderId] = useState<SyncProviderId | null>(
+    getActiveSyncProviderId,
+  )
+  const [configVersion, setConfigVersion] = useState(0)
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  )
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(() =>
+    readStoredNumber(LAST_SYNCED_KEY),
+  )
+  const [lastSyncedHash, setLastSyncedHash] = useState<string | null>(() =>
+    localStorage.getItem(LAST_SYNCED_HASH_KEY),
+  )
+  const [failedHash, setFailedHash] = useState<string | null>(null)
+
+  const prevProviderRef = useRef<SyncProviderId | null>(providerId)
+  const inFlightRef = useRef<Promise<SyncResult | undefined> | null>(null)
+  const debounceTimerRef = useRef<number | null>(null)
+  const startupSyncedRef = useRef(false)
+  const lastAttemptAtRef = useRef<number>(0)
+
+  const currentHash = useMemo(() => {
+    if (!dataLoaded) return null
+    return hashSnapshot({ rems, cards, reviewLogs, examPlans, pomoLogs })
+  }, [dataLoaded, rems, cards, reviewLogs, examPlans, pomoLogs])
+
+  const currentHashRef = useRef<string | null>(null)
+  useEffect(() => {
+    currentHashRef.current = currentHash
+  }, [currentHash])
+
+  const adapter = useMemo(() => {
+    void configVersion
+    return getSyncAdapterById(providerId)
+  }, [providerId, configVersion])
+
+  const isConfigured = Boolean(adapter?.isConfigured())
+
+  const clearDebounceTimer = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+  }, [])
+
+  // React immediately when provider or adapter configuration changes
+  useEffect(() => {
+    return subscribeSyncConfigChange(() => {
+      const nextProvider = getActiveSyncProviderId()
+      setProviderId(nextProvider)
+      setConfigVersion((v) => v + 1)
+      setSyncError(null)
+      setFailedHash(null)
+
+      if (nextProvider !== prevProviderRef.current) {
+        if (prevProviderRef.current === 'github') {
+          clearGitHubDeltaState()
+        }
+        prevProviderRef.current = nextProvider
+        setLastSyncedHash(null)
+        localStorage.removeItem(LAST_SYNCED_HASH_KEY)
+      }
+    })
+  }, [])
+
+  const runSync = useCallback(
+    async (options?: { manual?: boolean }): Promise<SyncResult | undefined> => {
+      clearDebounceTimer()
+
+      if (inFlightRef.current) {
+        if (!options?.manual) {
+          return inFlightRef.current
+        }
+        await inFlightRef.current.catch(() => undefined)
+      }
+
+      const activeId = getActiveSyncProviderId()
+      const activeAdapter = getSyncAdapterById(activeId)
+      if (!activeAdapter || !activeAdapter.isConfigured()) {
+        return undefined
+      }
+
+      const task = (async () => {
+        lastAttemptAtRef.current = Date.now()
+        setSyncing(true)
+        setSyncError(null)
+        setFailedHash(null)
+        try {
+          const result = await runSyncWithAdapter(activeAdapter)
+          setLastSyncedAt(result.syncedAt)
+          setLastSyncedHash(result.syncedHash)
+          localStorage.setItem(LAST_SYNCED_KEY, String(result.syncedAt))
+          localStorage.setItem(LAST_SYNCED_HASH_KEY, result.syncedHash)
+          return result
+        } catch (err) {
+          setSyncError(err instanceof Error ? err.message : 'Sync failed.')
+          setFailedHash(currentHashRef.current)
+          return undefined
+        } finally {
+          inFlightRef.current = null
+          setSyncing(false)
+        }
+      })()
+
+      inFlightRef.current = task
+      return task
+    },
+    [clearDebounceTimer],
+  )
+
+  const derived = useMemo(
+    () =>
+      deriveSyncStatus({
+        providerId,
+        isConfigured,
+        isOnline,
+        syncing,
+        syncError,
+        lastSyncedAt,
+        lastSyncedHash,
+        currentHash,
+      }),
+    [
+      providerId,
+      isConfigured,
+      isOnline,
+      syncing,
+      syncError,
+      lastSyncedAt,
+      lastSyncedHash,
+      currentHash,
+    ],
+  )
+
+  // One-time startup pull/sync when GitHub sync is active and online
+  useEffect(() => {
+    if (!workspaceReady || !dataLoaded || startupSyncedRef.current) return
+    startupSyncedRef.current = true
+    if (providerId === 'github' && isConfigured && isOnline) {
+      void runSync()
+    }
+  }, [workspaceReady, dataLoaded, providerId, isConfigured, isOnline, runSync])
+
+  // Debounced autosync after local edits/reviews settle
+  const canAutoSync = shouldScheduleAutoSync({
+    workspaceReady,
+    dataLoaded,
+    providerId,
+    isConfigured,
+    isOnline,
+    syncing,
+    syncError,
+    hasPendingChanges: derived.hasPendingChanges,
+    currentHash,
+    failedHash,
+  })
+
+  const effectiveDebounceMs = debounceMs ?? getAutoSyncDebounceMs(providerId)
+
+  useEffect(() => {
+    clearDebounceTimer()
+    if (!canAutoSync) return
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null
+      void runSync()
+    }, effectiveDebounceMs)
+
+    return clearDebounceTimer
+  }, [canAutoSync, currentHash, effectiveDebounceMs, clearDebounceTimer, runSync])
+
+  // Track online/offline state and flush pending changes on reconnect
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      setFailedHash(null)
+      setSyncError(null)
+    }
+    const handleOffline = () => {
+      setIsOnline(false)
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  // Flush queued debounce timer when hiding the tab; perform a lightweight
+  // 304-cached pull when returning to an idle GitHub-synced tab.
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (debounceTimerRef.current !== null && canAutoSync) {
+          clearDebounceTimer()
+          void runSync()
+        }
+        return
+      }
+
+      if (
+        document.visibilityState === 'visible' &&
+        workspaceReady &&
+        dataLoaded &&
+        providerId === 'github' &&
+        isConfigured &&
+        isOnline &&
+        !syncing &&
+        Date.now() - lastAttemptAtRef.current >= FOCUS_PULL_COOLDOWN_MS
+      ) {
+        void runSync()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [
+    canAutoSync,
+    clearDebounceTimer,
+    dataLoaded,
+    isConfigured,
+    isOnline,
+    providerId,
+    runSync,
+    syncing,
+    workspaceReady,
+  ])
+
+  const clearSyncError = useCallback(() => {
+    setSyncError(null)
+    setFailedHash(null)
+  }, [])
+
+  return {
+    providerId,
+    syncStatus: derived.kind,
+    hasPendingChanges: derived.hasPendingChanges,
+    syncing,
+    syncError,
+    lastSyncedAt,
+    isOnline,
+    runSync,
+    clearSyncError,
+  }
+}

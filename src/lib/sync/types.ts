@@ -18,6 +18,53 @@ export interface WorkspaceSnapshot {
   pomoLogs: PomodoroLog[]
 }
 
+export interface WorkspaceDelta {
+  app: 'openCard'
+  kind: 'delta'
+  version: 1
+  id: string
+  createdAt: number
+  deviceId: string
+  rems: Rem[]
+  cards: Card[]
+  reviewLogs: ReviewLog[]
+  examPlans: ExamPlan[]
+  pomoLogs: PomodoroLog[]
+  deletedExamPlanIds?: string[]
+  deletedReviewLogIds?: string[]
+  deletedPomoLogIds?: string[]
+}
+
+export interface OutboxEntryRef {
+  id: string
+  createdAt: number
+}
+
+export interface IncrementalSyncContext {
+  deviceId: string
+  exportFullSnapshot: () => Promise<WorkspaceSnapshot>
+  readOutboxDelta: () => Promise<{
+    delta: WorkspaceDelta
+    outboxEntries: OutboxEntryRef[]
+    isEmpty: boolean
+  }>
+  applyRemoteChanges: (params: {
+    baseSnapshot: WorkspaceSnapshot | null
+    deltas: WorkspaceDelta[]
+  }) => Promise<{ pulled: boolean; localSnapshot: WorkspaceSnapshot }>
+  clearOutboxEntries: (entries: OutboxEntryRef[]) => Promise<void>
+  clearAllOutbox: () => Promise<void>
+}
+
+export type SyncStatusKind =
+  | 'local'
+  | 'unlinked'
+  | 'syncing'
+  | 'error'
+  | 'offline'
+  | 'pending'
+  | 'synced'
+
 export interface SyncResult {
   pulled: boolean
   pushed: boolean
@@ -29,6 +76,7 @@ export interface SyncResult {
     pomoLogs: number
   }
   syncedAt: number
+  syncedHash: string
 }
 
 export interface SyncAdapter {
@@ -38,4 +86,5 @@ export interface SyncAdapter {
   isConfigured(): boolean
   pull(): Promise<{ snapshot: WorkspaceSnapshot | null; revision?: string }>
   push(snapshot: WorkspaceSnapshot, expectedRevision?: string): Promise<void>
+  runIncrementalSync?: (ctx: IncrementalSyncContext) => Promise<SyncResult>
 }

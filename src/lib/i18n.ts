@@ -30,11 +30,16 @@ export type TranslationKey =
   | 'review.good'
   | 'review.easy'
   | 'review.previous'
+  | 'review.undo'
   | 'review.queueComplete'
+  | 'review.sessionComplete'
   | 'review.backToNotes'
   | 'sync.local'
   | 'sync.synced'
   | 'sync.syncing'
+  | 'sync.pending'
+  | 'sync.offline'
+  | 'sync.relink'
   | 'sync.error'
 
 const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
@@ -56,11 +61,16 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'review.good': 'Good',
     'review.easy': 'Easy',
     'review.previous': 'Previous',
+    'review.undo': 'Undo',
     'review.queueComplete': "Today's goal complete",
+    'review.sessionComplete': 'Session complete',
     'review.backToNotes': 'Back to Notes',
     'sync.local': 'Local',
     'sync.synced': 'Synced',
     'sync.syncing': 'Syncing',
+    'sync.pending': 'Pending',
+    'sync.offline': 'Offline',
+    'sync.relink': 'Relink',
     'sync.error': 'Sync Error',
   },
   pl: {
@@ -81,11 +91,16 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'review.good': 'Dobre',
     'review.easy': 'Łatwe',
     'review.previous': 'Poprzednia',
+    'review.undo': 'Cofnij',
     'review.queueComplete': 'Dzisiejszy cel ukończony',
+    'review.sessionComplete': 'Sesja ukończona',
     'review.backToNotes': 'Wróć do notatek',
     'sync.local': 'Lokalnie',
     'sync.synced': 'Zsynchronizowano',
     'sync.syncing': 'Synchronizacja',
+    'sync.pending': 'Oczekuje',
+    'sync.offline': 'Offline',
+    'sync.relink': 'Połącz ponownie',
     'sync.error': 'Błąd sync',
   },
   de: {
@@ -106,11 +121,16 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'review.good': 'Gut',
     'review.easy': 'Leicht',
     'review.previous': 'Zurück',
+    'review.undo': 'Rückgängig',
     'review.queueComplete': 'Tagesziel erreicht',
+    'review.sessionComplete': 'Sitzung abgeschlossen',
     'review.backToNotes': 'Zurück zu Notizen',
     'sync.local': 'Lokal',
     'sync.synced': 'Synchronisiert',
     'sync.syncing': 'Synchronisiere',
+    'sync.pending': 'Ausstehend',
+    'sync.offline': 'Offline',
+    'sync.relink': 'Neu verbinden',
     'sync.error': 'Sync-Fehler',
   },
   es: {
@@ -131,11 +151,16 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'review.good': 'Bien',
     'review.easy': 'Fácil',
     'review.previous': 'Anterior',
+    'review.undo': 'Deshacer',
     'review.queueComplete': 'Meta de hoy completada',
+    'review.sessionComplete': 'Sesión completada',
     'review.backToNotes': 'Volver a notas',
     'sync.local': 'Local',
     'sync.synced': 'Sincronizado',
     'sync.syncing': 'Sincronizando',
+    'sync.pending': 'Pendiente',
+    'sync.offline': 'Sin conexión',
+    'sync.relink': 'Revincular',
     'sync.error': 'Error sync',
   },
   fr: {
@@ -156,11 +181,16 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'review.good': 'Bien',
     'review.easy': 'Facile',
     'review.previous': 'Précédent',
+    'review.undo': 'Annuler',
     'review.queueComplete': 'Objectif du jour terminé',
+    'review.sessionComplete': 'Session terminée',
     'review.backToNotes': 'Retour aux notes',
     'sync.local': 'Local',
     'sync.synced': 'Synchronisé',
     'sync.syncing': 'Synchronisation',
+    'sync.pending': 'En attente',
+    'sync.offline': 'Hors ligne',
+    'sync.relink': 'Relier',
     'sync.error': 'Erreur sync',
   },
 }

@@ -1,4 +1,9 @@
 import Dexie, { type EntityTable } from 'dexie'
+import {
+  enqueueOutboxChange,
+  registerOutboxWriter,
+  type TrackedOutboxEntity,
+} from '@/lib/sync/outbox'
 import type {
   Card,
   Exam,
@@ -39,6 +44,31 @@ class OpenCardDatabase extends Dexie {
     this.version(2).stores({
       examPlans: 'id, examDate, isActive, createdAt',
     })
+
+    registerOutboxWriter((items) => this.syncOutbox.bulkPut(items))
+
+    const trackedTables: Array<[EntityTable<{ id: string }, 'id'>, TrackedOutboxEntity]> = [
+      [this.rems, 'rems'],
+      [this.cards, 'cards'],
+      [this.reviewLogs, 'review_logs'],
+      [this.examPlans, 'exam_plans'],
+      [this.pomoLogs, 'pomo_logs'],
+    ]
+
+    for (const [table, entity] of trackedTables) {
+      table.hook('creating', (primKey, obj) => {
+        const recordId = String(primKey ?? obj?.id ?? '')
+        if (recordId) enqueueOutboxChange(entity, recordId, 'upsert')
+      })
+      table.hook('updating', (_mods, primKey) => {
+        const recordId = String(primKey ?? '')
+        if (recordId) enqueueOutboxChange(entity, recordId, 'upsert')
+      })
+      table.hook('deleting', (primKey) => {
+        const recordId = String(primKey ?? '')
+        if (recordId) enqueueOutboxChange(entity, recordId, 'delete')
+      })
+    }
   }
 }
 

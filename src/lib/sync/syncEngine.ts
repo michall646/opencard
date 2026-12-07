@@ -1,7 +1,25 @@
 import { db } from '@/db/database'
-import { mergeSnapshots, snapshotSignature } from '@/lib/sync/syncMerge'
-import type { SyncAdapter, SyncResult, WorkspaceSnapshot } from '@/lib/sync/types'
-import { newId } from '@/lib/tree'
+import {
+  flushPendingOutboxWrites,
+  withOutboxSuppressed,
+} from '@/lib/sync/outbox'
+import {
+  applyDeltaToSnapshot,
+  hashSnapshot,
+  isDeltaEmpty,
+  mergeSnapshots,
+  shouldAcceptRemoteRecord,
+} from '@/lib/sync/syncMerge'
+import type {
+  IncrementalSyncContext,
+  OutboxEntryRef,
+  SyncAdapter,
+  SyncResult,
+  WorkspaceDelta,
+  WorkspaceSnapshot,
+} from '@/lib/sync/types'
+import { newId, nextHlc } from '@/lib/tree'
+import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
 const DEVICE_ID_KEY = 'opencard-device-id'
 
@@ -39,23 +57,245 @@ export async function exportLocalSnapshot(): Promise<WorkspaceSnapshot> {
 export async function writeMergedSnapshotToDb(
   snapshot: WorkspaceSnapshot,
 ): Promise<void> {
-  await db.transaction(
-    'rw',
-    [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
-    async () => {
-      if (snapshot.rems.length > 0) await db.rems.bulkPut(snapshot.rems)
-      if (snapshot.cards.length > 0) await db.cards.bulkPut(snapshot.cards)
-      if (snapshot.reviewLogs.length > 0) {
-        await db.reviewLogs.bulkPut(snapshot.reviewLogs)
+  await withOutboxSuppressed(async () => {
+    await db.transaction(
+      'rw',
+      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+      async () => {
+        if (snapshot.rems.length > 0) await db.rems.bulkPut(snapshot.rems)
+        if (snapshot.cards.length > 0) await db.cards.bulkPut(snapshot.cards)
+        if (snapshot.reviewLogs.length > 0) {
+          await db.reviewLogs.bulkPut(snapshot.reviewLogs)
+        }
+        if (snapshot.examPlans.length > 0) {
+          await db.examPlans.bulkPut(snapshot.examPlans)
+        }
+        if (snapshot.pomoLogs.length > 0) {
+          await db.pomoLogs.bulkPut(snapshot.pomoLogs)
+        }
+      },
+    )
+  })
+}
+
+export async function readOutboxDelta(): Promise<{
+  delta: WorkspaceDelta
+  outboxEntries: OutboxEntryRef[]
+  isEmpty: boolean
+}> {
+  await flushPendingOutboxWrites()
+  const items = await db.syncOutbox.toArray()
+
+  const remIds: string[] = []
+  const cardIds: string[] = []
+  const reviewLogIds: string[] = []
+  const examPlanIds: string[] = []
+  const pomoLogIds: string[] = []
+  const deletedExamPlanIds: string[] = []
+  const deletedReviewLogIds: string[] = []
+  const deletedPomoLogIds: string[] = []
+
+  for (const item of items) {
+    switch (item.entity) {
+      case 'rems':
+        if (item.operation === 'upsert') remIds.push(item.recordId)
+        break
+      case 'cards':
+        if (item.operation === 'upsert') cardIds.push(item.recordId)
+        break
+      case 'review_logs':
+        if (item.operation === 'delete') {
+          deletedReviewLogIds.push(item.recordId)
+        } else {
+          reviewLogIds.push(item.recordId)
+        }
+        break
+      case 'exam_plans':
+        if (item.operation === 'delete') {
+          deletedExamPlanIds.push(item.recordId)
+        } else {
+          examPlanIds.push(item.recordId)
+        }
+        break
+      case 'pomo_logs':
+        if (item.operation === 'delete') {
+          deletedPomoLogIds.push(item.recordId)
+        } else {
+          pomoLogIds.push(item.recordId)
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  const [rawRems, rawCards, rawReviews, rawPlans, rawPomos] = await Promise.all([
+    remIds.length > 0
+      ? db.rems.bulkGet(remIds)
+      : Promise.resolve<Array<Rem | undefined>>([]),
+    cardIds.length > 0
+      ? db.cards.bulkGet(cardIds)
+      : Promise.resolve<Array<Card | undefined>>([]),
+    reviewLogIds.length > 0
+      ? db.reviewLogs.bulkGet(reviewLogIds)
+      : Promise.resolve<Array<ReviewLog | undefined>>([]),
+    examPlanIds.length > 0
+      ? db.examPlans.bulkGet(examPlanIds)
+      : Promise.resolve<Array<ExamPlan | undefined>>([]),
+    pomoLogIds.length > 0
+      ? db.pomoLogs.bulkGet(pomoLogIds)
+      : Promise.resolve<Array<PomodoroLog | undefined>>([]),
+  ])
+
+  const deviceId = getDeviceId()
+  const delta: WorkspaceDelta = {
+    app: 'openCard',
+    kind: 'delta',
+    version: 1,
+    id: `${nextHlc()}-${deviceId.slice(0, 8)}`,
+    createdAt: Date.now(),
+    deviceId,
+    rems: rawRems.filter((r): r is Rem => r !== undefined),
+    cards: rawCards.filter((c): c is Card => c !== undefined),
+    reviewLogs: rawReviews.filter((l): l is ReviewLog => l !== undefined),
+    examPlans: rawPlans.filter((p): p is ExamPlan => p !== undefined),
+    pomoLogs: rawPomos.filter((l): l is PomodoroLog => l !== undefined),
+    ...(deletedExamPlanIds.length > 0 ? { deletedExamPlanIds } : {}),
+    ...(deletedReviewLogIds.length > 0 ? { deletedReviewLogIds } : {}),
+    ...(deletedPomoLogIds.length > 0 ? { deletedPomoLogIds } : {}),
+  }
+
+  return {
+    delta,
+    outboxEntries: items.map((i) => ({ id: i.id, createdAt: i.createdAt })),
+    isEmpty: isDeltaEmpty(delta),
+  }
+}
+
+export async function clearOutboxEntries(
+  entries: OutboxEntryRef[],
+): Promise<void> {
+  if (entries.length === 0) return
+  await flushPendingOutboxWrites()
+  await db.transaction('rw', db.syncOutbox, async () => {
+    const current = await db.syncOutbox.bulkGet(entries.map((e) => e.id))
+    const idsToDelete: string[] = []
+    for (let i = 0; i < entries.length; i++) {
+      const item = current[i]
+      // Only remove if not overwritten by a newer edit while push was in flight
+      if (item && item.createdAt <= entries[i].createdAt) {
+        idsToDelete.push(item.id)
       }
-      if (snapshot.examPlans.length > 0) {
-        await db.examPlans.bulkPut(snapshot.examPlans)
-      }
-      if (snapshot.pomoLogs.length > 0) {
-        await db.pomoLogs.bulkPut(snapshot.pomoLogs)
-      }
-    },
-  )
+    }
+    if (idsToDelete.length > 0) {
+      await db.syncOutbox.bulkDelete(idsToDelete)
+    }
+  })
+}
+
+export async function clearAllOutbox(): Promise<void> {
+  await flushPendingOutboxWrites()
+  await db.syncOutbox.clear()
+}
+
+export async function applyRemoteChangesToDb(params: {
+  baseSnapshot: WorkspaceSnapshot | null
+  deltas: WorkspaceDelta[]
+}): Promise<{ pulled: boolean; localSnapshot: WorkspaceSnapshot }> {
+  let pulled = false
+  let finalSnapshot!: WorkspaceSnapshot
+
+  await withOutboxSuppressed(async () => {
+    await db.transaction(
+      'rw',
+      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+      async () => {
+        const local = await exportLocalSnapshot()
+        const localHash = hashSnapshot(local)
+
+        let merged = params.baseSnapshot
+          ? mergeSnapshots(local, params.baseSnapshot)
+          : local
+
+        for (const delta of params.deltas) {
+          merged = applyDeltaToSnapshot(merged, delta)
+        }
+
+        const mergedHash = hashSnapshot(merged)
+        pulled = localHash !== mergedHash
+
+        if (pulled) {
+          const localRemById = new Map(local.rems.map((r) => [r.id, r]))
+          const changedRems = merged.rems.filter((r) =>
+            shouldAcceptRemoteRecord(localRemById.get(r.id), r),
+          )
+          if (changedRems.length > 0) await db.rems.bulkPut(changedRems)
+
+          const localCardById = new Map(local.cards.map((c) => [c.id, c]))
+          const changedCards = merged.cards.filter((c) =>
+            shouldAcceptRemoteRecord(localCardById.get(c.id), c),
+          )
+          if (changedCards.length > 0) await db.cards.bulkPut(changedCards)
+
+          const mergedReviewIds = new Set(merged.reviewLogs.map((l) => l.id))
+          const removedReviews = local.reviewLogs
+            .filter((l) => !mergedReviewIds.has(l.id))
+            .map((l) => l.id)
+          if (removedReviews.length > 0) {
+            await db.reviewLogs.bulkDelete(removedReviews)
+          }
+          const localReviewIds = new Set(local.reviewLogs.map((l) => l.id))
+          const addedReviews = merged.reviewLogs.filter(
+            (l) => !localReviewIds.has(l.id),
+          )
+          if (addedReviews.length > 0) await db.reviewLogs.bulkPut(addedReviews)
+
+          const mergedPlanIds = new Set(merged.examPlans.map((p) => p.id))
+          const removedPlans = local.examPlans
+            .filter((p) => !mergedPlanIds.has(p.id))
+            .map((p) => p.id)
+          if (removedPlans.length > 0) {
+            await db.examPlans.bulkDelete(removedPlans)
+          }
+          const localPlanJsonById = new Map(
+            local.examPlans.map((p) => [p.id, JSON.stringify(p)]),
+          )
+          const changedPlans = merged.examPlans.filter(
+            (p) => localPlanJsonById.get(p.id) !== JSON.stringify(p),
+          )
+          if (changedPlans.length > 0) await db.examPlans.bulkPut(changedPlans)
+
+          const mergedPomoIds = new Set(merged.pomoLogs.map((l) => l.id))
+          const removedPomos = local.pomoLogs
+            .filter((l) => !mergedPomoIds.has(l.id))
+            .map((l) => l.id)
+          if (removedPomos.length > 0) {
+            await db.pomoLogs.bulkDelete(removedPomos)
+          }
+          const localPomoIds = new Set(local.pomoLogs.map((l) => l.id))
+          const addedPomos = merged.pomoLogs.filter(
+            (l) => !localPomoIds.has(l.id),
+          )
+          if (addedPomos.length > 0) await db.pomoLogs.bulkPut(addedPomos)
+        }
+
+        finalSnapshot = merged
+      },
+    )
+  })
+
+  return { pulled, localSnapshot: finalSnapshot }
+}
+
+function buildIncrementalSyncContext(): IncrementalSyncContext {
+  return {
+    deviceId: getDeviceId(),
+    exportFullSnapshot: exportLocalSnapshot,
+    readOutboxDelta,
+    applyRemoteChanges: applyRemoteChangesToDb,
+    clearOutboxEntries,
+    clearAllOutbox,
+  }
 }
 
 export async function runSyncWithAdapter(
@@ -66,23 +306,22 @@ export async function runSyncWithAdapter(
   }
 
   const attemptSync = async (): Promise<SyncResult> => {
-    const local = await exportLocalSnapshot()
-    const { snapshot: remote, revision } = await adapter.pull()
-
-    const merged = remote ? mergeSnapshots(local, remote) : local
-    const localSig = snapshotSignature(local)
-    const mergedSig = snapshotSignature(merged)
-    const remoteSig = remote ? snapshotSignature(remote) : ''
-
-    const pulled = Boolean(remote && localSig !== mergedSig)
-    if (pulled) {
-      await writeMergedSnapshotToDb(merged)
+    if (adapter.runIncrementalSync) {
+      return adapter.runIncrementalSync(buildIncrementalSyncContext())
     }
 
-    const needsPush = !remote || remoteSig !== mergedSig
+    const { snapshot: remote, revision } = await adapter.pull()
+    const { pulled, localSnapshot: merged } = await applyRemoteChangesToDb({
+      baseSnapshot: remote,
+      deltas: [],
+    })
+    const mergedHash = hashSnapshot(merged)
+    const remoteHash = remote ? hashSnapshot(remote) : ''
+    const needsPush = !remote || remoteHash !== mergedHash
     if (needsPush) {
       await adapter.push(merged, revision)
     }
+    await clearAllOutbox()
 
     return {
       pulled,
@@ -95,6 +334,7 @@ export async function runSyncWithAdapter(
         pomoLogs: merged.pomoLogs.length,
       },
       syncedAt: Date.now(),
+      syncedHash: mergedHash,
     }
   }
 
@@ -144,5 +384,6 @@ export async function mergeIncomingSnapshotJson(
       pomoLogs: merged.pomoLogs.length,
     },
     syncedAt: Date.now(),
+    syncedHash: hashSnapshot(merged),
   }
 }
