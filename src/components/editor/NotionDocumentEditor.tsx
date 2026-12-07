@@ -675,6 +675,25 @@ export function NotionDocumentEditor({
     return Boolean(delim && !delim.isMultiline)
   }, [blockMenuState, editor])
 
+  const bubbleCardState = useMemo(() => {
+    if (!bubbleState) {
+      return { hasCards: false, allCardsSuspended: false }
+    }
+    let total = 0
+    let suspended = 0
+    for (const id of bubbleState.touchedBlockIds) {
+      const cards = cardsByRem.get(id) ?? []
+      for (const c of cards) {
+        total += 1
+        if (c.suspended) suspended += 1
+      }
+    }
+    return {
+      hasCards: total > 0,
+      allCardsSuspended: total > 0 && suspended === total,
+    }
+  }, [bubbleState, cardsByRem])
+
   return (
     <div className="notion-tiptap relative">
       <EditorHostProvider value={hostApi}>
@@ -691,13 +710,18 @@ export function NotionDocumentEditor({
           selectionRange={bubbleState.selectionRange}
           touchedBlockIds={bubbleState.touchedBlockIds}
           hasBasicDelimiterCards={bubbleState.hasBasicDelimiterCards}
+          hasCards={bubbleCardState.hasCards}
+          allCardsSuspended={bubbleCardState.allCardsSuspended}
+          onToggleCardsSuspended={(ids, nextSuspended) => {
+            void setRemsCardsSuspendedBatch(ids, nextSuspended)
+          }}
           onOpenMoreMenu={() => {
             setMoreMenuState({
               selectionRange: bubbleState.selectionRange,
               touchedBlockIds: bubbleState.touchedBlockIds,
-              hasCards: bubbleState.hasCards,
+              hasCards: bubbleCardState.hasCards,
               hasBasicDelimiterCards: bubbleState.hasBasicDelimiterCards,
-              allCardsSuspended: bubbleState.allCardsSuspended,
+              allCardsSuspended: bubbleCardState.allCardsSuspended,
             })
             setBubbleState(null)
           }}

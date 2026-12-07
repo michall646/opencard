@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  Ban,
   Bold,
+  CheckCircle2,
   Code,
   Eraser,
   Highlighter,
@@ -22,6 +24,9 @@ interface FloatingBubbleMenuProps {
   selectionRange: { from: number; to: number }
   touchedBlockIds: string[]
   hasBasicDelimiterCards: boolean
+  hasCards: boolean
+  allCardsSuspended: boolean
+  onToggleCardsSuspended: (blockIds: string[], nextSuspended: boolean) => void
   onOpenMoreMenu: () => void
 }
 
@@ -31,6 +36,9 @@ export function FloatingBubbleMenu({
   selectionRange,
   touchedBlockIds,
   hasBasicDelimiterCards,
+  hasCards,
+  allCardsSuspended,
+  onToggleCardsSuspended,
   onOpenMoreMenu,
 }: FloatingBubbleMenuProps) {
   const [showHighlightPicker, setShowHighlightPicker] = useState(false)
@@ -156,29 +164,51 @@ export function FloatingBubbleMenu({
         )}
       </div>
 
-      {/* Quick card direction controls when cards are selected */}
-      {hasBasicDelimiterCards && (
+      {/* Quick card direction & enable/disable controls when cards are selected */}
+      {(hasBasicDelimiterCards || hasCards) && (
         <>
           <div className="h-4 w-px bg-border mx-0.5" />
-          {(
-            [
-              ['forward', 'Forward (::)', ArrowRight],
-              ['reverse', 'Reverse (<<)', ArrowLeft],
-              ['bidirectional', 'Bidirectional (<>)', ArrowLeftRight],
-            ] as Array<[CardDirection, string, typeof ArrowRight]>
-          ).map(([dir, label, Icon]) => (
+          {hasBasicDelimiterCards &&
+            (
+              [
+                ['forward', 'Forward (::)', ArrowRight],
+                ['reverse', 'Reverse (<<)', ArrowLeft],
+                ['bidirectional', 'Bidirectional (<>)', ArrowLeftRight],
+              ] as Array<[CardDirection, string, typeof ArrowRight]>
+            ).map(([dir, label, Icon]) => (
+              <button
+                key={dir}
+                type="button"
+                title={label}
+                onClick={() =>
+                  rewriteRemBlocksCardDirection(editor, touchedBlockIds, dir)
+                }
+                className="rounded-md p-1.5 hover:bg-accent cursor-pointer"
+              >
+                <Icon className="size-3.5" />
+              </button>
+            ))}
+          {hasCards && (
             <button
-              key={dir}
               type="button"
-              title={label}
+              data-bubble-toggle-suspend=""
+              title={allCardsSuspended ? 'Enable card(s)' : 'Disable card(s)'}
+              aria-label={allCardsSuspended ? 'Enable cards' : 'Disable cards'}
               onClick={() =>
-                rewriteRemBlocksCardDirection(editor, touchedBlockIds, dir)
+                onToggleCardsSuspended(touchedBlockIds, !allCardsSuspended)
               }
-              className="rounded-md p-1.5 hover:bg-accent cursor-pointer"
+              className={cn(
+                'rounded-md p-1.5 hover:bg-accent cursor-pointer',
+                allCardsSuspended && 'bg-accent text-emerald-500',
+              )}
             >
-              <Icon className="size-3.5" />
+              {allCardsSuspended ? (
+                <CheckCircle2 className="size-3.5" />
+              ) : (
+                <Ban className="size-3.5" />
+              )}
             </button>
-          ))}
+          )}
         </>
       )}
 
