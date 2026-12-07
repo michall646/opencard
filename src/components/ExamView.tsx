@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { Button } from '@/components/ui/button'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
@@ -179,6 +180,17 @@ export function ExamView({
   }, [allRems, allCards, selectedScopeIds, filter])
 
   const currentItem = items[currentIndex] ?? null
+  const currentItemCard = useMemo(
+    () =>
+      currentItem
+        ? allCards.find((c) => c.id === currentItem.cardId) ?? null
+        : null,
+    [allCards, currentItem],
+  )
+  const cardById = useMemo(
+    () => new Map(allCards.map((c) => [c.id, c])),
+    [allCards],
+  )
 
   useEffect(() => {
     if (tab === 'quiz' && quizScreen === 'runner' && currentItem) {
@@ -933,7 +945,17 @@ export function ExamView({
               </div>
 
               <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                <FormattedText text={currentItem.prompt} interactive={false} />
+                {currentItemCard?.cardType === 'image_occlusion' &&
+                currentItemCard.occlusion ? (
+                  <div className="flex justify-center">
+                    <ImageOcclusionCanvas
+                      occlusion={currentItemCard.occlusion}
+                      revealed={recallRevealed}
+                    />
+                  </div>
+                ) : (
+                  <FormattedText text={currentItem.prompt} interactive={false} />
+                )}
               </div>
 
               {currentItem.mode === 'multiple_choice' && currentItem.choices && (
@@ -1156,36 +1178,47 @@ export function ExamView({
             )}
 
             <div className="rounded-xl border bg-card divide-y">
-              {items.map((item, idx) => (
-                <div key={item.id} className="p-4 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium">
-                      {idx + 1}.{' '}
-                      <FormattedText text={item.prompt} interactive={false} />
-                    </span>
-                    {item.isCorrect === true ? (
-                      <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="size-4 text-destructive shrink-0 mt-0.5" />
+              {items.map((item, idx) => {
+                const itemCard = cardById.get(item.cardId)
+                return (
+                  <div key={item.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-medium">
+                        {idx + 1}.{' '}
+                        <FormattedText text={item.prompt} interactive={false} />
+                      </span>
+                      {item.isCorrect === true ? (
+                        <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="size-4 text-destructive shrink-0 mt-0.5" />
+                      )}
+                    </div>
+                    {itemCard?.cardType === 'image_occlusion' &&
+                      itemCard.occlusion && (
+                        <ImageOcclusionCanvas
+                          occlusion={itemCard.occlusion}
+                          revealed
+                          compact
+                        />
+                      )}
+                    <div className="text-xs text-muted-foreground">
+                      <span>Expected: </span>
+                      <span className="text-foreground">
+                        <FormattedText
+                          text={item.expectedAnswer}
+                          interactive={false}
+                        />
+                      </span>
+                    </div>
+                    {item.userAnswer && item.isCorrect !== true && (
+                      <div className="text-xs text-destructive">
+                        Your answer:{' '}
+                        <FormattedText text={item.userAnswer} interactive={false} />
+                      </div>
                     )}
                   </div>
-                  <div className="text-xs text-muted-foreground">
-                    <span>Expected: </span>
-                    <span className="text-foreground">
-                      <FormattedText
-                        text={item.expectedAnswer}
-                        interactive={false}
-                      />
-                    </span>
-                  </div>
-                  {item.userAnswer && item.isCorrect !== true && (
-                    <div className="text-xs text-destructive">
-                      Your answer:{' '}
-                      <FormattedText text={item.userAnswer} interactive={false} />
-                    </div>
-                  )}
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}

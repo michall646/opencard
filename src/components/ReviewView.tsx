@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
 import { Button } from '@/components/ui/button'
@@ -171,6 +172,7 @@ export function ReviewView({
   const [sessionRequeue, setSessionRequeue] = useState<RequeueEntry[]>([])
   const [stepCount, setStepCount] = useState(0)
   const [revealed, setRevealed] = useState(false)
+  const [peekAllMasks, setPeekAllMasks] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
   const [history, setHistory] = useState<HistoryEntry[]>([])
@@ -391,6 +393,7 @@ export function ReviewView({
   const advance = useCallback(() => {
     setPinnedCard(null)
     setRevealed(false)
+    setPeekAllMasks(false)
     setEditing(false)
     setCardStepKey((k) => k + 1)
   }, [])
@@ -577,6 +580,7 @@ export function ReviewView({
 
     setPinnedCard(last.card)
     setRevealed(false)
+    setPeekAllMasks(false)
     setEditing(false)
     setCardStepKey((k) => k + 1)
     setCardExiting(false)
@@ -595,6 +599,7 @@ export function ReviewView({
 
   const editHasCardSyntax = useMemo(() => {
     if (!currentCard) return true
+    if (currentCard.cardType === 'image_occlusion') return true
     const trimmed = editDraft.trim()
     if (!trimmed) return false
     if (currentCard.cardType === 'cloze') {
@@ -1027,20 +1032,69 @@ export function ReviewView({
                   </div>
                 ) : (
                   <div className="space-y-5 sm:space-y-6">
-                    <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                      <CardFormattedBody text={currentCard.prompt} />
-                    </div>
+                    {currentCard.cardType === 'image_occlusion' &&
+                    currentCard.occlusion ? (
+                      <div className="space-y-4">
+                        <div className="flex justify-center">
+                          <ImageOcclusionCanvas
+                            occlusion={currentCard.occlusion}
+                            revealed={revealed}
+                            peekAll={peekAllMasks}
+                          />
+                        </div>
 
-                    {revealed && (
-                      <div
-                        ref={answerSectionRef}
-                        className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
-                      >
-                        <CardFormattedBody
-                          text={currentCard.answer}
-                          isMultilineAnswer={currentCard.cardType === 'multiline'}
-                        />
+                        {revealed && (
+                          <div
+                            ref={answerSectionRef}
+                            className="border-t pt-4 sm:pt-5 flex flex-wrap items-center justify-between gap-2 text-sm text-foreground/90 study-reveal-enter"
+                          >
+                            <span className="font-medium">
+                              {currentCard.answer}
+                            </span>
+                            {currentCard.occlusion.mode ===
+                              'hide_all_guess_one' &&
+                              currentCard.occlusion.masks.some(
+                                (m) =>
+                                  m.groupIndex !==
+                                  currentCard.occlusion!.targetGroupIndex,
+                              ) && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs"
+                                  onClick={() =>
+                                    setPeekAllMasks((prev) => !prev)
+                                  }
+                                >
+                                  {peekAllMasks
+                                    ? 'Hide other masks'
+                                    : 'Peek all masks'}
+                                </Button>
+                              )}
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      <>
+                        <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
+                          <CardFormattedBody text={currentCard.prompt} />
+                        </div>
+
+                        {revealed && (
+                          <div
+                            ref={answerSectionRef}
+                            className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
+                          >
+                            <CardFormattedBody
+                              text={currentCard.answer}
+                              isMultilineAnswer={
+                                currentCard.cardType === 'multiline'
+                              }
+                            />
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
