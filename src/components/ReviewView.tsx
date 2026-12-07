@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft,
+  AlertCircle,
+  ArrowUpRight,
   CalendarClock,
   CheckCircle2,
   EyeOff,
   Pencil,
   Plus,
-  RotateCcw,
   Sparkles,
+  Undo2,
   X,
 } from 'lucide-react'
+import { FormattedText } from '@/components/FormattedText'
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
@@ -18,12 +20,87 @@ import {
   undoCardReview,
 } from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
+import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
+import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
 import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
+
+const RATING_STYLES: Record<
+  RatingValue,
+  {
+    labelKey: 'review.forgot' | 'review.hard' | 'review.good' | 'review.easy'
+    buttonClass: string
+    labelClass: string
+  }
+> = {
+  1: {
+    labelKey: 'review.forgot',
+    buttonClass: 'border-red-500/50 hover:border-red-500/80',
+    labelClass: 'text-red-600 dark:text-red-400',
+  },
+  2: {
+    labelKey: 'review.hard',
+    buttonClass: 'border-amber-500/50 hover:border-amber-500/80',
+    labelClass: 'text-amber-600 dark:text-amber-400',
+  },
+  3: {
+    labelKey: 'review.good',
+    buttonClass: 'border-emerald-500/50 hover:border-emerald-500/80',
+    labelClass: 'text-emerald-600 dark:text-emerald-400',
+  },
+  4: {
+    labelKey: 'review.easy',
+    buttonClass: 'border-sky-500/50 hover:border-sky-500/80',
+    labelClass: 'text-sky-600 dark:text-sky-400',
+  },
+}
+
+function CardFormattedBody({
+  text,
+  isMultilineAnswer = false,
+}: {
+  text: string
+  isMultilineAnswer?: boolean
+}) {
+  if (isMultilineAnswer && text.includes('\n')) {
+    const lines = text.split('\n').filter(Boolean)
+    return (
+      <ul className="space-y-2 list-disc pl-5">
+        {lines.map((line, i) => (
+          <li key={i}>
+            <FormattedText text={stripBlockPrefix(line)} interactive={false} />
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  const block = parseBulletBlock(text)
+  if (block.kind === 'code') {
+    return (
+      <pre className="rounded-lg border bg-muted/65 p-3 font-mono text-sm leading-relaxed overflow-x-auto">
+        <code>{block.text}</code>
+      </pre>
+    )
+  }
+  if (block.kind === 'quote') {
+    return (
+      <blockquote className="border-l border-border pl-3 italic text-muted-foreground">
+        <FormattedText text={block.text} interactive={false} />
+      </blockquote>
+    )
+  }
+
+  const display =
+    block.kind === 'h1' || block.kind === 'h2' || block.kind === 'h3'
+      ? block.text
+      : text
+  return <FormattedText text={display} interactive={false} />
+}
 
 interface ReviewViewProps {
   allRems: Rem[]
@@ -32,8 +109,16 @@ interface ReviewViewProps {
   activeExamPlans: ExamPlan[]
   settings: AppSettings
   scopeRemId: string | null
+  scopeTag?: string | null
   focusedExamPlan?: ExamPlan | null
   initialCram?: boolean
+  onOpenRem?: (remId: string) => void
+  pomodoro?: {
+    running: boolean
+    phase: 'focus' | 'short_break' | 'long_break'
+    formattedTime: string
+    toggleRun: () => void
+  }
   onExit: () => void
 }
 
@@ -57,8 +142,11 @@ export function ReviewView({
   activeExamPlans,
   settings,
   scopeRemId,
+  scopeTag = null,
   focusedExamPlan = null,
   initialCram = false,
+  onOpenRem,
+  pomodoro,
   onExit,
 }: ReviewViewProps) {
   const [cramMode, setCramMode] = useState(initialCram)
@@ -72,8 +160,96 @@ export function ReviewView({
   const [editDraft, setEditDraft] = useState('')
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [pinnedCard, setPinnedCard] = useState<Card | null>(null)
-  const [renderNow] = useState(() => Date.now())
+  const [feedbackToast, setFeedbackToast] = useState<{
+    id: number
+    message: string
+    canUndo?: boolean
+  } | null>(null)
+  const [liveAnnouncement, setLiveAnnouncement] = useState('')
+  const [cardStepKey, setCardStepKey] = useState(0)
+  const [cardExiting, setCardExiting] = useState(false)
+  const [viewExiting, setViewExiting] = useState(false)
+  const [renderNow, setRenderNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const refresh = () => setRenderNow(Date.now())
+    const id = window.setInterval(refresh, 30_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setRenderNow(Date.now()), 0)
+    return () => window.clearTimeout(id)
+  }, [cardStepKey])
   const shownAtRef = useRef<number>(0)
+  const answerSectionRef = useRef<HTMLDivElement>(null)
+  const cardTransitionRef = useRef(false)
+  const viewExitingRef = useRef(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const getExitMs = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return 0
+    }
+    return 110
+  }, [])
+
+  const waitExitDelay = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        const ms = getExitMs()
+        if (ms <= 0) {
+          resolve()
+          return
+        }
+        window.setTimeout(resolve, ms)
+      }),
+    [getExitMs],
+  )
+
+  const handleRequestExit = useCallback(() => {
+    if (viewExitingRef.current) return
+    viewExitingRef.current = true
+    setViewExiting(true)
+    const ms = getExitMs()
+    if (ms <= 0) {
+      onExit()
+      return
+    }
+    window.setTimeout(() => {
+      if (mountedRef.current) onExit()
+    }, ms)
+  }, [getExitMs, onExit])
+
+  const showToast = useCallback((message: string, canUndo = false) => {
+    setFeedbackToast({ id: Date.now(), message, canUndo })
+    setLiveAnnouncement(message)
+  }, [])
+
+  useEffect(() => {
+    if (!feedbackToast) return
+    const timer = window.setTimeout(() => {
+      setFeedbackToast(null)
+    }, 3500)
+    return () => window.clearTimeout(timer)
+  }, [feedbackToast])
 
   const inSessionStepMs =
     Math.max(1, settings.scheduler.inSessionLimitMinutes) * 60_000
@@ -88,6 +264,7 @@ export function ReviewView({
       allRems,
       allCards,
       scopeRemId,
+      scopeTag,
       activeExamPlans,
       focusedExamPlan,
       cramMode,
@@ -108,6 +285,7 @@ export function ReviewView({
     allCards,
     reviewLogs,
     scopeRemId,
+    scopeTag,
     activeExamPlans,
     focusedExamPlan,
     cramMode,
@@ -199,22 +377,51 @@ export function ReviewView({
     setPinnedCard(null)
     setRevealed(false)
     setEditing(false)
+    setCardStepKey((k) => k + 1)
   }, [])
+
+  const revealAnswer = useCallback(() => {
+    setRevealed(true)
+    setLiveAnnouncement('Answer revealed')
+  }, [])
+
+  useEffect(() => {
+    if (revealed && answerSectionRef.current) {
+      answerSectionRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      })
+    }
+  }, [revealed])
 
   const handleRate = useCallback(
     async (rating: RatingValue) => {
-      if (!currentCard) return
+      if (!currentCard || cardTransitionRef.current || viewExitingRef.current) {
+        return
+      }
+      cardTransitionRef.current = true
+      setCardExiting(true)
       const elapsedMs = Math.max(0, Date.now() - shownAtRef.current)
       const now = Date.now()
-      const { updatedCard, reviewLogId } = await recordCardReview(
-        currentCard,
-        rating,
-        elapsedMs,
-        activeExamForCard,
-        settings.scheduler,
-        settings.scheduler.leechThreshold,
-        settings.scheduler.leechAction,
-      )
+
+      const [{ updatedCard, reviewLogId, becameLeech }] = await Promise.all([
+        recordCardReview(
+          currentCard,
+          rating,
+          elapsedMs,
+          activeExamForCard,
+          settings.scheduler,
+          settings.scheduler.leechThreshold,
+          settings.scheduler.leechAction,
+          {
+            trackingEnabled: settings.stats.trackingEnabled,
+            trackResponseTime: settings.stats.trackResponseTime,
+          },
+        ),
+        waitExitDelay(),
+      ])
+
+      if (!mountedRef.current) return
 
       const nextStep = stepCount + 1
       setStepCount(nextStep)
@@ -246,22 +453,51 @@ export function ReviewView({
       if (cramMode) {
         setCramDoneIds((prev) => new Set(prev).add(currentCard.id))
       }
+      if (becameLeech) {
+        showToast(
+          settings.scheduler.leechAction === 'suspend'
+            ? 'Leech detected — card suspended'
+            : 'Leech detected — consider editing this card',
+          true,
+        )
+      }
+      const ratedOpt = ratingOptions.find((o) => o.rating === rating)
+      setLiveAnnouncement(
+        ratedOpt
+          ? `Rated ${t(settings.language, RATING_STYLES[rating].labelKey)}, next in ${ratedOpt.intervalLabel}`
+          : 'Card rated',
+      )
       advance()
+      setCardExiting(false)
+      cardTransitionRef.current = false
     },
     [
       currentCard,
       activeExamForCard,
       settings.scheduler,
+      settings.stats.trackingEnabled,
+      settings.stats.trackResponseTime,
+      settings.language,
       inSessionStepMs,
       stepCount,
       sessionRequeue,
       cramMode,
+      ratingOptions,
       advance,
+      showToast,
+      waitExitDelay,
     ],
   )
 
-  const handleBury = useCallback(() => {
-    if (!currentCard) return
+  const handleBury = useCallback(async () => {
+    if (!currentCard || cardTransitionRef.current || viewExitingRef.current) {
+      return
+    }
+    cardTransitionRef.current = true
+    setCardExiting(true)
+    await waitExitDelay()
+    if (!mountedRef.current) return
+
     setBuriedIds((prev) => new Set(prev).add(currentCard.id))
     setSessionRequeue((prev) =>
       prev.filter((item) => item.cardId !== currentCard.id),
@@ -275,16 +511,40 @@ export function ReviewView({
       },
     ])
     advance()
-  }, [currentCard, sessionRequeue, advance])
+    setCardExiting(false)
+    cardTransitionRef.current = false
+    showToast('Card hidden for this session', true)
+  }, [currentCard, sessionRequeue, advance, showToast, waitExitDelay])
 
   const handleGoBack = useCallback(async () => {
-    if (history.length === 0) return
+    if (
+      history.length === 0 ||
+      cardTransitionRef.current ||
+      viewExitingRef.current
+    ) {
+      return
+    }
+    cardTransitionRef.current = true
+    setCardExiting(true)
+
     const last = history[history.length - 1]
+    const undoPromise =
+      last.action === 'rated'
+        ? undoCardReview(
+            last.card,
+            last.reviewLogId && last.reviewLogId.length > 0
+              ? last.reviewLogId
+              : undefined,
+          )
+        : Promise.resolve()
+
+    await Promise.all([undoPromise, waitExitDelay()])
+    if (!mountedRef.current) return
+
     setHistory((prev) => prev.slice(0, -1))
     setSessionRequeue(last.prevRequeue)
 
     if (last.action === 'rated') {
-      await undoCardReview(last.card, last.reviewLogId)
       if (cramMode) {
         setCramDoneIds((prev) => {
           const next = new Set(prev)
@@ -303,13 +563,33 @@ export function ReviewView({
     setPinnedCard(last.card)
     setRevealed(false)
     setEditing(false)
-  }, [history, cramMode])
+    setCardStepKey((k) => k + 1)
+    setCardExiting(false)
+    cardTransitionRef.current = false
+    showToast(
+      last.action === 'buried' ? 'Restored hidden card' : 'Undid last rating',
+    )
+  }, [history, cramMode, showToast, waitExitDelay])
 
   const handleSaveEdit = useCallback(async () => {
     if (!currentRem) return
     await updateRemContent(currentRem.id, editDraft)
     setEditing(false)
-  }, [currentRem, editDraft])
+    showToast('Bullet saved')
+  }, [currentRem, editDraft, showToast])
+
+  const editHasCardSyntax = useMemo(() => {
+    if (!currentCard) return true
+    const trimmed = editDraft.trim()
+    if (!trimmed) return false
+    if (currentCard.cardType === 'cloze') {
+      return parseClozeCards(trimmed).length > 0
+    }
+    const delim = extractCardDelimiter(trimmed)
+    if (!delim) return false
+    if (currentCard.cardType === 'multiline') return delim.isMultiline
+    return !delim.isMultiline
+  }, [currentCard, editDraft])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -323,7 +603,7 @@ export function ReviewView({
 
       if (e.key === 'Escape') {
         e.preventDefault()
-        onExit()
+        handleRequestExit()
         return
       }
 
@@ -337,7 +617,7 @@ export function ReviewView({
 
       if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        handleBury()
+        void handleBury()
         return
       }
 
@@ -350,7 +630,7 @@ export function ReviewView({
 
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault()
-        setRevealed(true)
+        revealAnswer()
         return
       }
 
@@ -367,83 +647,151 @@ export function ReviewView({
     currentCard,
     currentRem,
     revealed,
-    onExit,
+    handleRequestExit,
     handleGoBack,
     handleBury,
     handleRate,
+    revealAnswer,
   ])
 
   const scopeTitle = useMemo(() => {
     if (focusedExamPlan) return `Exam Prep: ${focusedExamPlan.title}`
+    if (scopeTag) return `#${scopeTag.replace(/^#/, '')}`
     if (!scopeRemId) return 'All Due Cards'
     const rem = allRems.find((r) => r.id === scopeRemId)
-    return rem?.content || 'Selected Scope'
-  }, [focusedExamPlan, allRems, scopeRemId])
+    return (rem ? stripBlockPrefix(rem.content) : '') || 'Selected Scope'
+  }, [focusedExamPlan, scopeTag, allRems, scopeRemId])
 
   const remainingTotal = queue.length + sessionRequeue.length
   const reviewedCount = history.filter((h) => h.action === 'rated').length
   const forgotCount = history.filter(
     (h) => h.action === 'rated' && h.rating === 1,
   ).length
+  const totalSessionCount = reviewedCount + remainingTotal
+  const progressPct =
+    totalSessionCount > 0
+      ? Math.min(100, Math.round((reviewedCount / totalSessionCount) * 100))
+      : 100
+  const isScopedSession = Boolean(scopeRemId || scopeTag || focusedExamPlan || cramMode)
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-background">
-      {/* Top Bar */}
-      <div className="border-b px-4 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={history.length === 0}
-            onClick={() => void handleGoBack()}
-            title="Previous card (Left Arrow)"
-            className="gap-1.5"
-          >
-            <ArrowLeft className="size-4" />
-            <span className="hidden sm:inline">
-              {t(settings.language, 'review.previous')}
+    <div
+      className={cn(
+        'flex-1 flex flex-col min-h-0 bg-background',
+        viewExiting ? 'study-view-exit' : 'study-view-enter',
+      )}
+    >
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
+      {/* Focused Study Top Bar */}
+      <div className="border-b bg-background shrink-0">
+        <div className="px-2.5 sm:px-4 h-12 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={history.length === 0}
+              onClick={() => void handleGoBack()}
+              aria-label="Undo last review (Left Arrow)"
+              title="Undo last review (Left Arrow)"
+              className="h-10 sm:h-8 px-2.5 gap-1.5 shrink-0"
+            >
+              <Undo2 className="size-4" />
+              <span className="hidden sm:inline">
+                {t(settings.language, 'review.undo')}
+              </span>
+            </Button>
+            <span className="text-sm font-medium truncate">{scopeTitle}</span>
+            {cramMode && (
+              <button
+                type="button"
+                onClick={() => setCramMode(false)}
+                title="Exit cram mode and return to due cards"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 shrink-0 cursor-pointer"
+              >
+                <span>Cram</span>
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {pomodoro?.running && (
+              <button
+                type="button"
+                onClick={pomodoro.toggleRun}
+                title="Pomodoro running — click to pause"
+                className="inline-flex items-center gap-1.5 rounded-full border bg-card/80 px-2 py-0.5 text-[11px] font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    'size-1.5 rounded-full animate-pulse',
+                    pomodoro.phase === 'focus'
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-500',
+                  )}
+                />
+                <span>{pomodoro.formattedTime}</span>
+              </button>
+            )}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {remainingTotal} left · {reviewedCount} done
             </span>
-          </Button>
-          <span className="text-sm font-medium truncate">{scopeTitle}</span>
-          {cramMode && (
-            <span className="text-[11px] rounded border px-1.5 py-0.5 text-muted-foreground">
-              Cram
-            </span>
-          )}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleRequestExit}
+              aria-label="Exit study (Esc)"
+              title="Exit study (Esc)"
+              className="size-10 sm:size-8"
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">
-            {remainingTotal} left · {reviewedCount} done
-          </span>
-          <Button variant="ghost" size="icon" onClick={onExit} title="Exit (Esc)">
-            <X className="size-4" />
-          </Button>
+        <div
+          className="h-0.5 w-full bg-muted overflow-hidden"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Session progress"
+        >
+          <div
+            className="h-full bg-primary transition-[width] duration-300 ease-out"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
       </div>
 
       {/* Main Stage */}
-      <div className="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-8">
-        {!currentCard ? (
-          <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4">
+      {!currentCard ? (
+        <div className="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4 study-card-enter">
             <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
             <div className="space-y-1">
               <h2 className="text-lg font-semibold">
-                {t(settings.language, 'review.queueComplete')}
+                {t(
+                  settings.language,
+                  isScopedSession ? 'review.sessionComplete' : 'review.queueComplete',
+                )}
               </h2>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground tabular-nums">
                 Reviewed {reviewedCount} card{reviewedCount === 1 ? '' : 's'}
                 {reviewedCount > 0 &&
                   ` (${Math.round(((reviewedCount - forgotCount) / reviewedCount) * 100)}% recalled)`}
                 .
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2">
               {(focusedExamPlan || activeExamPlans.length > 0) && (
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-1.5"
+                  className="gap-1.5 min-h-10 sm:min-h-8"
                   onClick={() => setExtraNewLimit((prev) => prev + 10)}
                 >
                   <Plus className="size-3.5" />
@@ -453,7 +801,8 @@ export function ReviewView({
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5"
+                className="gap-1.5 min-h-10 sm:min-h-8"
+                title="Practice all cards in this scope (ratings still update FSRS)"
                 onClick={() => {
                   setCramDoneIds(new Set())
                   setBuriedIds(new Set())
@@ -464,158 +813,267 @@ export function ReviewView({
                 <Sparkles className="size-3.5" />
                 <span>Cram All Cards</span>
               </Button>
-              <Button size="sm" onClick={onExit}>
+              <Button
+                size="sm"
+                className="min-h-10 sm:min-h-8"
+                onClick={handleRequestExit}
+              >
                 {t(settings.language, 'review.backToNotes')}
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="max-w-2xl w-full space-y-5">
-            <div className="rounded-xl border bg-card p-6 sm:p-8 shadow-sm space-y-6">
-              {/* Card Header */}
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="truncate">
-                    {breadcrumbs
-                      .slice(0, -1)
-                      .map((b) => b.content || 'Untitled')
-                      .join(' / ') || 'Workspace'}
-                  </span>
-                  {activeExamForCard && (
-                    <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500 shrink-0">
-                      <CalendarClock className="size-3" />
-                      <span>
-                        {activeExamForCard.title} ·{' '}
-                        {Math.max(
-                          1,
-                          Math.ceil(
-                            (activeExamForCard.examDate - renderNow) / 86_400_000,
-                          ),
-                        )}
-                        d
-                      </span>
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col sm:items-center sm:justify-center sm:overflow-y-auto sm:p-8">
+          <div className="flex-1 min-h-0 flex flex-col sm:flex-initial w-full max-w-2xl sm:gap-5">
+            {/* Scrollable Card Area on mobile (centered when short), centered with actions on desktop */}
+            <div className="flex-1 overflow-y-auto flex flex-col px-3.5 py-4 sm:p-0 sm:overflow-visible">
+              <div className="my-auto sm:my-0 w-full">
+                {feedbackToast && (
+                  <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs study-reveal-enter">
+                    <span className="text-muted-foreground">
+                      {feedbackToast.message}
                     </span>
+                    {feedbackToast.canUndo && history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleGoBack()}
+                        className="font-medium text-foreground underline underline-offset-2 cursor-pointer"
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div
+                  key={`${currentCard.id}-${cardStepKey}`}
+                  className={cn(
+                    'rounded-xl border bg-card p-5 sm:p-8 shadow-sm space-y-3.5 sm:space-y-4',
+                    cardExiting ? 'study-card-exit' : 'study-card-enter',
                   )}
-                  {requeueIdSet.has(currentCard.id) && (
-                    <span className="rounded border px-1.5 py-0.5 text-[10px] text-amber-500 border-amber-500/40">
-                      Re-learning
-                    </span>
-                  )}
-                  {settings.scheduler.leechThreshold > 0 &&
-                    currentCard.lapses >= settings.scheduler.leechThreshold && (
-                      <span className="rounded border px-1.5 py-0.5 text-[10px] text-destructive border-destructive/40">
-                        Leech ({currentCard.lapses})
+                >
+                  {/* Card Header */}
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    {onOpenRem ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRem(currentCard.remId)}
+                        title="Open in note"
+                        className="inline-flex items-center gap-1 truncate max-w-full hover:text-foreground transition-colors cursor-pointer text-left"
+                      >
+                        <span className="truncate">
+                          {breadcrumbs
+                            .slice(0, -1)
+                            .map((b) => stripBlockPrefix(b.content) || 'Untitled')
+                            .join(' / ') || 'Workspace'}
+                        </span>
+                        <ArrowUpRight className="size-3 shrink-0 opacity-70" />
+                      </button>
+                    ) : (
+                      <span className="truncate max-w-full">
+                        {breadcrumbs
+                          .slice(0, -1)
+                          .map((b) => stripBlockPrefix(b.content) || 'Untitled')
+                          .join(' / ') || 'Workspace'}
                       </span>
                     )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="uppercase tracking-wider text-[10px] border rounded px-1.5 py-0.5">
-                    {currentCard.cardType}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    title="Edit bullet (E)"
-                    onClick={() => {
-                      setEditDraft(currentRem?.content ?? '')
-                      setEditing((prev) => !prev)
-                    }}
-                  >
-                    <Pencil className="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    title="Hide / Bury card (B)"
-                    onClick={handleBury}
-                  >
-                    <EyeOff className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
+                    {activeExamForCard && (
+                      <span
+                        title={`${activeExamForCard.title} · ${Math.max(
+                          1,
+                          Math.ceil(
+                            (activeExamForCard.examDate - renderNow) /
+                              86_400_000,
+                          ),
+                        )}d left`}
+                        aria-label={`Exam: ${activeExamForCard.title}`}
+                        className="inline-flex items-center text-amber-500/85 shrink-0"
+                      >
+                        <CalendarClock className="size-3.5" />
+                      </span>
+                    )}
+                    {requeueIdSet.has(currentCard.id) && (
+                      <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                        Re-learning
+                      </span>
+                    )}
+                    {settings.scheduler.leechThreshold > 0 &&
+                      currentCard.lapses >= settings.scheduler.leechThreshold && (
+                        <span
+                          title="Missed repeatedly — consider editing or simplifying this card"
+                          className="rounded border border-destructive/40 px-1.5 py-0.5 text-[11px] text-destructive"
+                        >
+                          Leech ({currentCard.lapses})
+                        </span>
+                      )}
+                  </div>
 
-              {/* Edit in place or Card Prompt/Answer */}
-              {editing ? (
-                <div className="space-y-3">
-                  <textarea
-                    autoFocus
-                    rows={3}
-                    value={editDraft}
-                    onChange={(e) => setEditDraft(e.target.value)}
-                    className="w-full rounded-md border bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-ring"
-                  />
-                  <div className="flex justify-end gap-2">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5">
+                      {currentCard.cardType}
+                    </span>
                     <Button
                       variant="ghost"
-                      size="sm"
-                      onClick={() => setEditing(false)}
+                      size="icon"
+                      className="size-9 sm:size-8"
+                      aria-label="Edit bullet (E)"
+                      title="Edit bullet (E)"
+                      onClick={() => {
+                        if (editing) {
+                          if (editDraft === (currentRem?.content ?? '')) {
+                            setEditing(false)
+                          }
+                          return
+                        }
+                        setEditDraft(currentRem?.content ?? '')
+                        setEditing(true)
+                      }}
                     >
-                      Cancel
+                      <Pencil className="size-4 sm:size-3.5" />
                     </Button>
-                    <Button size="sm" onClick={() => void handleSaveEdit()}>
-                      Save Bullet
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-9 sm:size-8"
+                      aria-label="Hide card for this session (B)"
+                      title="Hide card for this session (B)"
+                      onClick={() => void handleBury()}
+                    >
+                      <EyeOff className="size-4 sm:size-3.5" />
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <div className="space-y-6">
-                  <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                    {currentCard.prompt}
-                  </div>
 
-                  {revealed && (
-                    <div className="border-t pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap">
-                      {currentCard.answer}
+                {/* Edit in place or Card Prompt/Answer */}
+                {editing ? (
+                  <div className="space-y-3">
+                    <textarea
+                      autoFocus
+                      rows={3}
+                      value={editDraft}
+                      onChange={(e) => setEditDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault()
+                          void handleSaveEdit()
+                        }
+                      }}
+                      aria-label="Edit flashcard source bullet"
+                      className="w-full rounded-md border bg-background p-3 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
+                    />
+                    {!editHasCardSyntax && (
+                      <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                        <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          {currentCard.cardType === 'multiline'
+                            ? 'Keep ::: (or ↓) at the end. Multiline answers are edited in child bullets.'
+                            : currentCard.cardType === 'cloze'
+                              ? 'Keep {{c1::...}} around the answer so this stays a cloze card.'
+                              : 'Keep a delimiter (::, >>, <<, <>) so this stays a flashcard.'}
+                        </span>
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="hidden sm:inline text-[11px] text-muted-foreground">
+                        Ctrl+Enter to save · Esc to cancel
+                      </span>
+                      <div className="flex items-center gap-2 ml-auto">
+                        {onOpenRem && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 sm:min-h-8 gap-1"
+                            onClick={() => onOpenRem(currentCard.remId)}
+                          >
+                            <ArrowUpRight className="size-3.5" />
+                            <span>Open in Note</span>
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-10 sm:min-h-8"
+                          onClick={() => setEditing(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="min-h-10 sm:min-h-8"
+                          onClick={() => void handleSaveEdit()}
+                        >
+                          Save Bullet
+                        </Button>
+                      </div>
                     </div>
-                  )}
+                  </div>
+                ) : (
+                  <div className="space-y-5 sm:space-y-6">
+                    <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
+                      <CardFormattedBody text={currentCard.prompt} />
+                    </div>
+
+                    {revealed && (
+                      <div
+                        ref={answerSectionRef}
+                        className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
+                      >
+                        <CardFormattedBody
+                          text={currentCard.answer}
+                          isMultilineAnswer={currentCard.cardType === 'multiline'}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
                 </div>
-              )}
+              </div>
             </div>
 
-            {/* Action Buttons */}
+            {/* Bottom Thumb Dock on mobile, inline below card on desktop */}
             {!editing && (
-              <div className="space-y-3">
+              <div className="shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:border-t-0 sm:bg-transparent sm:p-0 space-y-3">
                 {!revealed ? (
                   <Button
-                    className="w-full h-11 text-sm"
-                    onClick={() => setRevealed(true)}
+                    className="w-full h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                    onClick={revealAnswer}
                   >
                     {t(settings.language, 'review.showAnswer')}
-                    <kbd className="ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
+                    <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
                       Space
                     </kbd>
                   </Button>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2 study-reveal-enter">
                     {ratingOptions.map((opt) => {
-                      const labelKey =
-                        opt.rating === 1
-                          ? 'review.forgot'
-                          : opt.rating === 2
-                            ? 'review.hard'
-                            : opt.rating === 3
-                              ? 'review.good'
-                              : 'review.easy'
+                      const style = RATING_STYLES[opt.rating]
                       return (
                         <button
                           key={opt.rating}
                           type="button"
                           onClick={() => void handleRate(opt.rating)}
                           className={cn(
-                            'flex flex-col items-center justify-center rounded-lg border bg-card px-3 py-2.5 transition-colors hover:bg-accent cursor-pointer',
-                            opt.rating === 1 && 'hover:border-destructive/60',
-                            opt.rating === 3 && 'border-primary/40',
+                            'flex flex-col items-center justify-center rounded-xl sm:rounded-lg border bg-card px-1.5 sm:px-3 py-2.5 min-h-[56px] sm:min-h-[60px] transition-colors hover:bg-accent cursor-pointer active:scale-[0.99] min-w-0',
+                            style.buttonClass,
                           )}
                         >
-                          <div className="flex items-center gap-1.5 text-sm font-medium">
-                            <span>{t(settings.language, labelKey)}</span>
-                            <kbd className="rounded border px-1 text-[10px] text-muted-foreground">
+                          <div className="flex items-center justify-center gap-1.5 max-w-full">
+                            <span
+                              className={cn(
+                                'text-xs sm:text-sm font-semibold truncate',
+                                style.labelClass,
+                              )}
+                            >
+                              {t(settings.language, style.labelKey)}
+                            </span>
+                            <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
                               {opt.shortcut}
                             </kbd>
                           </div>
-                          <span className="text-xs text-muted-foreground mt-0.5">
+                          <span className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 tabular-nums truncate max-w-full">
                             {opt.intervalLabel}
                             {opt.examClamped && ' · Final'}
                           </span>
@@ -625,32 +1083,22 @@ export function ReviewView({
                   </div>
                 )}
 
-                <div className="flex items-center justify-center gap-4 text-[11px] text-muted-foreground">
+                <div className="hidden sm:flex items-center justify-center gap-4 text-[11px] text-muted-foreground">
                   <span>
                     <kbd className="rounded border px-1">B</kbd> Hide card
                   </span>
                   <span>
-                    <kbd className="rounded border px-1">←</kbd> Previous
+                    <kbd className="rounded border px-1">←</kbd> Undo
                   </span>
                   <span>
                     <kbd className="rounded border px-1">E</kbd> Edit
                   </span>
-                  {cramMode && (
-                    <button
-                      type="button"
-                      onClick={() => setCramMode(false)}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      <RotateCcw className="size-3" />
-                      <span>Due Only</span>
-                    </button>
-                  )}
                 </div>
               </div>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
