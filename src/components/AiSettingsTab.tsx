@@ -247,15 +247,22 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                   key={item.id}
                   type="button"
                   data-ai-preset={item.id}
+                  aria-pressed={active}
                   onClick={() => handleSelectPreset(item.id)}
                   className={cn(
-                    'flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-lg border px-2 py-3 text-xs font-medium transition-colors cursor-pointer text-center',
+                    'flex min-h-[82px] flex-col items-center justify-center gap-2.5 rounded-lg border px-2.5 py-3.5 text-xs font-medium transition-all cursor-pointer text-center',
                     active
-                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      ? 'border-primary bg-accent text-foreground ring-1 ring-primary/40 shadow-xs'
+                      : 'bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >
-                  <AiProviderIcon presetId={item.id} className="size-5" />
+                  <AiProviderIcon
+                    presetId={item.id}
+                    className={cn(
+                      'size-6 transition-transform',
+                      active && 'scale-105',
+                    )}
+                  />
                   <span className="max-w-full truncate leading-none">
                     {item.shortLabel}
                   </span>
