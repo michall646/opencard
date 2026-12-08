@@ -17,7 +17,7 @@ import type {
 export const TABLE_MIN_COL_WIDTH = 80
 export const TABLE_MAX_COL_WIDTH = 600
 export const TABLE_DEFAULT_COL_WIDTH = 180
-export const TABLE_DEFAULT_ROW_HEADER_WIDTH = 136
+export const TABLE_DEFAULT_ROW_HEADER_WIDTH = 140
 export const TABLE_ROW_LABEL_COL_ID = '__row_label__'
 
 export interface TableViewFilter {
@@ -73,7 +73,7 @@ export function createTableRow(
   }
 }
 
-export function createDefaultTable(title = 'Study Table'): RemTableData {
+export function createDefaultTable(title = ''): RemTableData {
   const columns = [
     createTableColumn({
       title: '',
@@ -97,11 +97,7 @@ export function createDefaultTable(title = 'Study Table'): RemTableData {
     rowHeaderLabel: '',
     rowHeaderWidth: TABLE_DEFAULT_ROW_HEADER_WIDTH,
     columns,
-    rows: [
-      createTableRow(columns),
-      createTableRow(columns),
-      createTableRow(columns),
-    ],
+    rows: [createTableRow(columns), createTableRow(columns)],
     showHeaderRow: true,
     highlightRowHeaders: true,
     density: 'comfortable',
@@ -201,12 +197,14 @@ export function normalizeTableData(
       id: typeof row.id === 'string' && row.id ? row.id : `row_${rIdx}_${newId()}`,
       label: typeof row.label === 'string' ? row.label : '',
       cells: nextCells,
+      color: (row.color as HighlightColor | null | undefined) ?? null,
+      ...(row.hidden ? { hidden: true } : {}),
       ...(row.excludeCards ? { excludeCards: true } : {}),
     }
   })
 
   return {
-    title: typeof raw.title === 'string' ? raw.title : 'Study Table',
+    title: typeof raw.title === 'string' ? raw.title : '',
     rowHeaderLabel: migratedRowHeaderLabel,
     rowHeaderWidth: clampColumnWidth(migratedRowHeaderWidth),
     columns,

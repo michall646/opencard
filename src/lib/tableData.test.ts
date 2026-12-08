@@ -126,9 +126,11 @@ function buildPharmacologyMatrix(): RemTableData {
 }
 
 describe('tableData', () => {
-  it('defaults every column to enabled flashcards and turns every labeled row x column square into a flashcard', () => {
-    const def = createDefaultTable('Spanish Conjugations')
+  it('defaults to a 2x2 blank-labeled matrix with every square active and preserves row styling/hiding', () => {
+    const def = createDefaultTable()
+    expect(def.title).toBe('')
     expect(def.columns).toHaveLength(2)
+    expect(def.rows).toHaveLength(2)
     expect(def.columns.every((c) => c.srEnabled && c.title === '')).toBe(true)
 
     const colYo = { ...def.columns[0], title: 'Yo' }
@@ -139,19 +141,25 @@ describe('tableData', () => {
       'r_pres',
       'Present',
     )
+    rowPresent.color = 'blue'
+    rowPresent.hidden = true
     const rowPreterite = createTableRow(
       [colYo, colTu],
       { [colYo.id]: 'hablé', [colTu.id]: 'hablaste' },
       'r_pret',
       'Preterite',
     )
-    const specs = buildTableCardSpecs(
-      makeTableRem({
-        ...def,
-        columns: [colYo, colTu],
-        rows: [rowPresent, rowPreterite],
-      }),
-    )
+    const normalized = normalizeTableData({
+      ...def,
+      title: 'Spanish Conjugations',
+      columns: [colYo, colTu],
+      rows: [rowPresent, rowPreterite],
+    })!
+    expect(normalized.rows[0].color).toBe('blue')
+    expect(normalized.rows[0].hidden).toBe(true)
+
+    // Visually hidden rows still keep their FSRS cards intact
+    const specs = buildTableCardSpecs(makeTableRem(normalized))
 
     expect(specs).toHaveLength(4)
     expect(specs.map((s) => `${s.prompt} -> ${s.answer}`)).toEqual([

@@ -47,6 +47,8 @@ export interface TableRow {
   id: string
   label: string
   cells: Record<string, TableCell>
+  color?: HighlightColor | null
+  hidden?: boolean
   excludeCards?: boolean
 }
 
