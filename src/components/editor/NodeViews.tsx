@@ -388,7 +388,7 @@ function PortalPreviewTree({
   if (children.length === 0) return null
 
   return (
-    <div className={depth > 0 ? 'ml-4 pl-3 border-l border-border/60' : ''}>
+    <div className={depth > 0 ? 'rem-portal-group border-l border-border/60' : ''}>
       {children.map((child) => {
         if (child.type === 'portal') {
           if (child.portalTargetId && visited.has(child.portalTargetId)) {
@@ -593,47 +593,49 @@ export function RemBlockView(props: NodeViewProps) {
 
         <div
           contentEditable={false}
-          className="mt-1 flex items-center gap-0.5 shrink-0 select-none"
+          className="rem-gutter relative mt-1 min-h-5 flex items-center gap-0.5 shrink-0 select-none"
         >
-          <button
-            type="button"
-            title="Add block below"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (id) host.onInsertBlockBelow(id, true)
-            }}
-            className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
-          >
-            <Plus className="size-3.5" />
-          </button>
+          <div className="rem-gutter-actions flex items-center gap-0.5">
+            <button
+              type="button"
+              title="Add block below"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (id) host.onInsertBlockBelow(id, true)
+              }}
+              className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
+            >
+              <Plus className="size-3.5" />
+            </button>
 
-          <button
-            type="button"
-            data-drag-handle=""
-            draggable
-            title="Drag to reorder · Click for block menu"
-            onDragStart={(e) => {
-              e.stopPropagation()
-              if (!id) return
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData('application/x-opencard-rem-block', id)
-              host.onDragBlockStart(id)
-            }}
-            onDragEnd={() => {
-              setDropPlacement(null)
-              host.onDragBlockEnd()
-            }}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (id) {
-                host.onOpenBlockMenu(id, e.currentTarget.getBoundingClientRect())
-              }
-            }}
-            className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-grab active:cursor-grabbing"
-          >
-            <GripVertical className="size-3.5" />
-          </button>
+            <button
+              type="button"
+              data-drag-handle=""
+              draggable
+              title="Drag to reorder · Click for block menu"
+              onDragStart={(e) => {
+                e.stopPropagation()
+                if (!id) return
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('application/x-opencard-rem-block', id)
+                host.onDragBlockStart(id)
+              }}
+              onDragEnd={() => {
+                setDropPlacement(null)
+                host.onDragBlockEnd()
+              }}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (id) {
+                  host.onOpenBlockMenu(id, e.currentTarget.getBoundingClientRect())
+                }
+              }}
+              className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-grab active:cursor-grabbing"
+            >
+              <GripVertical className="size-3.5" />
+            </button>
+          </div>
 
           {hasChildren ? (
             <div className="flex items-center gap-0.5">

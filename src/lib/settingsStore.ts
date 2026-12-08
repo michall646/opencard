@@ -1,10 +1,44 @@
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
+export type OutlinerIndent = 'compact' | 'standard' | 'wide'
 export type SupportedLocale = 'en' | 'pl' | 'de' | 'es' | 'fr'
 export type ReviewOrder = 'due_oldest' | 'shortest_interval' | 'random'
 export type NewReviewMix = 'reviews_first' | 'new_first' | 'interleave'
 export type LeechAction = 'suspend' | 'warn'
+
+export const OUTLINER_INDENT_VARS: Record<
+  OutlinerIndent,
+  {
+    remMl: string
+    remPl: string
+    portalPl: string
+    label: string
+    description: string
+  }
+> = {
+  compact: {
+    remMl: '-12px',
+    remPl: '8px',
+    portalPl: '10px',
+    label: 'Compact',
+    description: 'Tight nesting',
+  },
+  standard: {
+    remMl: '-12px',
+    remPl: '16px',
+    portalPl: '14px',
+    label: 'Standard',
+    description: 'Balanced default',
+  },
+  wide: {
+    remMl: '-12px',
+    remPl: '26px',
+    portalPl: '22px',
+    label: 'Wide',
+    description: 'Roomy nesting',
+  },
+}
 
 export interface SchedulerSettings {
   requestRetention: number
@@ -49,6 +83,7 @@ export interface AppSettings {
     theme: ThemeMode
     font: EditorFont
     density: EditorDensity
+    indentWidth: OutlinerIndent
   }
   scheduler: SchedulerSettings
   stats: StatsSettings
@@ -68,6 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     theme: 'dark',
     font: 'sans',
     density: 'comfortable',
+    indentWidth: 'standard',
   },
   scheduler: {
     requestRetention: 0.9,
@@ -240,6 +276,27 @@ export function inspectCustomWeights(raw: string): {
   return { empty: false, valid: true, count: parsed.length, label: ver }
 }
 
+function normalizeOutlinerIndent(value: unknown): OutlinerIndent {
+  if (value === 'compact' || value === 'standard' || value === 'wide') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.indentWidth
+}
+
+export function applyOutlinerIndentCssVars(
+  indentWidth: OutlinerIndent,
+  root: HTMLElement | null =
+    typeof document !== 'undefined' ? document.documentElement : null,
+): void {
+  if (!root) return
+  const vars =
+    OUTLINER_INDENT_VARS[normalizeOutlinerIndent(indentWidth)] ??
+    OUTLINER_INDENT_VARS.standard
+  root.style.setProperty('--rem-indent-ml', vars.remMl)
+  root.style.setProperty('--rem-indent-pl', vars.remPl)
+  root.style.setProperty('--rem-portal-indent-pl', vars.portalPl)
+}
+
 export function loadAppSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
@@ -247,7 +304,11 @@ export function loadAppSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>
     return {
       profile: { ...DEFAULT_SETTINGS.profile, ...parsed.profile },
-      appearance: { ...DEFAULT_SETTINGS.appearance, ...parsed.appearance },
+      appearance: {
+        ...DEFAULT_SETTINGS.appearance,
+        ...parsed.appearance,
+        indentWidth: normalizeOutlinerIndent(parsed.appearance?.indentWidth),
+      },
       scheduler: { ...DEFAULT_SETTINGS.scheduler, ...parsed.scheduler },
       stats: { ...DEFAULT_SETTINGS.stats, ...parsed.stats },
       language: parsed.language ?? DEFAULT_SETTINGS.language,

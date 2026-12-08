@@ -177,6 +177,25 @@
   margin: 10px 0;
 }
 
+/* Outliner nested indentation driven by CSS custom properties */
+.notion-tiptap [data-rem-group] {
+  margin-left: var(--rem-indent-ml, -12px);
+  padding-left: var(--rem-indent-pl, 16px);
+}
+
+.notion-tiptap [data-rem-group] .rem-gutter-actions {
+  position: absolute;
+  right: calc(100% + 2px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+}
+
+.rem-portal-group {
+  margin-left: 3px;
+  padding-left: var(--rem-portal-indent-pl, 14px);
+}
+
 /* Collapse nested remGroup when parent remBlock is collapsed */
 .notion-tiptap [data-rem-block][data-collapsed="true"] [data-rem-group] {
   display: none;
