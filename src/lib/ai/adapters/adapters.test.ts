@@ -1,0 +1,492 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  ANTHROPIC_API_VERSION,
+  buildAnthropicRequest,
+  createAnthropicAdapter,
+} from '@/lib/ai/adapters/anthropicAdapter'
+import {
+  buildGeminiRequest,
+  createGeminiAdapter,
+} from '@/lib/ai/adapters/geminiAdapter'
+import {
+  buildOpenAiCompatRequest,
+  createOpenAiCompatAdapter,
+} from '@/lib/ai/adapters/openaiCompatAdapter'
+import { DEFAULT_AI_CONFIG, saveAiConfig } from '@/lib/ai/config'
+import { AiProviderError, isAbortError } from '@/lib/ai/errors'
+import {
+  completeAiChat,
+  getActiveAiAdapter,
+  getAiAdapterById,
+  getAiAdapters,
+} from '@/lib/ai/registry'
+import type { AiProviderConfig } from '@/lib/ai/types'
+
+function sseResponse(events: string[], status = 200): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const ev of events) {
+        controller.enqueue(encoder.encode(ev))
+      }
+      controller.close()
+    },
+  })
+  return new Response(stream, {
+    status,
+    headers: { 'Content-Type': 'text/event-stream' },
+  })
+}
+
+function jsonErrorResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+async function collectStream(gen: AsyncGenerator<string>): Promise<string> {
+  let out = ''
+  for await (const chunk of gen) {
+    out += chunk
+  }
+  return out
+}
+
+describe('AI provider adapters & registry', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  describe('openaiCompatAdapter', () => {
+    it('formats OpenAI, OpenRouter, Ollama, and reasoning model requests accurately', () => {
+      const openaiReq = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'openai',
+          providerId: 'openai-compat',
+          apiKey: 'sk-123',
+          baseUrl: 'https://api.openai.com/v1/',
+          model: 'gpt-4o-mini',
+        },
+        messages: [
+          { role: 'system', content: 'Be helpful.' },
+          { role: 'user', content: 'Explain ATP.' },
+        ],
+        temperature: 0.4,
+        maxTokens: 256,
+        jsonMode: true,
+      })
+
+      expect(openaiReq.url).toBe('https://api.openai.com/v1/chat/completions')
+      expect(openaiReq.headers.Authorization).toBe('Bearer sk-123')
+      expect(openaiReq.body).toEqual({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: 'Be helpful.' },
+          { role: 'user', content: 'Explain ATP.' },
+        ],
+        stream: true,
+        temperature: 0.4,
+        max_tokens: 256,
+        response_format: { type: 'json_object' },
+      })
+
+      // Ollama omits Authorization when apiKey is empty
+      const ollamaReq = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'ollama',
+          providerId: 'openai-compat',
+          apiKey: '',
+          baseUrl: 'http://localhost:11434/v1',
+          model: 'llama3.2',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+      expect(ollamaReq.url).toBe('http://localhost:11434/v1/chat/completions')
+      expect(ollamaReq.headers.Authorization).toBeUndefined()
+
+      // Reasoning model uses max_completion_tokens and omits temperature
+      const o3Req = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'openai',
+          providerId: 'openai-compat',
+          apiKey: 'sk-123',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'o3-mini',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+        temperature: 0,
+        maxTokens: 32,
+      })
+      expect(o3Req.body.max_completion_tokens).toBe(32)
+      expect(o3Req.body.max_tokens).toBeUndefined()
+      expect(o3Req.body.temperature).toBeUndefined()
+
+      // OpenRouter adds X-Title header
+      const openRouterReq = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'openrouter',
+          providerId: 'openai-compat',
+          apiKey: 'sk-or-1',
+          baseUrl: 'https://openrouter.ai/api/v1',
+          model: 'openai/gpt-4o-mini',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+      expect(openRouterReq.headers['X-Title']).toBe('openCard')
+    })
+
+    it('streams SSE deltas and stops at [DONE]', async () => {
+      fetchMock.mockResolvedValueOnce(
+        sseResponse([
+          ': keep-alive\n\n',
+          'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":" world"}}]}\n\n',
+          'data: [DONE]\n\n',
+          'data: {"choices":[{"delta":{"content":" ignored"}}]}\n\n',
+        ]),
+      )
+
+      const adapter = createOpenAiCompatAdapter()
+      const config: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        apiKey: 'sk-test',
+      }
+
+      const output = await collectStream(
+        adapter.streamChat({
+          config,
+          messages: [{ role: 'user', content: 'Say hi' }],
+        }),
+      )
+
+      expect(output).toBe('Hello world')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('surfaces actionable errors for 401, 429, and local Ollama CORS failures', async () => {
+      const adapter = createOpenAiCompatAdapter()
+      const baseCfg: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        apiKey: 'sk-bad',
+      }
+
+      // 401 Invalid API Key
+      fetchMock.mockResolvedValueOnce(
+        jsonErrorResponse({ error: { message: 'Incorrect API key provided' } }, 401),
+      )
+      await expect(
+        collectStream(
+          adapter.streamChat({
+            config: baseCfg,
+            messages: [{ role: 'user', content: 'Hi' }],
+          }),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AiProviderError &&
+          err.code === 'auth' &&
+          err.message.includes('Incorrect API key provided'),
+      )
+
+      // 429 Rate Limit
+      fetchMock.mockResolvedValueOnce(
+        jsonErrorResponse({ error: { message: 'Rate limit reached' } }, 429),
+      )
+      await expect(
+        collectStream(
+          adapter.streamChat({
+            config: baseCfg,
+            messages: [{ role: 'user', content: 'Hi' }],
+          }),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AiProviderError &&
+          err.code === 'rate_limit' &&
+          err.message.includes('429'),
+      )
+
+      // Local Ollama CORS TypeError
+      fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const ollamaCfg: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        presetId: 'ollama',
+        providerId: 'openai-compat',
+        apiKey: '',
+        baseUrl: 'http://localhost:11434/v1',
+        model: 'llama3.2',
+      }
+      await expect(
+        collectStream(
+          adapter.streamChat({
+            config: ollamaCfg,
+            messages: [{ role: 'user', content: 'Hi' }],
+          }),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AiProviderError &&
+          err.code === 'cors_or_network' &&
+          err.message.includes('OLLAMA_ORIGINS'),
+      )
+    })
+
+    it('preserves AbortError when fetch is canceled via AbortController', async () => {
+      const abortErr = new DOMException('Aborted', 'AbortError')
+      fetchMock.mockRejectedValueOnce(abortErr)
+
+      const adapter = createOpenAiCompatAdapter()
+      const controller = new AbortController()
+      controller.abort()
+
+      await expect(
+        collectStream(
+          adapter.streamChat(
+            {
+              config: { ...DEFAULT_AI_CONFIG, enabled: true, apiKey: 'sk-test' },
+              messages: [{ role: 'user', content: 'Hi' }],
+            },
+            controller.signal,
+          ),
+        ),
+      ).rejects.toSatisfy((err: unknown) => isAbortError(err))
+    })
+
+    it('verifies connectivity with testConnection', async () => {
+      fetchMock.mockResolvedValueOnce(
+        sseResponse(['data: {"choices":[{"delta":{"content":"OK"}}]}\n\n', 'data: [DONE]\n\n']),
+      )
+
+      const adapter = createOpenAiCompatAdapter()
+      const res = await adapter.testConnection({
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        apiKey: 'sk-test',
+        model: 'gpt-4o-mini',
+      })
+
+      expect(res.ok).toBe(true)
+      expect(res.model).toBe('gpt-4o-mini')
+      expect(typeof res.latencyMs).toBe('number')
+    })
+  })
+
+  describe('geminiAdapter', () => {
+    it('formats Gemini REST streaming request with systemInstruction and x-goog-api-key', () => {
+      const req = buildGeminiRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'gemini',
+          providerId: 'gemini',
+          apiKey: 'AIzaTestKey',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          model: 'gemini-2.5-flash',
+        },
+        messages: [
+          { role: 'system', content: 'Act as a Socratic tutor.' },
+          { role: 'user', content: 'What is mitosis?' },
+          { role: 'assistant', content: 'What happens to chromosomes first?' },
+        ],
+        temperature: 0.3,
+        maxTokens: 512,
+        jsonMode: true,
+      })
+
+      expect(req.url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
+      )
+      expect(req.headers['x-goog-api-key']).toBe('AIzaTestKey')
+      expect(req.body).toEqual({
+        systemInstruction: { parts: [{ text: 'Act as a Socratic tutor.' }] },
+        contents: [
+          { role: 'user', parts: [{ text: 'What is mitosis?' }] },
+          {
+            role: 'model',
+            parts: [{ text: 'What happens to chromosomes first?' }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 512,
+          responseMimeType: 'application/json',
+        },
+      })
+    })
+
+    it('streams Gemini SSE parts and surfaces API errors', async () => {
+      fetchMock.mockResolvedValueOnce(
+        sseResponse([
+          'data: {"candidates":[{"content":{"parts":[{"text":"Cell "}]}}]}\n\n',
+          'data: {"candidates":[{"content":{"parts":[{"text":"division"}]}}]}\n\n',
+        ]),
+      )
+
+      const adapter = createGeminiAdapter()
+      const cfg: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        presetId: 'gemini',
+        providerId: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        model: 'gemini-2.5-flash',
+      }
+
+      const out = await collectStream(
+        adapter.streamChat({
+          config: cfg,
+          messages: [{ role: 'user', content: 'Define mitosis' }],
+        }),
+      )
+      expect(out).toBe('Cell division')
+
+      fetchMock.mockResolvedValueOnce(
+        jsonErrorResponse({ error: { message: 'API key not valid.' } }, 403),
+      )
+      const testRes = await adapter.testConnection(cfg)
+      expect(testRes.ok).toBe(false)
+      expect(testRes.error).toContain('API key not valid.')
+    })
+  })
+
+  describe('anthropicAdapter', () => {
+    it('formats Anthropic Messages API request with direct-browser header', () => {
+      const req = buildAnthropicRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'anthropic',
+          providerId: 'anthropic',
+          apiKey: 'sk-ant-test',
+          baseUrl: 'https://api.anthropic.com/v1',
+          model: 'claude-sonnet-4-20250514',
+        },
+        messages: [
+          { role: 'system', content: 'Guide carefully.' },
+          { role: 'user', content: 'Hint please' },
+        ],
+        temperature: 0.5,
+        maxTokens: 300,
+      })
+
+      expect(req.url).toBe('https://api.anthropic.com/v1/messages')
+      expect(req.headers['x-api-key']).toBe('sk-ant-test')
+      expect(req.headers['anthropic-version']).toBe(ANTHROPIC_API_VERSION)
+      expect(req.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
+      expect(req.body).toEqual({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 300,
+        stream: true,
+        system: 'Guide carefully.',
+        messages: [{ role: 'user', content: 'Hint please' }],
+        temperature: 0.5,
+      })
+    })
+
+    it('streams content_block_delta text chunks and handles stream error events', async () => {
+      fetchMock.mockResolvedValueOnce(
+        sseResponse([
+          'event: message_start\ndata: {"type":"message_start"}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Think about "}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ATP."}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ]),
+      )
+
+      const adapter = createAnthropicAdapter()
+      const cfg: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        presetId: 'anthropic',
+        providerId: 'anthropic',
+        apiKey: 'sk-ant-test',
+        baseUrl: 'https://api.anthropic.com/v1',
+        model: 'claude-sonnet-4-20250514',
+      }
+
+      const out = await collectStream(
+        adapter.streamChat({
+          config: cfg,
+          messages: [{ role: 'user', content: 'Hint?' }],
+        }),
+      )
+      expect(out).toBe('Think about ATP.')
+
+      fetchMock.mockResolvedValueOnce(
+        sseResponse([
+          'event: error\ndata: {"type":"error","error":{"message":"Overloaded"}}\n\n',
+        ]),
+      )
+      await expect(
+        collectStream(
+          adapter.streamChat({
+            config: cfg,
+            messages: [{ role: 'user', content: 'Hint?' }],
+          }),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AiProviderError && err.message.includes('Overloaded'),
+      )
+    })
+  })
+
+  describe('registry helpers', () => {
+    it('registers all 3 adapters and resolves active adapter only when configured', async () => {
+      expect(getAiAdapters().map((a) => a.id)).toEqual([
+        'openai-compat',
+        'gemini',
+        'anthropic',
+      ])
+      expect(getAiAdapterById('gemini')?.id).toBe('gemini')
+      expect(getAiAdapterById('unknown')).toBeNull()
+      expect(getActiveAiAdapter()).toBeNull()
+
+      saveAiConfig({
+        ...DEFAULT_AI_CONFIG,
+        enabled: true,
+        presetId: 'ollama',
+        providerId: 'openai-compat',
+        apiKey: '',
+        baseUrl: 'http://localhost:11434/v1',
+        model: 'llama3.2',
+      })
+
+      expect(getActiveAiAdapter()?.id).toBe('openai-compat')
+
+      fetchMock.mockResolvedValueOnce(
+        sseResponse([
+          'data: {"choices":[{"delta":{"content":"Done"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+      )
+      const text = await completeAiChat({
+        messages: [{ role: 'user', content: 'Ping' }],
+      })
+      expect(text).toBe('Done')
+    })
+  })
+})

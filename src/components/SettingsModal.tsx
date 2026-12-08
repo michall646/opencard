@@ -8,12 +8,14 @@ import {
   Globe,
   Keyboard,
   Palette,
+  Sparkles,
   Trash2,
   Upload,
   User,
   X,
 } from 'lucide-react'
 import { useRef } from 'react'
+import { AiSettingsTab } from '@/components/AiSettingsTab'
 import { AnkiImportModal } from '@/components/AnkiImportModal'
 import { SchedulerSettingsTab } from '@/components/SchedulerSettingsTab'
 import { StatsSettingsTab } from '@/components/StatsSettingsTab'
@@ -56,6 +58,7 @@ export type SettingsTab =
   | 'stats'
   | 'language'
   | 'syncing'
+  | 'ai'
   | 'more'
 
 interface SettingsModalProps {
@@ -155,6 +158,7 @@ export function SettingsModal({
     { id: 'stats', label: 'Stats & Privacy', icon: BarChart3 },
     { id: 'language', label: 'Language', icon: Globe },
     { id: 'syncing', label: 'Syncing', icon: Cloud },
+    { id: 'ai', label: 'AI Tutor', icon: Sparkles },
     { id: 'more', label: 'Data & More', icon: Database },
   ]
 
@@ -631,6 +635,8 @@ export function SettingsModal({
                 onClearError={onClearSyncError}
               />
             )}
+
+            {tab === 'ai' && <AiSettingsTab appLanguage={settings.language} />}
 
             {tab === 'more' && (
               <div className="space-y-5">
