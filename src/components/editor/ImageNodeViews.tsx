@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
-import { Check, Pencil, Scan, Trash2 } from 'lucide-react'
+import { Ban, Check, CheckCircle2, Pencil, Scan, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEditorHost } from '@/components/editor/useEditorHost'
 import { LocalImage } from '@/components/LocalImage'
+import { setCardsSuspendedByIds } from '@/db/cardRepository'
+import { formatOcclusionBadgeLabel } from '@/lib/imageOcclusion'
 import { clampImageWidth } from '@/lib/media'
 import { cn } from '@/lib/utils'
+import type { Card } from '@/types/domain'
 
 function findAncestorRemId(props: NodeViewProps): string | null {
   const pos = props.getPos()
@@ -22,6 +25,20 @@ function findAncestorRemId(props: NodeViewProps): string | null {
   return null
 }
 
+function getImageOcclusionCards(
+  cardsByRem: Map<string, Card[]>,
+  remId: string | null,
+  src: string,
+): Card[] {
+  if (!remId) return []
+  return (cardsByRem.get(remId) ?? []).filter(
+    (c) =>
+      c.cardType === 'image_occlusion' &&
+      c.deletedAt === null &&
+      (!c.occlusion?.imageSrc || c.occlusion.imageSrc === src),
+  )
+}
+
 const WIDTH_PRESETS: Array<{ label: string; width: number | null }> = [
   { label: 'S', width: 280 },
   { label: 'M', width: 480 },
@@ -37,11 +54,8 @@ export function ImageBlockView(props: NodeViewProps) {
   const width =
     typeof props.node.attrs.width === 'number' ? props.node.attrs.width : null
 
-  const occlusionCards = remId
-    ? (host.cardsByRem.get(remId) ?? []).filter(
-        (c) => c.cardType === 'image_occlusion' && c.deletedAt === null,
-      )
-    : []
+  const occlusionCards = getImageOcclusionCards(host.cardsByRem, remId, src)
+  const badge = formatOcclusionBadgeLabel(occlusionCards, false)
 
   const [editingAlt, setEditingAlt] = useState(false)
   const [altDraft, setAltDraft] = useState(alt)
@@ -52,6 +66,14 @@ export function ImageBlockView(props: NodeViewProps) {
       props.updateAttributes({ alt: clean })
     }
     setEditingAlt(false)
+  }
+
+  function handleToggleOcclusionDisabled() {
+    if (occlusionCards.length === 0) return
+    void setCardsSuspendedByIds(
+      occlusionCards.map((c) => c.id),
+      !badge.allDisabled,
+    )
   }
 
   return (
@@ -173,26 +195,86 @@ export function ImageBlockView(props: NodeViewProps) {
             </button>
           </div>
         ) : (
-          (alt || occlusionCards.length > 0) && (
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          (alt || badge.total > 0) && (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {alt && <span>{alt}</span>}
-              {occlusionCards.length > 0 && remId && (
-                <button
-                  type="button"
-                  data-image-controls=""
-                  onClick={() =>
-                    host.onOpenOcclusionEditor?.(remId, src, alt)
-                  }
-                  className="inline-flex items-center gap-1 rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
+              {badge.total > 0 && remId && (
+                <div
+                  data-occlusion-badge-group=""
+                  className="inline-flex items-center gap-1"
                 >
-                  <Scan className="size-3" />
-                  <span>
-                    {occlusionCards.length}{' '}
-                    {occlusionCards.length === 1
-                      ? 'occlusion card'
-                      : 'occlusion cards'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    data-image-controls=""
+                    data-occlusion-count-badge=""
+                    data-occlusion-total={badge.total}
+                    data-occlusion-active={badge.active}
+                    data-occlusion-disabled={badge.allDisabled ? 'true' : 'false'}
+                    onClick={() =>
+                      host.onOpenOcclusionEditor?.(remId, src, alt)
+                    }
+                    title="Edit image occlusion masks & groups"
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors',
+                      badge.allDisabled
+                        ? 'border-dashed border-muted-foreground/45 bg-transparent text-muted-foreground line-through hover:border-muted-foreground/80 hover:bg-muted/40 hover:text-foreground'
+                        : badge.someDisabled
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                          : 'border-primary/35 bg-primary/10 text-primary hover:bg-primary/20',
+                    )}
+                  >
+                    <Scan className="size-3" />
+                    <span>{badge.text}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-image-controls=""
+                    data-occlusion-toggle-disable=""
+                    aria-label={
+                      badge.allDisabled
+                        ? 'Enable occlusion cards'
+                        : 'Disable occlusion cards'
+                    }
+                    title={
+                      badge.allDisabled
+                        ? 'Re-enable all occlusion cards on this image'
+                        : 'Disable all occlusion cards on this image (keeps masks)'
+                    }
+                    onClick={handleToggleOcclusionDisabled}
+                    className="inline-flex items-center gap-1 rounded border border-border/70 bg-background px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    {badge.allDisabled ? (
+                      <>
+                        <CheckCircle2 className="size-3" />
+                        <span>Enable</span>
+                      </>
+                    ) : (
+                      <>
+                        <Ban className="size-3" />
+                        <span>Disable</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-image-controls=""
+                    data-occlusion-card-settings=""
+                    aria-label="Configure occlusion cards"
+                    title="Configure individual occlusion groups"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      host.onOpenCardConfig(
+                        remId,
+                        e.currentTarget.getBoundingClientRect(),
+                      )
+                    }}
+                    className="rounded border border-border/70 bg-background p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    <SlidersHorizontal className="size-3" />
+                  </button>
+                </div>
               )}
             </div>
           )
@@ -210,6 +292,19 @@ export function ImageInlineView(props: NodeViewProps) {
   const width =
     typeof props.node.attrs.width === 'number' ? props.node.attrs.width : null
 
+  const occlusionCards = getImageOcclusionCards(host.cardsByRem, remId, src)
+  const badge = formatOcclusionBadgeLabel(occlusionCards, true)
+
+  function handleToggleOcclusionDisabled(e: React.MouseEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (occlusionCards.length === 0) return
+    void setCardsSuspendedByIds(
+      occlusionCards.map((c) => c.id),
+      !badge.allDisabled,
+    )
+  }
+
   return (
     <NodeViewWrapper
       as="span"
@@ -218,12 +313,78 @@ export function ImageInlineView(props: NodeViewProps) {
       <span
         data-image-inline-node=""
         className={cn(
-          'relative inline-flex items-center rounded-md',
+          'relative inline-flex items-center gap-1 rounded-md',
           props.selected && 'ring-2 ring-primary/60',
         )}
       >
         <LocalImage src={src} alt={alt} width={width} compact zoomable />
-        {remId && host.onOpenOcclusionEditor && (
+
+        {badge.total > 0 && remId && (
+          <span
+            data-occlusion-badge-group=""
+            className="inline-flex items-center gap-0.5"
+          >
+            <button
+              type="button"
+              data-image-controls=""
+              data-occlusion-count-badge=""
+              data-occlusion-total={badge.total}
+              data-occlusion-active={badge.active}
+              data-occlusion-disabled={badge.allDisabled ? 'true' : 'false'}
+              title="Edit image occlusion masks & groups"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                host.onOpenOcclusionEditor?.(remId, src, alt)
+              }}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition-colors',
+                badge.allDisabled
+                  ? 'border-dashed border-muted-foreground/45 bg-transparent text-muted-foreground line-through hover:border-muted-foreground/80 hover:bg-muted/40 hover:text-foreground'
+                  : badge.someDisabled
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                    : 'border-primary/35 bg-primary/10 text-primary hover:bg-primary/20',
+              )}
+            >
+              <Scan className="size-2.5" />
+              <span>{badge.text}</span>
+            </button>
+
+            <button
+              type="button"
+              data-image-controls=""
+              data-occlusion-toggle-disable=""
+              aria-label={
+                badge.allDisabled
+                  ? 'Enable inline occlusion cards'
+                  : 'Disable inline occlusion cards'
+              }
+              title={
+                badge.allDisabled
+                  ? 'Re-enable occlusion cards'
+                  : 'Disable occlusion cards (keeps masks)'
+              }
+              onMouseDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+              onClick={handleToggleOcclusionDisabled}
+              className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+            >
+              {badge.allDisabled ? (
+                <CheckCircle2 className="size-3" />
+              ) : (
+                <Ban className="size-3" />
+              )}
+            </button>
+          </span>
+        )}
+
+        {remId && host.onOpenOcclusionEditor && badge.total === 0 && (
           <button
             type="button"
             data-image-controls=""
@@ -238,7 +399,7 @@ export function ImageInlineView(props: NodeViewProps) {
               e.stopPropagation()
               host.onOpenOcclusionEditor?.(remId, src, alt)
             }}
-            className="ml-1 rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-primary cursor-pointer transition-opacity"
+            className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-primary cursor-pointer transition-opacity"
           >
             <Scan className="size-3" />
           </button>
@@ -257,7 +418,7 @@ export function ImageInlineView(props: NodeViewProps) {
             e.stopPropagation()
             props.deleteNode()
           }}
-          className="ml-1 rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-destructive cursor-pointer transition-opacity"
+          className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-destructive cursor-pointer transition-opacity"
         >
           <Trash2 className="size-3" />
         </button>

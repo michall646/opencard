@@ -600,6 +600,30 @@ export async function setCardsSuspendedByIds(
     })
 }
 
+export async function setOcclusionGroupsSuspended(
+  remId: string,
+  disabledGroupIndices: number[],
+): Promise<void> {
+  const disabledSet = new Set(disabledGroupIndices)
+  const hlc = nextHlc()
+  await db.cards
+    .where('remId')
+    .equals(remId)
+    .modify((card) => {
+      if (card.deletedAt !== null || card.cardType !== 'image_occlusion') {
+        return
+      }
+      const groupIdx =
+        card.clozeIndex ?? card.occlusion?.targetGroupIndex ?? null
+      if (groupIdx === null) return
+      const nextSuspended = disabledSet.has(groupIdx)
+      if (card.suspended !== nextSuspended) {
+        card.suspended = nextSuspended
+        card.updatedHlc = hlc
+      }
+    })
+}
+
 export async function resetCardsProgress(cardIds: string[]): Promise<void> {
   if (cardIds.length === 0) return
   const targetSet = new Set(cardIds)

@@ -97,3 +97,37 @@ export function buildOcclusionCardSpecs(rem: Rem): ParsedCardSpec[] {
     }
   })
 }
+
+export function formatOcclusionBadgeLabel(
+  occlusionCards: Array<{ suspended: boolean }>,
+  compact = false,
+): {
+  total: number
+  active: number
+  disabled: number
+  allDisabled: boolean
+  someDisabled: boolean
+  text: string
+} {
+  const total = occlusionCards.length
+  const disabled = occlusionCards.filter((c) => c.suspended).length
+  const active = total - disabled
+  const allDisabled = total > 0 && active === 0
+  const someDisabled = disabled > 0 && active > 0
+  const unit = total === 1 ? 'group' : 'groups'
+
+  let text: string
+  if (allDisabled) {
+    text = compact
+      ? `${total} ${unit} (off)`
+      : `${total} occlusion ${unit} (disabled)`
+  } else if (someDisabled) {
+    text = compact
+      ? `${active}/${total} active`
+      : `${active}/${total} occlusion groups active`
+  } else {
+    text = compact ? `${total} ${unit}` : `${total} occlusion ${unit}`
+  }
+
+  return { total, active, disabled, allDisabled, someDisabled, text }
+}
