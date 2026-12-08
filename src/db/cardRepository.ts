@@ -86,6 +86,15 @@ export function getCardsInScope(
   )
 }
 
+export function getExamPlanCards(
+  allRems: Rem[],
+  allCards: Card[],
+  scopeRemIds: string[],
+): Card[] {
+  if (scopeRemIds.length === 0) return []
+  return getCardsInScope(allRems, allCards, scopeRemIds)
+}
+
 export function getRemIdsForTag(allRems: Rem[], tag: string): Set<string> {
   const normalized = tag.trim().replace(/^#/, '').toLowerCase()
   const allowed = new Set<string>()
@@ -125,7 +134,7 @@ export function findSoonestExamForRem(
     .sort((a, b) => a.examDate - b.examDate)
 
   for (const plan of upcoming) {
-    if (plan.scopeRemIds.length === 0) return plan
+    if (plan.scopeRemIds.length === 0) continue
     for (const scopeId of plan.scopeRemIds) {
       const subtree = collectSubtreeIds(allRems, scopeId)
       if (subtree.includes(remId)) return plan
@@ -286,7 +295,25 @@ export async function syncCardsForRem(remId: string): Promise<void> {
   })
 }
 
-export function buildStudyQueue(params: {
+export type QueueDeferralReason =
+  | 'caught_up'
+  | 'exam_scheduled'
+  | 'daily_limit'
+  | 'all_suspended'
+  | 'empty'
+
+export interface ScopeQueueStatus {
+  queue: Card[]
+  dueCount: number
+  totalActiveCards: number
+  suspendedCount: number
+  unseenCount: number
+  deferredByExamCount: number
+  deferredByDailyLimitCount: number
+  deferralReason: QueueDeferralReason
+}
+
+export interface StudyQueueParams {
   allRems: Rem[]
   allCards: Card[]
   scopeRemId?: string | null
@@ -305,7 +332,39 @@ export function buildStudyQueue(params: {
   buriedCardIds?: Set<string>
   excludeCardIds?: Set<string>
   now?: number
-}): Card[] {
+}
+
+function countNewStudiedTodayInCards(
+  cards: Card[],
+  dayStartMs: number,
+  loggedCardIdsToday: Set<string>,
+  loggedNewCardIdsToday: Set<string>,
+): number {
+  let count = 0
+  for (const card of cards) {
+    if (loggedNewCardIdsToday.has(card.id)) {
+      count += 1
+      continue
+    }
+    if (
+      card.deletedAt !== null ||
+      card.lastReviewedAt === null ||
+      card.lastReviewedAt < dayStartMs ||
+      loggedCardIdsToday.has(card.id)
+    ) {
+      continue
+    }
+    if (
+      card.reps === 1 ||
+      (card.elapsedDays === 0 && card.fsrsState === 'learning')
+    ) {
+      count += 1
+    }
+  }
+  return count
+}
+
+export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus {
   const now = params.now ?? Date.now()
   const cramMode = params.cramMode ?? false
   const burySiblings = params.burySiblings ?? true
@@ -351,20 +410,40 @@ export function buildStudyQueue(params: {
   const reviewsDoneToday = todaysLogs.length + unloggedReviewsToday
 
   if (params.focusedExamPlan) {
-    const scopedCards = getCardsInScope(
+    const scopedCards = getExamPlanCards(
       params.allRems,
       params.allCards,
       params.focusedExamPlan.scopeRemIds,
     ).filter((c) => !buried.has(c.id) && !excluded.has(c.id))
 
-    if (cramMode) return scopedCards
+    const unseenCount = scopedCards.filter((c) => c.reps === 0).length
 
+    if (cramMode) {
+      return {
+        queue: scopedCards,
+        dueCount: scopedCards.length,
+        totalActiveCards: scopedCards.length,
+        suspendedCount: 0,
+        unseenCount,
+        deferredByExamCount: 0,
+        deferredByDailyLimitCount: 0,
+        deferralReason: scopedCards.length === 0 ? 'empty' : 'caught_up',
+      }
+    }
+
+    const newStudiedToday = countNewStudiedTodayInCards(
+      scopedCards,
+      dayStartMs,
+      loggedCardIdsToday,
+      loggedNewCardIdsToday,
+    )
     const allocation = selectDailyExamCards({
       cards: scopedCards,
       examDate: params.focusedExamPlan.examDate,
       intensity: params.focusedExamPlan.intensity,
       now,
       extraNewLimit: params.extraNewLimit,
+      newStudiedToday,
     })
 
     const selected = scopedCards
@@ -382,16 +461,42 @@ export function buildStudyQueue(params: {
         return a.dueAt - b.dueAt
       })
 
-    if (!burySiblings) return selected
-
-    const seenRemIds = new Set<string>()
-    const queue: Card[] = []
-    for (const card of selected) {
-      if (seenRemIds.has(card.remId)) continue
-      seenRemIds.add(card.remId)
-      queue.push(card)
+    let queue = selected
+    if (burySiblings) {
+      const seenRemIds = new Set<string>()
+      queue = []
+      for (const card of selected) {
+        if (seenRemIds.has(card.remId)) continue
+        seenRemIds.add(card.remId)
+        queue.push(card)
+      }
     }
-    return queue
+
+    const deferredByExamCount = scopedCards.filter(
+      (c) =>
+        !allocation.dueReviewIds.has(c.id) &&
+        !allocation.finalReviewIds.has(c.id) &&
+        !allocation.newQuotaIds.has(c.id) &&
+        (c.reps === 0 || c.dueAt <= now),
+    ).length
+
+    let deferralReason: QueueDeferralReason = 'caught_up'
+    if (scopedCards.length === 0) {
+      deferralReason = 'empty'
+    } else if (queue.length === 0 && deferredByExamCount > 0) {
+      deferralReason = 'exam_scheduled'
+    }
+
+    return {
+      queue,
+      dueCount: queue.length,
+      totalActiveCards: scopedCards.length,
+      suspendedCount: 0,
+      unseenCount,
+      deferredByExamCount,
+      deferredByDailyLimitCount: 0,
+      deferralReason,
+    }
   }
 
   let allowedRemIds: Set<string> | null = null
@@ -409,43 +514,86 @@ export function buildStudyQueue(params: {
     }
   }
 
-  // Compute daily exam allocations for any active upcoming exam plans
+  // Compute daily exam allocations for any active upcoming exam plans with non-empty scope
   const activeUpcomingPlans = examPlans.filter(
-    (p) => p.isActive && p.examDate > now,
+    (p) => p.isActive && p.examDate > now && p.scopeRemIds.length > 0,
   )
   const examAllowedCardIds = new Set<string>()
   for (const plan of activeUpcomingPlans) {
-    const planCards = getCardsInScope(params.allRems, params.allCards, plan.scopeRemIds)
+    const planCards = getExamPlanCards(
+      params.allRems,
+      params.allCards,
+      plan.scopeRemIds,
+    )
+    const effectivePlanCards = allowedRemIds
+      ? planCards.filter((c) => allowedRemIds.has(c.remId))
+      : planCards
+    if (effectivePlanCards.length === 0) continue
+
+    const newStudiedToday = countNewStudiedTodayInCards(
+      effectivePlanCards,
+      dayStartMs,
+      loggedCardIdsToday,
+      loggedNewCardIdsToday,
+    )
     const alloc = selectDailyExamCards({
-      cards: planCards,
+      cards: effectivePlanCards,
       examDate: plan.examDate,
       intensity: plan.intensity,
       now,
       extraNewLimit: params.extraNewLimit,
+      newStudiedToday,
     })
     for (const id of alloc.dueReviewIds) examAllowedCardIds.add(id)
     for (const id of alloc.finalReviewIds) examAllowedCardIds.add(id)
     for (const id of alloc.newQuotaIds) examAllowedCardIds.add(id)
   }
 
-  let candidates = params.allCards
-    .filter((card) => {
-      if (card.deletedAt !== null || card.suspended) return false
-      if (buried.has(card.id) || excluded.has(card.id)) return false
-      if (allowedRemIds && !allowedRemIds.has(card.remId)) return false
-      if (cramMode) return true
+  let totalActiveCards = 0
+  let suspendedCount = 0
+  let unseenCount = 0
+  let deferredByExamCount = 0
+  let candidates: Card[] = []
 
-      const coveringExam = findSoonestExamForRem(
-        card.remId,
-        params.allRems,
-        activeUpcomingPlans,
-        now,
-      )
-      if (coveringExam) {
-        return examAllowedCardIds.has(card.id)
+  for (const card of params.allCards) {
+    if (card.deletedAt !== null) continue
+    if (allowedRemIds && !allowedRemIds.has(card.remId)) continue
+    if (card.suspended) {
+      suspendedCount += 1
+      continue
+    }
+
+    totalActiveCards += 1
+    if (card.reps === 0) {
+      unseenCount += 1
+    }
+
+    if (buried.has(card.id) || excluded.has(card.id)) continue
+
+    if (cramMode) {
+      candidates.push(card)
+      continue
+    }
+
+    const coveringExam = findSoonestExamForRem(
+      card.remId,
+      params.allRems,
+      activeUpcomingPlans,
+      now,
+    )
+    if (coveringExam) {
+      if (examAllowedCardIds.has(card.id)) {
+        candidates.push(card)
+      } else if (card.reps === 0 || card.dueAt <= now) {
+        deferredByExamCount += 1
       }
-      return card.dueAt <= now
-    })
+      continue
+    }
+
+    if (card.dueAt <= now) {
+      candidates.push(card)
+    }
+  }
 
   if (reviewOrder === 'shortest_interval') {
     candidates = [...candidates].sort(
@@ -457,7 +605,23 @@ export function buildStudyQueue(params: {
     candidates = [...candidates].sort((a, b) => a.dueAt - b.dueAt)
   }
 
-  if (cramMode) return candidates
+  if (cramMode) {
+    return {
+      queue: candidates,
+      dueCount: candidates.length,
+      totalActiveCards,
+      suspendedCount,
+      unseenCount,
+      deferredByExamCount: 0,
+      deferredByDailyLimitCount: 0,
+      deferralReason:
+        totalActiveCards === 0
+          ? suspendedCount > 0
+            ? 'all_suspended'
+            : 'empty'
+          : 'caught_up',
+    }
+  }
 
   const seenRemIds = new Set<string>()
   const queue: Card[] = []
@@ -467,23 +631,58 @@ export function buildStudyQueue(params: {
     dailyReviewLimit > 0
       ? Math.max(0, dailyReviewLimit - reviewsDoneToday)
       : Infinity
+  let deferredByDailyLimitCount = 0
 
   for (const card of candidates) {
-    if (queue.length >= reviewRemaining) break
     if (burySiblings && seenRemIds.has(card.remId)) continue
+
+    if (queue.length >= reviewRemaining) {
+      deferredByDailyLimitCount += 1
+      continue
+    }
 
     const isNewNonExam =
       card.reps === 0 &&
       !findSoonestExamForRem(card.remId, params.allRems, activeUpcomingPlans, now)
     if (isNewNonExam) {
-      if (newRemaining <= 0) continue
+      if (newRemaining <= 0) {
+        deferredByDailyLimitCount += 1
+        continue
+      }
       newRemaining -= 1
     }
 
     seenRemIds.add(card.remId)
     queue.push(card)
   }
-  return applyNewReviewMix(queue, newReviewMix)
+
+  const orderedQueue = applyNewReviewMix(queue, newReviewMix)
+
+  let deferralReason: QueueDeferralReason = 'caught_up'
+  if (totalActiveCards === 0) {
+    deferralReason = suspendedCount > 0 ? 'all_suspended' : 'empty'
+  } else if (orderedQueue.length === 0) {
+    if (deferredByDailyLimitCount > 0) {
+      deferralReason = 'daily_limit'
+    } else if (deferredByExamCount > 0) {
+      deferralReason = 'exam_scheduled'
+    }
+  }
+
+  return {
+    queue: orderedQueue,
+    dueCount: orderedQueue.length,
+    totalActiveCards,
+    suspendedCount,
+    unseenCount,
+    deferredByExamCount,
+    deferredByDailyLimitCount,
+    deferralReason,
+  }
+}
+
+export function buildStudyQueue(params: StudyQueueParams): Card[] {
+  return getScopeQueueStatus(params).queue
 }
 
 export interface ReviewTrackingOptions {

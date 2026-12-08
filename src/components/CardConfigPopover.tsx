@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   X,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { Button } from '@/components/ui/button'
 import {
   setCardsSuspendedByIds,
@@ -21,6 +22,8 @@ import {
   type ChildCardKind,
 } from '@/lib/cardParser'
 import { formatCardDueStatus } from '@/lib/docContext'
+import { rectFromDOMRect, type RectLike } from '@/lib/floatingPosition'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { Card, CardDirection, Rem } from '@/types/domain'
 
@@ -28,6 +31,7 @@ interface CardConfigPopoverProps {
   rem: Rem
   cards: Card[]
   leechThreshold?: number
+  anchorRect?: DOMRect | RectLike | null
   onClose: () => void
   onStudyThisRem: (remId: string) => void
 }
@@ -96,11 +100,24 @@ export function CardConfigPopover({
   rem,
   cards,
   leechThreshold = 0,
+  anchorRect,
   onClose,
   onStudyThisRem,
 }: CardConfigPopoverProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
+  const inlineRef = useRef<HTMLDivElement>(null)
   const [now] = useState(() => Date.now())
+  const isFloating = Boolean(anchorRect)
+  const { floatingRef, style } = useFloatingPosition({
+    open: isFloating,
+    anchorRect: anchorRect ? rectFromDOMRect(anchorRect) : null,
+    preferredPlacement: 'bottom',
+    align: 'start',
+    offset: 6,
+    margin: 10,
+    fallbackWidth: 320,
+    fallbackHeight: 340,
+  })
+  const containerRef = isFloating ? floatingRef : inlineRef
   const delim = extractCardDelimiter(rem.content)
   const isDirectionEditable = delim !== null
   const isChildCard = Boolean(delim?.isMultiline)
@@ -129,7 +146,7 @@ export function CardConfigPopover({
       document.removeEventListener('mousedown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [onClose])
+  }, [onClose, containerRef])
 
   async function handleDirectionChange(direction: CardDirection) {
     const nextContent = rewriteCardDirection(rem.content, direction)
@@ -168,11 +185,15 @@ export function CardConfigPopover({
     { value: 'bidirectional', label: 'Both', icon: ArrowLeftRight },
   ]
 
-  return (
+  const content = (
     <div
       ref={containerRef}
+      style={isFloating ? style : undefined}
       onClick={(e) => e.stopPropagation()}
-      className="z-30 mt-1.5 w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3"
+      className={cn(
+        'w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3',
+        isFloating ? 'z-50' : 'z-30 mt-1.5',
+      )}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs font-medium">
@@ -398,4 +419,6 @@ export function CardConfigPopover({
       </div>
     </div>
   )
+
+  return isFloating ? <FloatingPortal>{content}</FloatingPortal> : content
 }

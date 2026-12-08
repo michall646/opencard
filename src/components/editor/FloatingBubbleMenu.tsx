@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
   ArrowLeft,
@@ -13,14 +13,18 @@ import {
   Italic,
   MoreHorizontal,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { rewriteRemBlocksCardDirection } from '@/components/editor/outlinerCommands'
+import { rectFromPoint, type RectLike } from '@/lib/floatingPosition'
 import { HIGHLIGHT_COLORS } from '@/lib/highlights'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { CardDirection } from '@/types/domain'
 
 interface FloatingBubbleMenuProps {
   editor: Editor
   position: { top: number; left: number }
+  anchorRect?: RectLike
   selectionRange: { from: number; to: number }
   touchedBlockIds: string[]
   hasBasicDelimiterCards: boolean
@@ -33,6 +37,7 @@ interface FloatingBubbleMenuProps {
 export function FloatingBubbleMenu({
   editor,
   position,
+  anchorRect,
   selectionRange,
   touchedBlockIds,
   hasBasicDelimiterCards,
@@ -42,6 +47,33 @@ export function FloatingBubbleMenu({
   onOpenMoreMenu,
 }: FloatingBubbleMenuProps) {
   const [showHighlightPicker, setShowHighlightPicker] = useState(false)
+  const highlightBtnRef = useRef<HTMLButtonElement>(null)
+
+  const resolvedAnchor =
+    anchorRect ?? rectFromPoint(position.left, position.top)
+
+  const { floatingRef, style } = useFloatingPosition({
+    open: true,
+    anchorRect: resolvedAnchor,
+    preferredPlacement: 'top',
+    align: 'center',
+    offset: 10,
+    margin: 8,
+    fallbackWidth: 280,
+    fallbackHeight: 40,
+    scrollable: false,
+  })
+
+  const { floatingRef: pickerRef, style: pickerStyle } = useFloatingPosition({
+    open: showHighlightPicker,
+    anchorRef: highlightBtnRef,
+    preferredPlacement: 'bottom',
+    align: 'center',
+    offset: 6,
+    margin: 8,
+    fallbackWidth: 220,
+    fallbackHeight: 38,
+  })
 
   function runWithSelection(fn: () => void) {
     const maxPos = editor.state.doc.content.size
@@ -52,11 +84,13 @@ export function FloatingBubbleMenu({
   }
 
   return (
-    <div
-      style={{ top: position.top, left: position.left }}
-      onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-40 -translate-x-1/2 -translate-y-full rounded-xl border bg-popover/95 backdrop-blur px-1.5 py-1 text-popover-foreground shadow-2xl flex items-center gap-0.5 max-w-[94vw]"
-    >
+    <FloatingPortal>
+      <div
+        ref={floatingRef}
+        style={style}
+        onMouseDown={(e) => e.preventDefault()}
+        className="z-40 rounded-xl border bg-popover/95 backdrop-blur px-1.5 py-1 text-popover-foreground shadow-2xl flex flex-wrap items-center gap-0.5"
+      >
       {/* Core inline formatting */}
       <button
         type="button"
@@ -117,6 +151,7 @@ export function FloatingBubbleMenu({
       {/* Inline highlight color picker */}
       <div className="relative">
         <button
+          ref={highlightBtnRef}
           type="button"
           title="Text highlight color"
           onClick={() => setShowHighlightPicker((p) => !p)}
@@ -130,37 +165,44 @@ export function FloatingBubbleMenu({
         </button>
 
         {showHighlightPicker && (
-          <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 rounded-lg border bg-popover p-1.5 shadow-xl flex items-center gap-1 z-50">
-            {HIGHLIGHT_COLORS.map((c) => (
+          <FloatingPortal>
+            <div
+              ref={pickerRef}
+              style={pickerStyle}
+              onMouseDown={(e) => e.preventDefault()}
+              className="rounded-lg border bg-popover p-1.5 shadow-xl flex flex-wrap items-center gap-1 z-50"
+            >
+              {HIGHLIGHT_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={`Highlight ${c.label}`}
+                  onClick={() => {
+                    runWithSelection(() =>
+                      editor.chain().focus().setHighlight({ color: c.id }).run(),
+                    )
+                    setShowHighlightPicker(false)
+                  }}
+                  className="rounded p-1 hover:bg-accent cursor-pointer"
+                >
+                  <span className={`block size-3.5 rounded-full ${c.swatchClass}`} />
+                </button>
+              ))}
               <button
-                key={c.id}
                 type="button"
-                title={`Highlight ${c.label}`}
+                title="Remove text highlight"
                 onClick={() => {
                   runWithSelection(() =>
-                    editor.chain().focus().setHighlight({ color: c.id }).run(),
+                    editor.chain().focus().unsetHighlight().run(),
                   )
                   setShowHighlightPicker(false)
                 }}
-                className="rounded p-1 hover:bg-accent cursor-pointer"
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
               >
-                <span className={`block size-3.5 rounded-full ${c.swatchClass}`} />
+                <Eraser className="size-3.5" />
               </button>
-            ))}
-            <button
-              type="button"
-              title="Remove text highlight"
-              onClick={() => {
-                runWithSelection(() =>
-                  editor.chain().focus().unsetHighlight().run(),
-                )
-                setShowHighlightPicker(false)
-              }}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <Eraser className="size-3.5" />
-            </button>
-          </div>
+            </div>
+          </FloatingPortal>
         )}
       </div>
 
@@ -224,6 +266,7 @@ export function FloatingBubbleMenu({
       >
         <MoreHorizontal className="size-3.5" />
       </button>
-    </div>
+      </div>
+    </FloatingPortal>
   )
 }

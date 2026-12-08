@@ -1,4 +1,8 @@
-import { buildStudyQueue, getLogicalDayStartMs } from '@/db/cardRepository'
+import {
+  getLogicalDayStartMs,
+  getScopeQueueStatus,
+  type QueueDeferralReason,
+} from '@/db/cardRepository'
 import { DEFAULT_SETTINGS, type SchedulerSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs, collectSubtreeIds, todayIsoDate } from '@/lib/tree'
 import type {
@@ -127,6 +131,9 @@ export interface DeckKnowledgeStat {
   matureCount: number
   suspendedCount: number
   dueCount: number
+  deferredByExamCount: number
+  deferredByDailyLimitCount: number
+  deferralReason: QueueDeferralReason
   masteryPercent: number
   avgRetrievabilityPercent: number
   knowledgeScorePercent: number
@@ -895,7 +902,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
     const avgRetrievabilityPercent =
       docActiveCards > 0 ? round1((retrievabilitySum / docActiveCards) * 100) : 0
 
-    const docQueue = buildStudyQueue({
+    const docQueueStatus = getScopeQueueStatus({
       allRems,
       allCards,
       scopeRemId: doc.id,
@@ -909,6 +916,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       todayReviewLogs: input.reviewLogs,
       now,
     })
+    const docQueue = docQueueStatus.queue
 
     const docLogs: ReviewLog[] = []
     let docPasses = 0
@@ -974,6 +982,9 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       matureCount,
       suspendedCount,
       dueCount: docQueue.length,
+      deferredByExamCount: docQueueStatus.deferredByExamCount,
+      deferredByDailyLimitCount: docQueueStatus.deferredByDailyLimitCount,
+      deferralReason: docQueueStatus.deferralReason,
       masteryPercent,
       avgRetrievabilityPercent,
       knowledgeScorePercent,

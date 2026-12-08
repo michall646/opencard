@@ -294,12 +294,26 @@ export function FlashcardsHome({
                   ) : (
                     <>
                       <h2 className="text-xl font-semibold tracking-tight">
-                        {stats.totalCards === 0 ? 'No flashcards yet' : 'All caught up'}
+                        {stats.totalCards === 0
+                          ? 'No flashcards yet'
+                          : stats.deferralReason === 'all_suspended'
+                            ? 'All cards suspended'
+                            : stats.deferralReason === 'daily_limit'
+                              ? 'Daily limit reached'
+                              : stats.deferralReason === 'exam_scheduled'
+                                ? 'Scheduled for exam'
+                                : 'All caught up'}
                       </h2>
                       <p className="text-xs text-muted-foreground">
                         {stats.totalCards === 0
                           ? 'Write a >> or {{cloze}} bullet in any document to create cards.'
-                          : `No cards due right now across ${stats.totalCards} cards.`}
+                          : stats.deferralReason === 'all_suspended'
+                            ? `All ${stats.totalCards} cards are currently suspended.`
+                            : stats.deferralReason === 'daily_limit'
+                              ? `${stats.deferredByDailyLimitCount} ${stats.deferredByDailyLimitCount === 1 ? 'card' : 'cards'} waiting behind your daily limit — practice ahead anytime.`
+                              : stats.deferralReason === 'exam_scheduled'
+                                ? `${stats.deferredByExamCount} ${stats.deferredByExamCount === 1 ? 'card' : 'cards'} queued for upcoming exam prep days.`
+                                : `No cards due right now across ${stats.totalCards} cards.`}
                       </p>
                     </>
                   )}
@@ -442,6 +456,24 @@ export function FlashcardsHome({
                           {hasDue ? (
                             <span className="rounded-full bg-primary/12 text-foreground px-2.5 py-0.5 text-xs font-medium tabular-nums">
                               {deck.dueCount} due
+                            </span>
+                          ) : deck.deferralReason === 'exam_scheduled' ? (
+                            <span
+                              title={`${deck.deferredByExamCount} cards queued for exam prep`}
+                              className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                            >
+                              {deck.deferredByExamCount} queued
+                            </span>
+                          ) : deck.deferralReason === 'daily_limit' ? (
+                            <span
+                              title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
+                              className="text-xs text-muted-foreground whitespace-nowrap"
+                            >
+                              Daily limit
+                            </span>
+                          ) : deck.deferralReason === 'all_suspended' ? (
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">
+                              Suspended
                             </span>
                           ) : (
                             <span className="text-xs text-muted-foreground">

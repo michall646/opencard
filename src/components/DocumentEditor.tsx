@@ -11,10 +11,11 @@ import {
 } from 'lucide-react'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { ImageOcclusionModal } from '@/components/editor/ImageOcclusionModal'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { Button } from '@/components/ui/button'
-import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import { getCardsInScope, getScopeQueueStatus } from '@/db/cardRepository'
 import {
   createRem,
   openOrCreateDocumentByTitle,
@@ -32,6 +33,7 @@ import { t } from '@/lib/i18n'
 import { findBacklinks } from '@/lib/referenceParser'
 import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs, collectSubtreeIds, sortRems } from '@/lib/tree'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
@@ -143,7 +145,66 @@ export function DocumentEditor({
   const [findMatchIdx, setFindMatchIdx] = useState(0)
   const findInputRef = useRef<HTMLInputElement>(null)
   const editorAreaRef = useRef<HTMLDivElement>(null)
+  const headerActionsRef = useRef<HTMLDivElement>(null)
+  const exportBtnRef = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
+
+  const { floatingRef: portalMenuRef, style: portalMenuStyle } =
+    useFloatingPosition({
+      open: portalPickerOpen,
+      anchorRef: headerActionsRef,
+      preferredPlacement: 'bottom',
+      align: 'end',
+      offset: 8,
+      margin: 10,
+      fallbackWidth: 288,
+      fallbackHeight: 260,
+    })
+
+  const { floatingRef: exportMenuRef, style: exportMenuStyle } =
+    useFloatingPosition({
+      open: exportMenuOpen,
+      anchorRef: exportBtnRef,
+      preferredPlacement: 'bottom',
+      align: 'end',
+      offset: 8,
+      margin: 10,
+      fallbackWidth: 224,
+      fallbackHeight: 200,
+    })
+
+  useEffect(() => {
+    if (!portalPickerOpen && !exportMenuOpen) return
+    function handleDown(e: MouseEvent) {
+      const target = e.target as Node
+      if (
+        portalPickerOpen &&
+        !portalMenuRef.current?.contains(target) &&
+        !headerActionsRef.current?.contains(target)
+      ) {
+        setPortalPickerOpen(false)
+      }
+      if (
+        exportMenuOpen &&
+        !exportMenuRef.current?.contains(target) &&
+        !exportBtnRef.current?.contains(target)
+      ) {
+        setExportMenuOpen(false)
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setPortalPickerOpen(false)
+        setExportMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleDown)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleDown)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [portalPickerOpen, exportMenuOpen, portalMenuRef, exportMenuRef])
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -202,9 +263,9 @@ export function DocumentEditor({
     return count
   }, [activeRem, allRems, allCards])
 
-  const docDueCards = useMemo(() => {
-    if (!activeRem) return []
-    return buildStudyQueue({
+  const docQueueStatus = useMemo(() => {
+    if (!activeRem) return null
+    return getScopeQueueStatus({
       allRems,
       allCards,
       scopeRemId: activeRem.id,
@@ -417,7 +478,11 @@ export function DocumentEditor({
     : null
 
   const totalCards = docActiveCards.length
-  const dueCount = docDueCards.length
+  const dueCount = docQueueStatus?.dueCount ?? 0
+  const deferralReason = docQueueStatus?.deferralReason ?? 'caught_up'
+  const deferredByExamCount = docQueueStatus?.deferredByExamCount ?? 0
+  const deferredByDailyLimitCount =
+    docQueueStatus?.deferredByDailyLimitCount ?? 0
 
   return (
     <div className={cn('flex-1 flex flex-col min-h-0', fontClass, densityClass)}>
@@ -513,7 +578,10 @@ export function DocumentEditor({
               remId={activeRem.id}
               content={activeRem.content}
             />
-            <div className="flex items-center gap-1.5 shrink-0 relative">
+            <div
+              ref={headerActionsRef}
+              className="flex items-center gap-1.5 shrink-0 relative"
+            >
               <ExamIndicator
                 exams={upcomingExams}
                 onStudyExamPlan={onStudyExamPlan}
@@ -537,21 +605,23 @@ export function DocumentEditor({
                 <Search className="size-3.5" />
               </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                title="Export Markdown or JSON"
-                onClick={() => {
-                  setPortalPickerOpen(false)
-                  setExportMenuOpen((prev) => !prev)
-                }}
-              >
-                <Download className="size-3.5" />
-                <span className="hidden sm:inline">
-                  {t(settings.language, 'editor.export')}
-                </span>
-              </Button>
+              <div ref={exportBtnRef} className="inline-flex">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  title="Export Markdown or JSON"
+                  onClick={() => {
+                    setPortalPickerOpen(false)
+                    setExportMenuOpen((prev) => !prev)
+                  }}
+                >
+                  <Download className="size-3.5" />
+                  <span className="hidden sm:inline">
+                    {t(settings.language, 'editor.export')}
+                  </span>
+                </Button>
+              </div>
 
               {totalCards === 0 ? (
                 <Button
@@ -587,6 +657,34 @@ export function DocumentEditor({
                     </span>
                   </span>
                 </Button>
+              ) : deferralReason === 'exam_scheduled' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  title={`${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`}
+                  onClick={() => onStudyScope(activeRem.id, true)}
+                >
+                  <BookOpen className="size-3.5" />
+                  <span>Scheduled</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {deferredByExamCount} queued
+                  </span>
+                </Button>
+              ) : deferralReason === 'daily_limit' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  title={`Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`}
+                  onClick={() => onStudyScope(activeRem.id, true)}
+                >
+                  <BookOpen className="size-3.5" />
+                  <span>Daily limit</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {deferredByDailyLimitCount} left
+                  </span>
+                </Button>
               ) : (
                 <Button
                   variant="outline"
@@ -604,154 +702,166 @@ export function DocumentEditor({
               )}
 
               {portalPickerOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2">
-                  <input
-                    autoFocus
-                    value={portalSearch}
-                    onChange={(e) => setPortalSearch(e.target.value)}
-                    placeholder="Search doc or bullet to embed..."
-                    className="w-full rounded border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
-                  />
-                  <div className="max-h-48 overflow-y-auto space-y-0.5">
-                    {portalCandidates.length === 0 ? (
-                      <p className="py-3 text-center text-xs text-muted-foreground">
-                        No matching items
-                      </p>
-                    ) : (
-                      portalCandidates.map((cand) => (
-                        <button
-                          key={cand.id}
-                          type="button"
-                          onClick={() => void handleInsertPortal(cand)}
-                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                        >
-                          {cand.type === 'document' ? (
-                            <FileText className="size-3.5 text-muted-foreground shrink-0" />
-                          ) : (
-                            <Hash className="size-3.5 text-muted-foreground shrink-0" />
-                          )}
-                          <span className="truncate">{cand.content}</span>
-                        </button>
-                      ))
-                    )}
+                <FloatingPortal>
+                  <div
+                    ref={portalMenuRef}
+                    style={portalMenuStyle}
+                    className="w-72 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2"
+                  >
+                    <input
+                      autoFocus
+                      value={portalSearch}
+                      onChange={(e) => setPortalSearch(e.target.value)}
+                      placeholder="Search doc or bullet to embed..."
+                      className="w-full rounded border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                    />
+                    <div className="max-h-48 overflow-y-auto space-y-0.5">
+                      {portalCandidates.length === 0 ? (
+                        <p className="py-3 text-center text-xs text-muted-foreground">
+                          No matching items
+                        </p>
+                      ) : (
+                        portalCandidates.map((cand) => (
+                          <button
+                            key={cand.id}
+                            type="button"
+                            onClick={() => void handleInsertPortal(cand)}
+                            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                          >
+                            {cand.type === 'document' ? (
+                              <FileText className="size-3.5 text-muted-foreground shrink-0" />
+                            ) : (
+                              <Hash className="size-3.5 text-muted-foreground shrink-0" />
+                            )}
+                            <span className="truncate">{cand.content}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
+                </FloatingPortal>
               )}
 
               {exportMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-56 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const md = exportRemTreeToMarkdown(allRems, activeRem)
-                      const slug =
-                        activeRem.content
-                          .trim()
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, '-') || 'document'
-                      triggerFileDownload(
-                        `${slug}.md`,
-                        md,
-                        'text/markdown;charset=utf-8',
-                      )
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                <FloatingPortal>
+                  <div
+                    ref={exportMenuRef}
+                    style={exportMenuStyle}
+                    className="w-56 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
                   >
-                    Export Current Doc (.md)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const md = exportWorkspaceToMarkdown(allRems)
-                      triggerFileDownload(
-                        'opencard-workspace.md',
-                        md,
-                        'text/markdown;charset=utf-8',
-                      )
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                  >
-                    Export All Docs (.md)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const json = await exportWorkspaceWithMediaToJson({
-                        rems: allRems,
-                        cards: allCards,
-                        examPlans,
-                        reviewLogs,
-                        pomoLogs,
-                      })
-                      triggerFileDownload(
-                        'opencard-backup.json',
-                        json,
-                        'application/json;charset=utf-8',
-                      )
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                  >
-                    Export Full Backup (.json)
-                  </button>
-                  <div className="my-1 border-t border-border/60" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = exportCardsToAnkiDelimited({
-                        allRems,
-                        allCards,
-                        scopeRemIds: [activeRem.id],
-                        format: 'tsv',
-                      })
-                      if (res.cardCount > 0) {
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const md = exportRemTreeToMarkdown(allRems, activeRem)
                         const slug =
                           activeRem.content
                             .trim()
                             .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                            .replace(/[^a-z0-9]+/g, '-') || 'document'
                         triggerFileDownload(
-                          `${slug}-anki.tsv`,
-                          res.content,
-                          'text/tab-separated-values;charset=utf-8',
+                          `${slug}.md`,
+                          md,
+                          'text/markdown;charset=utf-8',
                         )
-                      }
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                  >
-                    Export for Anki (.tsv)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = exportCardsToAnkiDelimited({
-                        allRems,
-                        allCards,
-                        scopeRemIds: [activeRem.id],
-                        format: 'csv',
-                      })
-                      if (res.cardCount > 0) {
-                        const slug =
-                          activeRem.content
-                            .trim()
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                        setExportMenuOpen(false)
+                      }}
+                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                    >
+                      Export Current Doc (.md)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const md = exportWorkspaceToMarkdown(allRems)
                         triggerFileDownload(
-                          `${slug}-anki.csv`,
-                          res.content,
-                          'text/csv;charset=utf-8',
+                          'opencard-workspace.md',
+                          md,
+                          'text/markdown;charset=utf-8',
                         )
-                      }
-                      setExportMenuOpen(false)
-                    }}
-                    className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                  >
-                    Export for Anki (.csv)
-                  </button>
-                </div>
+                        setExportMenuOpen(false)
+                      }}
+                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                    >
+                      Export All Docs (.md)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const json = await exportWorkspaceWithMediaToJson({
+                          rems: allRems,
+                          cards: allCards,
+                          examPlans,
+                          reviewLogs,
+                          pomoLogs,
+                        })
+                        triggerFileDownload(
+                          'opencard-backup.json',
+                          json,
+                          'application/json;charset=utf-8',
+                        )
+                        setExportMenuOpen(false)
+                      }}
+                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                    >
+                      Export Full Backup (.json)
+                    </button>
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = exportCardsToAnkiDelimited({
+                          allRems,
+                          allCards,
+                          scopeRemIds: [activeRem.id],
+                          format: 'tsv',
+                        })
+                        if (res.cardCount > 0) {
+                          const slug =
+                            activeRem.content
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                          triggerFileDownload(
+                            `${slug}-anki.tsv`,
+                            res.content,
+                            'text/tab-separated-values;charset=utf-8',
+                          )
+                        }
+                        setExportMenuOpen(false)
+                      }}
+                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                    >
+                      Export for Anki (.tsv)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = exportCardsToAnkiDelimited({
+                          allRems,
+                          allCards,
+                          scopeRemIds: [activeRem.id],
+                          format: 'csv',
+                        })
+                        if (res.cardCount > 0) {
+                          const slug =
+                            activeRem.content
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                          triggerFileDownload(
+                            `${slug}-anki.csv`,
+                            res.content,
+                            'text/csv;charset=utf-8',
+                          )
+                        }
+                        setExportMenuOpen(false)
+                      }}
+                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                    >
+                      Export for Anki (.csv)
+                    </button>
+                  </div>
+                </FloatingPortal>
               )}
             </div>
           </div>
@@ -811,27 +921,14 @@ export function DocumentEditor({
       </div>
 
       {configPopover && configRem && (
-        <div
-          style={{
-            top: Math.min(
-              configPopover.rect.bottom + 6,
-              window.innerHeight - 230,
-            ),
-            left: Math.max(
-              12,
-              Math.min(configPopover.rect.left, window.innerWidth - 336),
-            ),
-          }}
-          className="fixed z-50"
-        >
-          <CardConfigPopover
-            rem={configRem}
-            cards={cardsByRem.get(configRem.id) ?? []}
-            leechThreshold={settings.scheduler.leechThreshold}
-            onClose={() => setConfigPopover(null)}
-            onStudyThisRem={(id) => onStudyScope(id, true)}
-          />
-        </div>
+        <CardConfigPopover
+          rem={configRem}
+          cards={cardsByRem.get(configRem.id) ?? []}
+          leechThreshold={settings.scheduler.leechThreshold}
+          anchorRect={configPopover.rect}
+          onClose={() => setConfigPopover(null)}
+          onStudyThisRem={(id) => onStudyScope(id, true)}
+        />
       )}
 
       {occlusionTarget && (

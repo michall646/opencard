@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
   ArrowDown,
@@ -14,6 +14,7 @@ import {
   Trash2,
   ZoomIn,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import {
   deleteRemBlocksByIds,
   duplicateRemBlockById,
@@ -27,7 +28,9 @@ import {
   turnRemBlocksInto,
   type BlockTurnIntoType,
 } from '@/components/editor/outlinerCommands'
+import { rectFromDOMRect } from '@/lib/floatingPosition'
 import { HIGHLIGHT_COLORS } from '@/lib/highlights'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 
 interface BlockActionsMenuProps {
   editor: Editor
@@ -46,11 +49,20 @@ export function BlockActionsMenu({
   onZoomRem,
   onClose,
 }: BlockActionsMenuProps) {
-  const ref = useRef<HTMLDivElement>(null)
+  const { floatingRef, style } = useFloatingPosition({
+    open: true,
+    anchorRect: rectFromDOMRect(anchorRect),
+    preferredPlacement: 'bottom',
+    align: 'start',
+    offset: 4,
+    margin: 8,
+    fallbackWidth: 224,
+    fallbackHeight: 360,
+  })
 
   useEffect(() => {
     function handleDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      if (floatingRef.current && !floatingRef.current.contains(e.target as Node)) {
         onClose()
       }
     }
@@ -66,7 +78,7 @@ export function BlockActionsMenu({
       document.removeEventListener('mousedown', handleDown)
       window.removeEventListener('keydown', handleKey)
     }
-  }, [onClose])
+  }, [onClose, floatingRef])
 
   function focusBlockFirst() {
     const found = findRemBlockById(editor.state.doc, remId)
@@ -75,16 +87,14 @@ export function BlockActionsMenu({
     }
   }
 
-  const top = Math.min(anchorRect.bottom + 4, window.innerHeight - 360)
-  const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - 240))
-
   return (
-    <div
-      ref={ref}
-      style={{ top, left }}
-      onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-50 w-56 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-2xl space-y-1.5 text-xs"
-    >
+    <FloatingPortal>
+      <div
+        ref={floatingRef}
+        style={style}
+        onMouseDown={(e) => e.preventDefault()}
+        className="z-50 w-56 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-2xl space-y-1.5 text-xs"
+      >
       <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         Turn into
       </div>
@@ -289,6 +299,7 @@ export function BlockActionsMenu({
           <span>Delete</span>
         </button>
       </div>
-    </div>
+      </div>
+    </FloatingPortal>
   )
 }

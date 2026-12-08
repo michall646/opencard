@@ -3,18 +3,19 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CreateExamModal } from '@/components/CreateExamModal'
+import { createExamPlan } from '@/db/examPlanRepository'
 import type { Rem } from '@/types/domain'
 
 vi.mock('@/db/examPlanRepository', () => ({
-  createExamPlan: vi.fn().mockResolvedValue({
+  createExamPlan: vi.fn().mockImplementation(async (params) => ({
     id: 'exam-1',
-    title: 'Neuro Midterm',
-    examDate: 2_000_000_000_000,
-    scopeRemIds: [],
-    intensity: 'intensive',
+    title: params.title,
+    examDate: params.examDate,
+    scopeRemIds: params.scopeRemIds,
+    intensity: params.intensity,
     isActive: true,
     createdAt: 1_000_000,
-  }),
+  })),
 }))
 
 function makeDoc(id: string, title: string): Rem {
@@ -80,15 +81,27 @@ describe('CreateExamModal', () => {
       nextBtn1!.click()
     })
 
-    // Step 2: Scope
+    // Step 2: Scope requires at least one selection and no longer offers workspace-wide option
     expect(dialog!.textContent).toContain('Neuroanatomy')
     expect(dialog!.textContent).toContain('Cardiology')
+    expect(dialog!.textContent).not.toContain('Entire workspace')
+    expect(dialog!.textContent).not.toContain('leave empty')
 
     const nextBtn2 = Array.from(dialog!.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Next'),
-    )
+    ) as HTMLButtonElement
+    expect(nextBtn2.disabled).toBe(true)
+
+    const neuroBtn = Array.from(dialog!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Neuroanatomy'),
+    ) as HTMLButtonElement
     await act(async () => {
-      nextBtn2!.click()
+      neuroBtn.click()
+    })
+    expect(nextBtn2.disabled).toBe(false)
+
+    await act(async () => {
+      nextBtn2.click()
     })
 
     // Step 3: Intensity & Forecast
@@ -103,6 +116,24 @@ describe('CreateExamModal', () => {
       backBtn!.click()
     })
     expect(dialog!.textContent).toContain('Neuroanatomy')
+
+    // Proceed again and create exam -> submits selected scopeRemIds
+    const nextBtn2Again = Array.from(dialog!.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Next'),
+    ) as HTMLButtonElement
+    await act(async () => {
+      nextBtn2Again.click()
+    })
+    const createBtn = Array.from(dialog!.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Create Exam'),
+    ) as HTMLButtonElement
+    await act(async () => {
+      createBtn.click()
+    })
+    expect(createExamPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ scopeRemIds: ['d1'] }),
+    )
+    expect(onCreated).toHaveBeenCalledTimes(1)
 
     // Escape closes
     await act(async () => {

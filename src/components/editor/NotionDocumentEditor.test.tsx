@@ -204,7 +204,7 @@ describe('NotionDocumentEditor React integration', () => {
       )
     })
 
-    const disableBtn = container.querySelector(
+    const disableBtn = document.body.querySelector(
       '[data-bubble-toggle-suspend]',
     ) as HTMLButtonElement
     expect(disableBtn).toBeTruthy()
@@ -232,7 +232,7 @@ describe('NotionDocumentEditor React integration', () => {
       )
     })
 
-    const enableBtn = container.querySelector(
+    const enableBtn = document.body.querySelector(
       '[data-bubble-toggle-suspend]',
     ) as HTMLButtonElement
     expect(enableBtn.getAttribute('aria-label')).toBe('Enable cards')

@@ -16,7 +16,7 @@ import { CreateExamModal } from '@/components/CreateExamModal'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
-import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import { buildStudyQueue, getExamPlanCards } from '@/db/cardRepository'
 import {
   deleteExamPlan,
   toggleExamPlanActive,
@@ -210,7 +210,7 @@ export function ExamsTab({
 
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault()
-    if (!selectedPlan || !editDateKey) return
+    if (!selectedPlan || !editDateKey || editScopeIds.length === 0) return
     const examDate = parseEndOfDayLocal(editDateKey)
     await updateExamPlan(selectedPlan.id, {
       title: editTitle,
@@ -224,7 +224,7 @@ export function ExamsTab({
 
   const selectedStats = useMemo(() => {
     if (!selectedPlan) return null
-    const scopeCards = getCardsInScope(
+    const scopeCards = getExamPlanCards(
       allRems,
       allCards,
       selectedPlan.scopeRemIds,
@@ -259,7 +259,7 @@ export function ExamsTab({
   }, [selectedPlan, allRems, allCards, now])
 
   const editScopeCards = useMemo(
-    () => getCardsInScope(allRems, allCards, editScopeIds),
+    () => getExamPlanCards(allRems, allCards, editScopeIds),
     [allRems, allCards, editScopeIds],
   )
   const editExamDateMs = useMemo(
@@ -476,6 +476,11 @@ export function ExamsTab({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 text-xs tabular-nums">
+                      {plan.scopeRemIds.length === 0 && (
+                        <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                          Needs scope
+                        </span>
+                      )}
                       {dueCount > 0 && plan.isActive && (
                         <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium">
                           {dueCount} due
@@ -601,8 +606,11 @@ export function ExamsTab({
 
             <ScopePicker
               allRems={allRems}
+              allCards={allCards}
               selectedIds={editScopeIds}
               onChange={setEditScopeIds}
+              required
+              label="Included Folders & Documents"
             />
 
             <ExamForecastChart
@@ -622,7 +630,11 @@ export function ExamsTab({
               >
                 Cancel
               </Button>
-              <Button type="submit" size="sm">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!editDateKey || editScopeIds.length === 0}
+              >
                 Save Changes
               </Button>
             </div>
@@ -786,9 +798,21 @@ export function ExamsTab({
                 Included Notes
               </div>
               {selectedPlan.scopeRemIds.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Entire workspace
-                </p>
+                <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
+                  <span>
+                    No folder or document assigned. Assign a scope to activate
+                    exam pacing.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs shrink-0"
+                    onClick={() => startEditing(selectedPlan)}
+                  >
+                    Assign Scope
+                  </Button>
+                </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {selectedPlan.scopeRemIds.map((remId) => {

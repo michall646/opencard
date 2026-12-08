@@ -89,6 +89,7 @@ export function selectDailyExamCards(params: {
   intensity: ExamIntensity
   now?: number
   extraNewLimit?: number
+  newStudiedToday?: number
 }): {
   newQuotaIds: Set<string>
   dueReviewIds: Set<string>
@@ -132,10 +133,14 @@ export function selectDailyExamCards(params: {
   }
 
   newCards.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id))
-  const baseNewQuota = Math.ceil(newCards.length / Math.max(1, phases.learningDays))
+  const studiedNewToday = Math.max(0, params.newStudiedToday ?? 0)
+  const baseNewQuota = Math.ceil(
+    (newCards.length + studiedNewToday) / Math.max(1, phases.learningDays),
+  )
+  const remainingBaseQuota = Math.max(0, baseNewQuota - studiedNewToday)
   const totalNewAllowed = Math.min(
     newCards.length,
-    baseNewQuota + (params.extraNewLimit ?? 0),
+    remainingBaseQuota + (params.extraNewLimit ?? 0),
   )
 
   const newQuotaIds = new Set(

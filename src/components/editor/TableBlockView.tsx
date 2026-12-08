@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import {
   AlignCenter,
@@ -17,10 +17,16 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { useEditorHost } from '@/components/editor/useEditorHost'
 import { focusOrInsertBlockBelow } from '@/components/editor/outlinerCommands'
 import { FormattedText } from '@/components/FormattedText'
 import { triggerFileDownload } from '@/lib/exportWorkspace'
+import {
+  rectFromDOMRect,
+  type HorizontalAlign,
+  type RectLike,
+} from '@/lib/floatingPosition'
 import { HIGHLIGHT_COLORS, getHighlightConfig } from '@/lib/highlights'
 import {
   TABLE_DEFAULT_ROW_HEADER_WIDTH,
@@ -34,6 +40,7 @@ import {
   tableToMarkdown,
 } from '@/lib/tableData'
 import { newId } from '@/lib/tree'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type {
   CardDirection,
@@ -45,26 +52,44 @@ import type {
   TableRow,
 } from '@/types/domain'
 
-interface AnchorCoords {
-  top: number
-  left: number
-}
+function TableFloatingMenu({
+  anchorRect,
+  align = 'end',
+  width,
+  fallbackHeight,
+  className,
+  children,
+}: {
+  anchorRect: RectLike
+  align?: HorizontalAlign
+  width: number
+  fallbackHeight: number
+  className: string
+  children: ReactNode
+}) {
+  const { floatingRef, style } = useFloatingPosition({
+    open: true,
+    anchorRect,
+    preferredPlacement: 'bottom',
+    align,
+    offset: 6,
+    margin: 8,
+    fallbackWidth: width,
+    fallbackHeight,
+  })
 
-function getFixedPopoverCoords(
-  rect: DOMRect,
-  menuWidth: number,
-  estimatedHeight: number,
-  align: 'left' | 'right' = 'right',
-): AnchorCoords {
-  const margin = 8
-  const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left
-  const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin)
-  const left = Math.max(margin, Math.min(rawLeft, maxLeft))
-  const fitsBelow = rect.bottom + 6 + estimatedHeight <= window.innerHeight - margin
-  const top = fitsBelow
-    ? rect.bottom + 6
-    : Math.max(margin, rect.top - estimatedHeight - 6)
-  return { top, left }
+  return (
+    <FloatingPortal>
+      <div
+        ref={floatingRef}
+        data-table-interactive=""
+        style={{ ...style, width }}
+        className={className}
+      >
+        {children}
+      </div>
+    </FloatingPortal>
+  )
 }
 
 function getSurfaceClass(color?: HighlightColor | null): string {
@@ -134,21 +159,19 @@ export function TableBlockView(props: NodeViewProps) {
   const cards = remId ? host.cardsByRem.get(remId) ?? [] : []
   const activeCardCount = cards.filter((c) => !c.suspended).length
 
-  const [tableMenuAnchor, setTableMenuAnchor] = useState<AnchorCoords | null>(
-    null,
-  )
+  const [tableMenuAnchor, setTableMenuAnchor] = useState<RectLike | null>(null)
   const [colMenuState, setColMenuState] = useState<{
     colId: string
-    coords: AnchorCoords
+    anchorRect: RectLike
   } | null>(null)
   const [rowMenuState, setRowMenuState] = useState<{
     rowId: string
-    coords: AnchorCoords
+    anchorRect: RectLike
   } | null>(null)
   const [cellColorMenu, setCellColorMenu] = useState<{
     rowId: string
     colId: string
-    coords: AnchorCoords
+    anchorRect: RectLike
   } | null>(null)
   const [editingCell, setEditingCell] = useState<{
     rowId: string
@@ -535,6 +558,20 @@ export function TableBlockView(props: NodeViewProps) {
   const anyMenuOpen = Boolean(
     tableMenuAnchor || colMenuState || rowMenuState || cellColorMenu,
   )
+
+  useEffect(() => {
+    if (!anyMenuOpen) return
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setTableMenuAnchor(null)
+        setColMenuState(null)
+        setRowMenuState(null)
+        setCellColorMenu(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [anyMenuOpen])
   const colMenuTarget = colMenuState
     ? table.columns.find((c) => c.id === colMenuState.colId) ?? null
     : null
@@ -592,9 +629,7 @@ export function TableBlockView(props: NodeViewProps) {
                               setColMenuState(null)
                               setRowMenuState(null)
                               setCellColorMenu(null)
-                              setTableMenuAnchor(
-                                getFixedPopoverCoords(rect, 232, 260, 'left'),
-                              )
+                              setTableMenuAnchor(rectFromDOMRect(rect))
                             }}
                             title="Show hidden rows or columns"
                             className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground hover:bg-accent cursor-pointer shrink-0"
@@ -618,9 +653,7 @@ export function TableBlockView(props: NodeViewProps) {
                             setColMenuState(null)
                             setRowMenuState(null)
                             setCellColorMenu(null)
-                            setTableMenuAnchor(
-                              getFixedPopoverCoords(rect, 232, 240, 'left'),
-                            )
+                            setTableMenuAnchor(rectFromDOMRect(rect))
                           }
                         }}
                         className="rounded p-0.5 opacity-0 group-hover/corner:opacity-85 focus-visible:opacity-100 text-muted-foreground hover:bg-accent hover:text-foreground transition-opacity cursor-pointer shrink-0"
@@ -740,7 +773,7 @@ export function TableBlockView(props: NodeViewProps) {
                                 setCellColorMenu(null)
                                 setColMenuState({
                                   colId: col.id,
-                                  coords: getFixedPopoverCoords(rect, 212, 260),
+                                  anchorRect: rectFromDOMRect(rect),
                                 })
                               }
                             }}
@@ -870,12 +903,7 @@ export function TableBlockView(props: NodeViewProps) {
                                 setCellColorMenu(null)
                                 setRowMenuState({
                                   rowId: row.id,
-                                  coords: getFixedPopoverCoords(
-                                    rect,
-                                    200,
-                                    200,
-                                    'left',
-                                  ),
+                                  anchorRect: rectFromDOMRect(rect),
                                 })
                               }
                             }}
@@ -921,10 +949,8 @@ export function TableBlockView(props: NodeViewProps) {
                               setCellColorMenu({
                                 rowId: row.id,
                                 colId: col.id,
-                                coords: getFixedPopoverCoords(
+                                anchorRect: rectFromDOMRect(
                                   e.currentTarget.getBoundingClientRect(),
-                                  188,
-                                  56,
                                 ),
                               })
                             }}
@@ -1033,11 +1059,7 @@ export function TableBlockView(props: NodeViewProps) {
                                     setCellColorMenu({
                                       rowId: row.id,
                                       colId: col.id,
-                                      coords: getFixedPopoverCoords(
-                                        rect,
-                                        188,
-                                        56,
-                                      ),
+                                      anchorRect: rectFromDOMRect(rect),
                                     })
                                   }
                                 }}
@@ -1127,23 +1149,23 @@ export function TableBlockView(props: NodeViewProps) {
 
       {/* Fixed Click-Outside Backdrop */}
       {anyMenuOpen && (
-        <div
-          className="fixed inset-0 z-40"
-          data-table-interactive=""
-          onClick={closeAllMenus}
-        />
+        <FloatingPortal>
+          <div
+            className="fixed inset-0 z-40"
+            data-table-interactive=""
+            onClick={closeAllMenus}
+          />
+        </FloatingPortal>
       )}
 
       {/* Table Options Popover */}
       {tableMenuAnchor && (
-        <div
-          data-table-interactive=""
-          style={{
-            top: `${tableMenuAnchor.top}px`,
-            left: `${tableMenuAnchor.left}px`,
-            width: '232px',
-          }}
-          className="fixed z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
+        <TableFloatingMenu
+          anchorRect={tableMenuAnchor}
+          align="start"
+          width={232}
+          fallbackHeight={260}
+          className="z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
         >
           <div className="space-y-1">
             <label
@@ -1273,19 +1295,17 @@ export function TableBlockView(props: NodeViewProps) {
               <span>Export CSV (.csv)</span>
             </button>
           </div>
-        </div>
+        </TableFloatingMenu>
       )}
 
       {/* Column Quick Menu */}
       {colMenuState && colMenuTarget && (
-        <div
-          data-table-interactive=""
-          style={{
-            top: `${colMenuState.coords.top}px`,
-            left: `${colMenuState.coords.left}px`,
-            width: '212px',
-          }}
-          className="fixed z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
+        <TableFloatingMenu
+          anchorRect={colMenuState.anchorRect}
+          align="end"
+          width={212}
+          fallbackHeight={260}
+          className="z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
         >
           <div className="space-y-1.5">
             <label className="flex items-center justify-between cursor-pointer font-medium">
@@ -1414,19 +1434,17 @@ export function TableBlockView(props: NodeViewProps) {
               <span>Delete column</span>
             </button>
           </div>
-        </div>
+        </TableFloatingMenu>
       )}
 
       {/* Row Quick Menu */}
       {rowMenuState && rowMenuTarget && (
-        <div
-          data-table-interactive=""
-          style={{
-            top: `${rowMenuState.coords.top}px`,
-            left: `${rowMenuState.coords.left}px`,
-            width: '200px',
-          }}
-          className="fixed z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
+        <TableFloatingMenu
+          anchorRect={rowMenuState.anchorRect}
+          align="start"
+          width={200}
+          fallbackHeight={200}
+          className="z-50 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg space-y-2.5 text-xs"
         >
           <label className="flex items-center justify-between cursor-pointer font-medium">
             <span>Row flashcards</span>
@@ -1496,19 +1514,17 @@ export function TableBlockView(props: NodeViewProps) {
               <span>Delete row</span>
             </button>
           </div>
-        </div>
+        </TableFloatingMenu>
       )}
 
       {/* Square Color Swatch Bar */}
       {cellColorMenu && cellColorRow && cellColorCol && (
-        <div
-          data-table-interactive=""
-          style={{
-            top: `${cellColorMenu.coords.top}px`,
-            left: `${cellColorMenu.coords.left}px`,
-            width: '188px',
-          }}
-          className="fixed z-50 rounded-lg border bg-popover p-2 text-popover-foreground shadow-lg flex items-center gap-1.5 flex-wrap"
+        <TableFloatingMenu
+          anchorRect={cellColorMenu.anchorRect}
+          align="end"
+          width={188}
+          fallbackHeight={56}
+          className="z-50 rounded-lg border bg-popover p-2 text-popover-foreground shadow-lg flex items-center gap-1.5 flex-wrap"
         >
           <button
             type="button"
@@ -1537,7 +1553,7 @@ export function TableBlockView(props: NodeViewProps) {
               )}
             />
           ))}
-        </div>
+        </TableFloatingMenu>
       )}
     </NodeViewWrapper>
   )

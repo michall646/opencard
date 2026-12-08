@@ -4,7 +4,6 @@ import type { Card, ExamPlan, Rem } from '@/types/domain'
 export interface UpcomingExamMatch {
   plan: ExamPlan
   daysLeft: number
-  isWorkspaceWide: boolean
 }
 
 export function getUpcomingExamsForRem(
@@ -16,27 +15,23 @@ export function getUpcomingExamsForRem(
   const matches: UpcomingExamMatch[] = []
 
   for (const plan of examPlans) {
-    if (!plan.isActive || plan.examDate <= now) continue
+    if (!plan.isActive || plan.examDate <= now || plan.scopeRemIds.length === 0) {
+      continue
+    }
 
-    const isWorkspaceWide = plan.scopeRemIds.length === 0
-    const inScope =
-      isWorkspaceWide ||
-      plan.scopeRemIds.some((scopeId) =>
-        collectSubtreeIds(allRems, scopeId).includes(remId),
-      )
+    const inScope = plan.scopeRemIds.some((scopeId) =>
+      collectSubtreeIds(allRems, scopeId).includes(remId),
+    )
 
     if (!inScope) continue
 
     const daysLeft = Math.max(1, Math.ceil((plan.examDate - now) / 86_400_000))
-    matches.push({ plan, daysLeft, isWorkspaceWide })
+    matches.push({ plan, daysLeft })
   }
 
   return matches.sort((a, b) => {
     if (a.plan.examDate !== b.plan.examDate) {
       return a.plan.examDate - b.plan.examDate
-    }
-    if (a.isWorkspaceWide !== b.isWorkspaceWide) {
-      return a.isWorkspaceWide ? 1 : -1
     }
     return a.plan.createdAt - b.plan.createdAt
   })

@@ -9,12 +9,14 @@ import {
   RefreshCw,
   Settings,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { SyncStatusBadge } from '@/components/SyncStatusBadge'
 import { Button } from '@/components/ui/button'
 import { formatRelativeTime } from '@/lib/docContext'
 import type { SupportedLocale } from '@/lib/settingsStore'
 import type { SyncProviderId } from '@/lib/sync/registry'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 
 export interface SyncPopoverStats {
@@ -68,14 +70,25 @@ export function SyncStatusPopover({
 }: SyncStatusPopoverProps) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const { floatingRef, style } = useFloatingPosition({
+    open,
+    anchorRef: containerRef,
+    preferredPlacement: 'bottom',
+    align: 'end',
+    offset: 8,
+    margin: 10,
+    fallbackWidth: 320,
+    fallbackHeight: 300,
+  })
 
   useEffect(() => {
     if (!open) return
 
     function handlePointerDown(e: MouseEvent) {
+      const target = e.target as Node
       if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current?.contains(target) &&
+        !floatingRef.current?.contains(target)
       ) {
         setOpen(false)
       }
@@ -93,7 +106,7 @@ export function SyncStatusPopover({
       document.removeEventListener('mousedown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open])
+  }, [open, floatingRef])
 
   const providerLabel = getProviderLabel(providerId)
   const pendingDisplay =
@@ -113,11 +126,14 @@ export function SyncStatusPopover({
       />
 
       {open && (
-        <div
-          role="dialog"
-          aria-label="Sync status"
-          className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover text-popover-foreground shadow-xl z-50 p-4 space-y-3"
-        >
+        <FloatingPortal>
+          <div
+            ref={floatingRef}
+            style={style}
+            role="dialog"
+            aria-label="Sync status"
+            className="w-80 rounded-xl border bg-popover text-popover-foreground shadow-xl z-50 p-4 space-y-3"
+          >
           {/* Header */}
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-0.5 min-w-0">
@@ -264,7 +280,8 @@ export function SyncStatusPopover({
               <ArrowRight className="size-3.5" />
             </Button>
           </div>
-        </div>
+          </div>
+        </FloatingPortal>
       )}
     </div>
   )

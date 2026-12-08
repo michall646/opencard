@@ -9,7 +9,11 @@ import {
 } from 'lucide-react'
 import { ExamIndicator } from '@/components/ExamIndicator'
 import { Button } from '@/components/ui/button'
-import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import {
+  getCardsInScope,
+  getScopeQueueStatus,
+  type QueueDeferralReason,
+} from '@/db/cardRepository'
 import { createRem, updateRemContent } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import { t } from '@/lib/i18n'
@@ -166,9 +170,9 @@ export function FolderView({
     return count
   }, [allCards, folderSubtreeIds])
 
-  const folderDueCards = useMemo(
+  const folderQueueStatus = useMemo(
     () =>
-      buildStudyQueue({
+      getScopeQueueStatus({
         allRems,
         allCards,
         scopeRemId: folder.id,
@@ -214,7 +218,14 @@ export function FolderView({
   const childSummaries = useMemo(() => {
     const map = new Map<
       string,
-      { docCount: number; totalCards: number; dueCount: number }
+      {
+        docCount: number
+        totalCards: number
+        dueCount: number
+        deferralReason: QueueDeferralReason
+        deferredByExamCount: number
+        deferredByDailyLimitCount: number
+      }
     >()
     for (const child of directChildren) {
       const subIds = collectSubtreeIds(allRems, child.id)
@@ -229,7 +240,7 @@ export function FolderView({
             ).length
           : 0
       const totalCards = getCardsInScope(allRems, allCards, [child.id]).length
-      const dueCount = buildStudyQueue({
+      const status = getScopeQueueStatus({
         allRems,
         allCards,
         scopeRemId: child.id,
@@ -242,9 +253,16 @@ export function FolderView({
         dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
         now,
-      }).length
+      })
 
-      map.set(child.id, { docCount, totalCards, dueCount })
+      map.set(child.id, {
+        docCount,
+        totalCards,
+        dueCount: status.dueCount,
+        deferralReason: status.deferralReason,
+        deferredByExamCount: status.deferredByExamCount,
+        deferredByDailyLimitCount: status.deferredByDailyLimitCount,
+      })
     }
     return map
   }, [
@@ -293,7 +311,10 @@ export function FolderView({
   }
 
   const totalCards = folderActiveCards.length
-  const dueCount = folderDueCards.length
+  const dueCount = folderQueueStatus.dueCount
+  const deferralReason = folderQueueStatus.deferralReason
+  const deferredByExamCount = folderQueueStatus.deferredByExamCount
+  const deferredByDailyLimitCount = folderQueueStatus.deferredByDailyLimitCount
 
   return (
     <main className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-24">
@@ -399,6 +420,34 @@ export function FolderView({
                   <span className="hidden sm:inline">
                     {dueCount} due · {totalCards}
                   </span>
+                </span>
+              </Button>
+            ) : deferralReason === 'exam_scheduled' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                title={`${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`}
+                onClick={() => onStudyScope(folder.id, true)}
+              >
+                <BookOpen className="size-3.5" />
+                <span>Scheduled</span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {deferredByExamCount} queued
+                </span>
+              </Button>
+            ) : deferralReason === 'daily_limit' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                title={`Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`}
+                onClick={() => onStudyScope(folder.id, true)}
+              >
+                <BookOpen className="size-3.5" />
+                <span>Daily limit</span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {deferredByDailyLimitCount} left
                 </span>
               </Button>
             ) : (
@@ -520,6 +569,9 @@ export function FolderView({
                   docCount: 0,
                   totalCards: 0,
                   dueCount: 0,
+                  deferralReason: 'caught_up' as const,
+                  deferredByExamCount: 0,
+                  deferredByDailyLimitCount: 0,
                 }
                 const isChildFolder = child.type === 'folder'
 
@@ -548,11 +600,21 @@ export function FolderView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {summary.dueCount > 0 && (
+                      {summary.dueCount > 0 ? (
                         <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums">
                           {summary.dueCount} due
                         </span>
-                      )}
+                      ) : summary.totalCards > 0 &&
+                        summary.deferralReason === 'exam_scheduled' ? (
+                        <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                          {summary.deferredByExamCount} queued
+                        </span>
+                      ) : summary.totalCards > 0 &&
+                        summary.deferralReason === 'daily_limit' ? (
+                        <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
+                          Daily limit
+                        </span>
+                      ) : null}
 
                       {summary.totalCards > 0 && (
                         <Button
