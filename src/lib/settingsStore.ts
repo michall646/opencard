@@ -2,6 +2,7 @@ export type ThemeMode = 'dark' | 'light' | 'system'
 export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
 export type OutlinerIndent = 'compact' | 'standard' | 'wide'
+export type BulletDotsMode = 'off' | 'nested' | 'always'
 export type SupportedLocale = 'en' | 'pl' | 'de' | 'es' | 'fr'
 export type ReviewOrder = 'due_oldest' | 'shortest_interval' | 'random'
 export type NewReviewMix = 'reviews_first' | 'new_first' | 'interleave'
@@ -37,6 +38,27 @@ export const OUTLINER_INDENT_VARS: Record<
     portalPl: '22px',
     label: 'Wide',
     description: 'Roomy nesting',
+  },
+}
+
+export const BULLET_DOTS_OPTIONS: Record<
+  BulletDotsMode,
+  {
+    label: string
+    description: string
+  }
+> = {
+  off: {
+    label: 'Off',
+    description: 'Hide all dots',
+  },
+  nested: {
+    label: 'Nested',
+    description: 'Indented only',
+  },
+  always: {
+    label: 'Always',
+    description: 'All text bullets',
   },
 }
 
@@ -84,6 +106,7 @@ export interface AppSettings {
     font: EditorFont
     density: EditorDensity
     indentWidth: OutlinerIndent
+    bulletDots: BulletDotsMode
   }
   scheduler: SchedulerSettings
   stats: StatsSettings
@@ -104,6 +127,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     font: 'sans',
     density: 'comfortable',
     indentWidth: 'standard',
+    bulletDots: 'nested',
   },
   scheduler: {
     requestRetention: 0.9,
@@ -283,6 +307,13 @@ function normalizeOutlinerIndent(value: unknown): OutlinerIndent {
   return DEFAULT_SETTINGS.appearance.indentWidth
 }
 
+function normalizeBulletDots(value: unknown): BulletDotsMode {
+  if (value === 'off' || value === 'nested' || value === 'always') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.bulletDots
+}
+
 export function applyOutlinerIndentCssVars(
   indentWidth: OutlinerIndent,
   root: HTMLElement | null =
@@ -308,6 +339,7 @@ export function loadAppSettings(): AppSettings {
         ...DEFAULT_SETTINGS.appearance,
         ...parsed.appearance,
         indentWidth: normalizeOutlinerIndent(parsed.appearance?.indentWidth),
+        bulletDots: normalizeBulletDots(parsed.appearance?.bulletDots),
       },
       scheduler: { ...DEFAULT_SETTINGS.scheduler, ...parsed.scheduler },
       stats: { ...DEFAULT_SETTINGS.stats, ...parsed.stats },

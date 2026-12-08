@@ -38,8 +38,10 @@ import {
 } from '@/lib/importWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
 import {
+  BULLET_DOTS_OPTIONS,
   OUTLINER_INDENT_VARS,
   type AppSettings,
+  type BulletDotsMode,
   type EditorDensity,
   type EditorFont,
   type OutlinerIndent,
@@ -547,6 +549,52 @@ export function SettingsModal({
                         </button>
                       )
                     })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Bullet Dots
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['off', 'nested', 'always'] as BulletDotsMode[]).map(
+                      (val) => {
+                        const option = BULLET_DOTS_OPTIONS[val]
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings({
+                                ...settings,
+                                appearance: {
+                                  ...settings.appearance,
+                                  bulletDots: val,
+                                },
+                              })
+                            }
+                            className={cn(
+                              'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
+                              settings.appearance.bulletDots === val
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'bg-background text-muted-foreground hover:bg-accent',
+                            )}
+                          >
+                            <span>{option.label}</span>
+                            <span
+                              className={cn(
+                                'text-[10px] font-normal',
+                                settings.appearance.bulletDots === val
+                                  ? 'text-primary-foreground/80'
+                                  : 'text-muted-foreground/80',
+                              )}
+                            >
+                              {option.description}
+                            </span>
+                          </button>
+                        )
+                      },
+                    )}
                   </div>
                 </div>
               </div>
