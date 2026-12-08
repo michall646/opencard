@@ -12,6 +12,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { triggerFileDownload } from '@/lib/exportWorkspace'
 import {
+  DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL,
+  DEFAULT_GITHUB_COMMIT_AUTHOR_NAME,
   loadGitHubConfig,
   saveGitHubConfig,
   testGitHubConnection,
@@ -337,6 +339,72 @@ export function SyncSettingsPanel({
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
+
+          <div className="rounded-lg border bg-card/40 p-3 space-y-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(ghConfig.excludeFromContributionStats)}
+                onChange={(e) =>
+                  setGhConfig((p) => ({
+                    ...p,
+                    excludeFromContributionStats: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 size-4 rounded border-input accent-primary cursor-pointer"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-xs font-medium text-foreground">
+                  Exclude sync commits from GitHub contribution stats
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  Authors sync commits with an email not linked to your GitHub
+                  account so frequent note syncs don&apos;t clutter your profile
+                  contribution graph.
+                </span>
+              </span>
+            </label>
+
+            {ghConfig.excludeFromContributionStats && (
+              <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Commit Author Name (optional)
+                  </span>
+                  <input
+                    type="text"
+                    value={ghConfig.commitAuthorName ?? ''}
+                    onChange={(e) =>
+                      setGhConfig((p) => ({
+                        ...p,
+                        commitAuthorName: e.target.value,
+                      }))
+                    }
+                    placeholder={DEFAULT_GITHUB_COMMIT_AUTHOR_NAME}
+                    className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Commit Author Email (optional)
+                  </span>
+                  <input
+                    type="email"
+                    value={ghConfig.commitAuthorEmail ?? ''}
+                    onChange={(e) =>
+                      setGhConfig((p) => ({
+                        ...p,
+                        commitAuthorEmail: e.target.value,
+                      }))
+                    }
+                    placeholder={DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL}
+                    className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
 
           {testResult && (
             <div className="flex items-center gap-1.5 text-xs text-emerald-500">

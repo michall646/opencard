@@ -21,6 +21,23 @@ export interface GitHubSyncConfig {
   branch: string
   path: string
   token: string
+  excludeFromContributionStats?: boolean
+  commitAuthorName?: string
+  commitAuthorEmail?: string
+}
+
+export const DEFAULT_GITHUB_COMMIT_AUTHOR_NAME = 'openCard Sync'
+export const DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL =
+  'opencard-sync@users.noreply.local'
+
+export function resolveGitHubCommitAuthor(
+  cfg: GitHubSyncConfig,
+): { name: string; email: string } | null {
+  if (!cfg.excludeFromContributionStats) return null
+  return {
+    name: cfg.commitAuthorName?.trim() || DEFAULT_GITHUB_COMMIT_AUTHOR_NAME,
+    email: cfg.commitAuthorEmail?.trim() || DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL,
+  }
 }
 
 interface GitHubDeltaState {
@@ -52,6 +69,9 @@ export function loadGitHubConfig(): GitHubSyncConfig {
         branch: 'main',
         path: 'opencard-sync.json',
         token: '',
+        excludeFromContributionStats: false,
+        commitAuthorName: '',
+        commitAuthorEmail: '',
       }
     }
     const parsed = JSON.parse(raw) as Partial<GitHubSyncConfig>
@@ -61,6 +81,11 @@ export function loadGitHubConfig(): GitHubSyncConfig {
       branch: parsed.branch?.trim() || 'main',
       path: parsed.path?.trim() || 'opencard-sync.json',
       token: parsed.token?.trim() ?? '',
+      excludeFromContributionStats: Boolean(
+        parsed.excludeFromContributionStats,
+      ),
+      commitAuthorName: parsed.commitAuthorName?.trim() ?? '',
+      commitAuthorEmail: parsed.commitAuthorEmail?.trim() ?? '',
     }
   } catch {
     return {
@@ -69,6 +94,9 @@ export function loadGitHubConfig(): GitHubSyncConfig {
       branch: 'main',
       path: 'opencard-sync.json',
       token: '',
+      excludeFromContributionStats: false,
+      commitAuthorName: '',
+      commitAuthorEmail: '',
     }
   }
 }
@@ -294,6 +322,10 @@ async function putGitHubFile(params: {
     content: encodeUtf8Base64(params.content),
     branch: params.cfg.branch,
   }
+  const author = resolveGitHubCommitAuthor(params.cfg)
+  if (author) {
+    body.author = author
+  }
   if (params.expectedBlobSha) {
     body.sha = params.expectedBlobSha
   }
@@ -394,14 +426,20 @@ async function tryCompactGitHubDeltas(params: {
   const treeData = (await treeRes.json()) as { sha?: string }
   if (!treeData.sha) return null
 
+  const commitBody: Record<string, unknown> = {
+    message: `chore(sync): compact ${params.deltaPathsToRemove.length} openCard deltas`,
+    tree: treeData.sha,
+    parents: [params.headCommitSha],
+  }
+  const author = resolveGitHubCommitAuthor(params.cfg)
+  if (author) {
+    commitBody.author = author
+  }
+
   const commitRes = await fetch(`${baseUrl}/git/commits`, {
     method: 'POST',
     headers: jsonHeaders,
-    body: JSON.stringify({
-      message: `chore(sync): compact ${params.deltaPathsToRemove.length} openCard deltas`,
-      tree: treeData.sha,
-      parents: [params.headCommitSha],
-    }),
+    body: JSON.stringify(commitBody),
   })
   if (!commitRes.ok) return null
   const commitData = (await commitRes.json()) as { sha?: string }
