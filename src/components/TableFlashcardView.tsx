@@ -58,11 +58,15 @@ export function TableFlashcardView({
             />
           </div>
         ) : (
-          <div className="flex flex-wrap items-baseline gap-2">
+          <div className={cn('flex flex-wrap items-center', compact ? 'gap-2' : 'gap-2.5')}>
             <FormattedText text={meta.rowHeader} interactive={false} />
-            <span className="text-muted-foreground/60 text-sm font-normal">
-              ·
-            </span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'inline-block rounded-full bg-muted-foreground/80 shrink-0',
+                compact ? 'size-1.5' : 'size-2',
+              )}
+            />
             <span className="text-muted-foreground font-medium">
               {meta.columnHeader}
             </span>
