@@ -77,6 +77,13 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
     keywords: ['image', 'img', 'photo', 'picture', 'diagram', 'upload'],
   },
   {
+    id: 'table',
+    label: 'Table (FSRS)',
+    description: 'Insert customizable spaced-repetition table',
+    category: 'Blocks',
+    keywords: ['table', 'grid', 'matrix', 'spreadsheet', 'columns', 'fsrs'],
+  },
+  {
     id: 'divider',
     label: 'Divider',
     description: 'Horizontal rule (---)',

@@ -1422,6 +1422,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
     list: 0,
     ordered_list: 0,
     image_occlusion: 0,
+    table: 0,
   }
   const directionCounts: Record<CardDirection, number> = {
     forward: 0,
@@ -1549,6 +1550,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       ['list', 'List'],
       ['ordered_list', 'Ordered List'],
       ['image_occlusion', 'Image Occlusion'],
+      ['table', 'Table'],
     ] as Array<[CardType, string]>
   ).map(([type, label]) => ({
     type,

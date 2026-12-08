@@ -100,6 +100,22 @@ export function collectReferencedMediaIds(
     for (const id of extractMediaAssetIds(rem.content ?? '')) {
       ids.add(id)
     }
+    if (rem.table) {
+      for (const row of rem.table.rows) {
+        if (row.label) {
+          for (const id of extractMediaAssetIds(row.label)) {
+            ids.add(id)
+          }
+        }
+        for (const col of rem.table.columns) {
+          const val = row.cells[col.id]?.value ?? ''
+          if (!val) continue
+          for (const id of extractMediaAssetIds(val)) {
+            ids.add(id)
+          }
+        }
+      }
+    }
     const occlusionSrc = (
       rem as Rem & { occlusion?: { imageSrc?: string } | null }
     ).occlusion?.imageSrc

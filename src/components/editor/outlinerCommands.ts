@@ -498,7 +498,8 @@ export function splitRemBlockOnEnter(editor: Editor): boolean {
     bodyNode.type.name === 'portalBlock' ||
     bodyNode.type.name === 'horizontalRule' ||
     bodyNode.type.name === 'mathBlock' ||
-    bodyNode.type.name === 'imageBlock'
+    bodyNode.type.name === 'imageBlock' ||
+    bodyNode.type.name === 'tableBlock'
   ) {
     const newRem = remBlock.create(
       { id: newId(), collapsed: false, highlightColor: null },
@@ -705,7 +706,8 @@ export function backspaceInRemBlock(editor: Editor): boolean {
   if (
     bodyNode.type.name === 'horizontalRule' ||
     bodyNode.type.name === 'mathBlock' ||
-    bodyNode.type.name === 'imageBlock'
+    bodyNode.type.name === 'imageBlock' ||
+    bodyNode.type.name === 'tableBlock'
   ) {
     const tr = state.tr.replaceWith(
       bodyPos,
@@ -1217,6 +1219,69 @@ export function insertNewBlockBelow(
   editor.view.dispatch(tr.scrollIntoView())
   editor.commands.focus()
   return freshId
+}
+
+export function ensureEmptyBlockAfter(editor: Editor, remId: string): void {
+  const found = findRemBlockById(editor.state.doc, remId)
+  if (!found) return
+  const $pos = editor.state.doc.resolve(found.pos)
+  const afterPos = found.pos + found.node.nodeSize
+  if (afterPos < $pos.end()) return
+
+  const { remBlock, paragraph } = editor.schema.nodes
+  const newRem = remBlock.create(
+    { id: newId(), collapsed: false, highlightColor: null },
+    [paragraph.create()],
+  )
+  editor.view.dispatch(editor.state.tr.insert(afterPos, newRem))
+}
+
+export function focusOrInsertBlockBelow(editor: Editor, remId: string): void {
+  const found = findRemBlockById(editor.state.doc, remId)
+  if (!found) return
+  const $pos = editor.state.doc.resolve(found.pos)
+  const afterPos = found.pos + found.node.nodeSize
+  if (afterPos < $pos.end()) {
+    const nextNode = editor.state.doc.nodeAt(afterPos)
+    const nextBody = nextNode?.firstChild
+    if (nextNode?.type.name === 'remBlock' && nextBody?.isTextblock) {
+      const tr = editor.state.tr.setSelection(
+        TextSelection.near(editor.state.doc.resolve(afterPos + 2), 1),
+      )
+      editor.view.dispatch(tr.scrollIntoView())
+      editor.commands.focus()
+      return
+    }
+  }
+  insertNewBlockBelow(editor, remId)
+}
+
+export function focusOrAppendTrailingBlock(editor: Editor): void {
+  const { doc, schema } = editor.state
+  const lastChild = doc.lastChild
+  if (
+    lastChild &&
+    lastChild.type.name === 'remBlock' &&
+    lastChild.childCount === 1 &&
+    lastChild.firstChild?.type.name === 'paragraph' &&
+    lastChild.firstChild.content.size === 0
+  ) {
+    const caretPos = doc.content.size - lastChild.nodeSize + 2
+    const tr = editor.state.tr.setSelection(TextSelection.create(doc, caretPos))
+    editor.view.dispatch(tr.scrollIntoView())
+    editor.commands.focus()
+    return
+  }
+
+  const newRem = schema.nodes.remBlock.create(
+    { id: newId(), collapsed: false, highlightColor: null },
+    [schema.nodes.paragraph.create()],
+  )
+  const insertPos = doc.content.size
+  const tr = editor.state.tr.insert(insertPos, newRem)
+  tr.setSelection(TextSelection.create(tr.doc, insertPos + 2))
+  editor.view.dispatch(tr.scrollIntoView())
+  editor.commands.focus()
 }
 
 export function clearBlocksFormatting(

@@ -498,6 +498,7 @@ export function RemBlockView(props: NodeViewProps) {
   const highlightColor =
     (props.node.attrs.highlightColor as HighlightColor | null | undefined) ??
     null
+  const isTableBlock = props.node.firstChild?.type.name === 'tableBlock'
   const hasChildren =
     props.node.childCount > 1 && props.node.lastChild?.type.name === 'remGroup'
   const isDraggingSelf = Boolean(id && host.draggingRemId === id)
@@ -676,6 +677,8 @@ export function RemBlockView(props: NodeViewProps) {
             >
               {orderedIndex}.
             </button>
+          ) : isTableBlock ? (
+            <span className="w-2 shrink-0" aria-hidden="true" />
           ) : (
             <button
               type="button"

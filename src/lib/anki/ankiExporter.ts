@@ -196,6 +196,44 @@ export function exportCardsToAnkiDelimited(params: {
       )
       cardCount += forward && reverse ? 2 : structuredCards.length
     }
+
+    const tableCards = exportable.filter((c) => c.cardType === 'table')
+    if (tableCards.length > 0) {
+      const groupedByStableBase = new Map<string, Card[]>()
+      for (const tc of tableCards) {
+        const key = tc.tableMeta
+          ? `${tc.tableMeta.rowId}:${tc.tableMeta.columnId}`
+          : tc.id
+        const list = groupedByStableBase.get(key) ?? []
+        list.push(tc)
+        groupedByStableBase.set(key, list)
+      }
+      for (const group of groupedByStableBase.values()) {
+        const fwd = group.find((c) => c.direction === 'forward')
+        const rev = group.find((c) => c.direction === 'reverse')
+        if (fwd && rev) {
+          pushRow(
+            'Basic (and reversed card)',
+            deck,
+            convertOpenCardMathToAnki(fwd.prompt),
+            convertOpenCardMathToAnki(fwd.answer),
+            tags,
+          )
+          cardCount += 2
+        } else {
+          for (const card of group) {
+            pushRow(
+              'Basic',
+              deck,
+              convertOpenCardMathToAnki(card.prompt),
+              convertOpenCardMathToAnki(card.answer),
+              tags,
+            )
+            cardCount += 1
+          }
+        }
+      }
+    }
   }
 
   return {

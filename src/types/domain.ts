@@ -7,6 +7,86 @@ export type CardType =
   | 'ordered_list'
   | 'cloze'
   | 'image_occlusion'
+  | 'table'
+
+export type TableColumnType =
+  | 'text'
+  | 'select'
+  | 'multi_select'
+  | 'checkbox'
+  | 'number'
+  | 'link'
+
+export type TableColumnAlign = 'left' | 'center' | 'right'
+
+export type TableCardPattern = 'key_to_cell' | 'cell_cloze'
+
+export type TableDensity = 'compact' | 'comfortable'
+
+export interface TableColumn {
+  id: string
+  title: string
+  type: TableColumnType
+  align: TableColumnAlign
+  width: number
+  color?: HighlightColor | null
+  hidden?: boolean
+  srEnabled: boolean
+  srDirection: CardDirection
+  srPattern: TableCardPattern
+  options?: string[]
+}
+
+export interface TableCell {
+  value: string
+  color?: HighlightColor | null
+  excludeCard?: boolean
+}
+
+export interface TableRow {
+  id: string
+  label: string
+  cells: Record<string, TableCell>
+  color?: HighlightColor | null
+  hidden?: boolean
+  excludeCards?: boolean
+}
+
+export interface RemTableData {
+  title: string
+  rowHeaderLabel: string
+  rowHeaderWidth: number
+  columns: TableColumn[]
+  rows: TableRow[]
+  showHeaderRow: boolean
+  highlightRowHeaders: boolean
+  density: TableDensity
+  /** @deprecated Migrated into TableRow.label by normalizeTableData */
+  keyColumnId?: string
+  /** @deprecated Migrated into highlightRowHeaders by normalizeTableData */
+  highlightKeyColumn?: boolean
+}
+
+export interface CardTablePreviewCell {
+  columnId: string
+  columnHeader: string
+  value: string
+  isTarget: boolean
+  isKey: boolean
+}
+
+export interface CardTableMeta {
+  tableTitle: string
+  rowId: string
+  columnId: string
+  keyColumnId: string
+  rowHeader: string
+  columnHeader: string
+  keyColumnHeader: string
+  pattern: TableCardPattern
+  rowPreview: CardTablePreviewCell[]
+  columnDistractors: string[]
+}
 
 export interface StructuredCardItem {
   remId: string
@@ -81,6 +161,7 @@ export interface Rem {
   tags: string[]
   highlightColor?: HighlightColor | null
   occlusion?: ImageOcclusionData | null
+  table?: RemTableData | null
   createdAt: number
   updatedHlc: string
   deletedAt: number | null
@@ -101,8 +182,10 @@ export interface Card {
   clozeIndex: number | null
   prompt: string
   answer: string
+  stableKey?: string | null
   items?: StructuredCardItem[] | null
   occlusion?: CardOcclusionMeta | null
+  tableMeta?: CardTableMeta | null
   fsrsState: FsrsCardState
   stability: number
   difficulty: number

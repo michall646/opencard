@@ -20,6 +20,7 @@ import {
 import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { StructuredCardList } from '@/components/StructuredCardList'
+import { TableFlashcardView } from '@/components/TableFlashcardView'
 import { Button } from '@/components/ui/button'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
@@ -950,7 +951,14 @@ export function ExamView({
               </div>
 
               <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
-                {currentItemCard?.cardType === 'image_occlusion' &&
+                {currentItemCard?.cardType === 'table' &&
+                currentItemCard.tableMeta ? (
+                  <TableFlashcardView
+                    card={currentItemCard}
+                    revealed={recallRevealed || currentItem.mode !== 'recall'}
+                    compact={currentItem.mode !== 'recall'}
+                  />
+                ) : currentItemCard?.cardType === 'image_occlusion' &&
                 currentItemCard.occlusion ? (
                   <div className="flex justify-center">
                     <ImageOcclusionCanvas
@@ -1092,22 +1100,27 @@ export function ExamView({
                       )
                     ) : (
                       <>
-                        <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
-                          {currentItemCard &&
-                          isChildCardType(currentItemCard.cardType) &&
-                          currentItemCard.direction === 'forward' ? (
-                            <StructuredCardList
-                              items={currentItemCard.items}
-                              fallbackText={currentItem.expectedAnswer}
-                              variant={currentItemCard.cardType}
-                            />
-                          ) : (
-                            <FormattedText
-                              text={currentItem.expectedAnswer}
-                              interactive={false}
-                            />
-                          )}
-                        </div>
+                        {!(
+                          currentItemCard?.cardType === 'table' &&
+                          currentItemCard.tableMeta
+                        ) && (
+                          <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
+                            {currentItemCard &&
+                            isChildCardType(currentItemCard.cardType) &&
+                            currentItemCard.direction === 'forward' ? (
+                              <StructuredCardList
+                                items={currentItemCard.items}
+                                fallbackText={currentItem.expectedAnswer}
+                                variant={currentItemCard.cardType}
+                              />
+                            ) : (
+                              <FormattedText
+                                text={currentItem.expectedAnswer}
+                                interactive={false}
+                              />
+                            )}
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-2">
                           <Button
                             variant="outline"
@@ -1276,6 +1289,13 @@ export function ExamView({
                           compact
                         />
                       )}
+                    {itemCard?.cardType === 'table' && itemCard.tableMeta && (
+                      <TableFlashcardView
+                        card={itemCard}
+                        revealed
+                        compact
+                      />
+                    )}
                     <div className="text-xs text-muted-foreground space-y-1">
                       <span>Expected: </span>
                       {itemCard &&

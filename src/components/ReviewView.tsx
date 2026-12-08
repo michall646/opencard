@@ -16,6 +16,7 @@ import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
 import { StructuredCardList } from '@/components/StructuredCardList'
+import { TableFlashcardView } from '@/components/TableFlashcardView'
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
@@ -23,7 +24,8 @@ import {
   recordCardReview,
   undoCardReview,
 } from '@/db/cardRepository'
-import { updateRemContent } from '@/db/remRepository'
+import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
+import { updateRemContent, updateTableCellValue } from '@/db/remRepository'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
@@ -84,9 +86,13 @@ function formatCardTypeLabel(card: Card): string {
     list: 'List',
     ordered_list: 'Ordered List',
     image_occlusion: 'Occlusion',
+    table: 'Table',
   }
   const base = labels[card.cardType] ?? card.cardType
-  if (isChildCardType(card.cardType) && card.direction === 'reverse') {
+  if (
+    (isChildCardType(card.cardType) || card.cardType === 'table') &&
+    card.direction === 'reverse'
+  ) {
     return `${base} · Reverse`
   }
   return base
@@ -206,6 +212,7 @@ export function ReviewView({
   const [peekAllMasks, setPeekAllMasks] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
+  const [tableCellDraft, setTableCellDraft] = useState('')
   const [childDrafts, setChildDrafts] = useState<
     Array<StructuredCardItem & { originalText: string }>
   >([])
@@ -674,7 +681,21 @@ export function ReviewView({
 
   const openInPlaceEditor = useCallback(() => {
     setEditDraft(currentRem?.content ?? '')
-    if (currentCard && isChildCardType(currentCard.cardType)) {
+    if (
+      currentCard?.cardType === 'table' &&
+      currentCard.tableMeta &&
+      currentRem?.table
+    ) {
+      const row = currentRem.table.rows.find(
+        (r) => r.id === currentCard.tableMeta!.rowId,
+      )
+      setTableCellDraft(
+        currentCard.direction === 'reverse'
+          ? (row?.label ?? currentCard.answer)
+          : (row?.cells[currentCard.tableMeta.columnId]?.value ?? currentCard.answer),
+      )
+      setChildDrafts([])
+    } else if (currentCard && isChildCardType(currentCard.cardType)) {
       const items = collectEditableChildBullets(allRems, currentCard.remId)
       setChildDrafts(items.map((item) => ({ ...item, originalText: item.text })))
     } else {
@@ -685,6 +706,25 @@ export function ReviewView({
 
   const handleSaveEdit = useCallback(async () => {
     if (!currentRem) return
+    if (
+      currentCard?.cardType === 'table' &&
+      currentCard.tableMeta &&
+      currentRem.table
+    ) {
+      const targetColId =
+        currentCard.direction === 'reverse'
+          ? TABLE_ROW_LABEL_COL_ID
+          : currentCard.tableMeta.columnId
+      await updateTableCellValue(
+        currentRem.id,
+        currentCard.tableMeta.rowId,
+        targetColId,
+        tableCellDraft,
+      )
+      setEditing(false)
+      showToast('Table cell saved')
+      return
+    }
     if (editDraft !== currentRem.content) {
       await updateRemContent(currentRem.id, editDraft)
     }
@@ -696,11 +736,16 @@ export function ReviewView({
     setEditing(false)
     setChildDrafts([])
     showToast('Bullet saved')
-  }, [currentRem, editDraft, childDrafts, showToast])
+  }, [currentRem, currentCard, tableCellDraft, editDraft, childDrafts, showToast])
 
   const editHasCardSyntax = useMemo(() => {
     if (!currentCard) return true
-    if (currentCard.cardType === 'image_occlusion') return true
+    if (
+      currentCard.cardType === 'image_occlusion' ||
+      currentCard.cardType === 'table'
+    ) {
+      return true
+    }
     const trimmed = editDraft.trim()
     if (!trimmed) return false
     if (currentCard.cardType === 'cloze') {
@@ -1073,6 +1118,59 @@ export function ReviewView({
 
                 {/* Edit in place or Card Prompt/Answer */}
                 {editing ? (
+                  currentCard.cardType === 'table' && currentCard.tableMeta ? (
+                    <div className="space-y-3">
+                      <div className="text-xs font-medium text-muted-foreground">
+                        {currentCard.direction === 'reverse' ? (
+                          <>
+                            Editing row label for{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.rowHeader}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            Editing{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.columnHeader}
+                            </span>{' '}
+                            for{' '}
+                            <span className="text-foreground font-semibold">
+                              {currentCard.tableMeta.rowHeader}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <input
+                        autoFocus
+                        value={tableCellDraft}
+                        onChange={(e) => setTableCellDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault()
+                            void handleSaveEdit()
+                          }
+                        }}
+                        aria-label="Edit table cell value"
+                        className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditing(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => void handleSaveEdit()}
+                        >
+                          Save Cell
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="space-y-3">
                     <textarea
                       autoFocus
@@ -1165,9 +1263,16 @@ export function ReviewView({
                       </div>
                     </div>
                   </div>
+                  )
                 ) : (
                   <div className="space-y-5 sm:space-y-6">
-                    {currentCard.cardType === 'image_occlusion' &&
+                    {currentCard.cardType === 'table' &&
+                    currentCard.tableMeta ? (
+                      <TableFlashcardView
+                        card={currentCard}
+                        revealed={revealed}
+                      />
+                    ) : currentCard.cardType === 'image_occlusion' &&
                     currentCard.occlusion ? (
                       <div className="space-y-4">
                         <div className="flex justify-center">

@@ -54,10 +54,12 @@ import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 function cardSpecKey(spec: {
+  stableKey?: string | null
   cardType: string
   direction: string
   clozeIndex: number | null
 }): string {
+  if (spec.stableKey) return spec.stableKey
   return `${spec.cardType}:${spec.direction}:${spec.clozeIndex ?? 'none'}`
 }
 
@@ -214,6 +216,8 @@ export async function syncCardsForRem(remId: string): Promise<void> {
       }
       const nextOcclusion = spec.occlusion ?? null
       const nextItems = spec.items ?? null
+      const nextTableMeta = spec.tableMeta ?? null
+      const nextStableKey = spec.stableKey ?? null
 
       if (existing) {
         matchedIds.add(existing.id)
@@ -223,20 +227,27 @@ export async function syncCardsForRem(remId: string): Promise<void> {
         const itemsChanged =
           JSON.stringify(existing.items ?? null) !==
           JSON.stringify(nextItems)
+        const tableMetaChanged =
+          JSON.stringify(existing.tableMeta ?? null) !==
+          JSON.stringify(nextTableMeta)
         if (
           existing.cardType !== spec.cardType ||
           existing.prompt !== spec.prompt ||
           existing.answer !== spec.answer ||
+          (existing.stableKey ?? null) !== nextStableKey ||
           occlusionChanged ||
           itemsChanged ||
+          tableMetaChanged ||
           existing.deletedAt !== null
         ) {
           await db.cards.update(existing.id, {
             cardType: spec.cardType,
             prompt: spec.prompt,
             answer: spec.answer,
+            stableKey: nextStableKey,
             items: nextItems,
             occlusion: nextOcclusion,
+            tableMeta: nextTableMeta,
             deletedAt: null,
             updatedHlc: hlc,
           })
@@ -251,8 +262,10 @@ export async function syncCardsForRem(remId: string): Promise<void> {
           clozeIndex: spec.clozeIndex,
           prompt: spec.prompt,
           answer: spec.answer,
+          ...(nextStableKey ? { stableKey: nextStableKey } : {}),
           ...(nextItems ? { items: nextItems } : {}),
           ...(nextOcclusion ? { occlusion: nextOcclusion } : {}),
+          ...(nextTableMeta ? { tableMeta: nextTableMeta } : {}),
           ...initial,
           suspended: preserveSuspended,
           updatedHlc: hlc,
