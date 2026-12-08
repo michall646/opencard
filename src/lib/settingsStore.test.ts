@@ -8,12 +8,15 @@ import {
 } from '@/lib/fsrsEngine'
 import { LOCALE_OPTIONS, t } from '@/lib/i18n'
 import {
+  applyOutlinerIndentCssVars,
   DEFAULT_SETTINGS,
   formatStepsSummary,
   inspectCustomWeights,
   loadAppSettings,
+  OUTLINER_INDENT_VARS,
   parseCustomWeights,
   parseStepUnits,
+  saveAppSettings,
 } from '@/lib/settingsStore'
 import type { Card, Rem, ReviewLog } from '@/types/domain'
 
@@ -383,5 +386,101 @@ describe('settings, i18n & precision scheduler', () => {
     })
 
     expect(queue2.map((c) => c.id)).toEqual(['c-due-review', 'c-due-new-1'])
+  })
+
+  it('loads, saves, and applies outliner indentation width with backward-compatible defaults', () => {
+    const originalStorage = (globalThis as { localStorage?: Storage })
+      .localStorage
+    const store = new Map<string, string>()
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      },
+      key: () => null,
+      length: 0,
+    } as Storage
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: mockStorage,
+      configurable: true,
+    })
+
+    try {
+      // Legacy appearance settings without indentWidth -> defaults to 'standard'
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: { theme: 'light', font: 'serif', density: 'compact' },
+        }),
+      )
+      const legacy = loadAppSettings()
+      expect(legacy.appearance.indentWidth).toBe('standard')
+      expect(legacy.appearance.font).toBe('serif')
+
+      // Invalid stored indentWidth -> falls back safely to 'standard'
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: { indentWidth: 'huge' },
+        }),
+      )
+      expect(loadAppSettings().appearance.indentWidth).toBe('standard')
+
+      // Save & reload 'compact' and 'wide'
+      saveAppSettings({
+        ...DEFAULT_SETTINGS,
+        appearance: { ...DEFAULT_SETTINGS.appearance, indentWidth: 'compact' },
+      })
+      expect(loadAppSettings().appearance.indentWidth).toBe('compact')
+
+      saveAppSettings({
+        ...DEFAULT_SETTINGS,
+        appearance: { ...DEFAULT_SETTINGS.appearance, indentWidth: 'wide' },
+      })
+      expect(loadAppSettings().appearance.indentWidth).toBe('wide')
+
+      // Applying CSS custom properties writes expected tokens
+      const props = new Map<string, string>()
+      const fakeRoot = {
+        style: {
+          setProperty: (name: string, val: string) => {
+            props.set(name, val)
+          },
+        },
+      } as unknown as HTMLElement
+
+      applyOutlinerIndentCssVars('compact', fakeRoot)
+      expect(props.get('--rem-indent-ml')).toBe(
+        OUTLINER_INDENT_VARS.compact.remMl,
+      )
+      expect(props.get('--rem-indent-pl')).toBe(
+        OUTLINER_INDENT_VARS.compact.remPl,
+      )
+      expect(props.get('--rem-portal-indent-pl')).toBe(
+        OUTLINER_INDENT_VARS.compact.portalPl,
+      )
+
+      applyOutlinerIndentCssVars('wide', fakeRoot)
+      expect(props.get('--rem-indent-pl')).toBe(OUTLINER_INDENT_VARS.wide.remPl)
+      expect(props.get('--rem-portal-indent-pl')).toBe(
+        OUTLINER_INDENT_VARS.wide.portalPl,
+      )
+    } finally {
+      if (originalStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        })
+      }
+    }
   })
 })

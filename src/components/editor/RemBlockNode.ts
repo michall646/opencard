@@ -33,7 +33,7 @@ export const RemGroupNode = Node.create({
       mergeAttributes(HTMLAttributes, {
         'data-rem-group': '',
         class:
-          'ml-5 pl-3 border-l border-border/50 hover:border-primary/40 transition-colors',
+          'border-l border-border/50 hover:border-primary/40 transition-colors',
       }),
       0,
     ]

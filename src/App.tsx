@@ -35,6 +35,7 @@ import { useLiveQuery, useLiveQueryWithStatus } from '@/db/useLiveQuery'
 import { formatHashRoute, parseHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
 import {
+  applyOutlinerIndentCssVars,
   loadAppSettings,
   resolveIsDark,
   saveAppSettings,
@@ -254,6 +255,7 @@ export function App() {
     saveAppSettings(settings)
     document.documentElement.classList.toggle('dark', isDark)
     document.documentElement.lang = settings.language
+    applyOutlinerIndentCssVars(settings.appearance.indentWidth)
   }, [settings, isDark])
 
   const handleRunSync = useCallback(
