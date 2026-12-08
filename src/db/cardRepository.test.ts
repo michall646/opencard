@@ -22,7 +22,27 @@ vi.mock('@/db/database', () => ({
             [...cardStore.values()].filter(
               (c) => (field === 'remId' ? c.remId === val : false),
             ),
+          modify: async (fn: (card: Card) => void) => {
+            for (const [id, card] of cardStore.entries()) {
+              if (field === 'remId' && card.remId === val) {
+                const clone = { ...card }
+                fn(clone)
+                cardStore.set(id, clone)
+              }
+            }
+          },
         }),
+      }),
+      filter: (pred: (c: Card) => boolean) => ({
+        modify: async (fn: (card: Card) => void) => {
+          for (const [id, card] of cardStore.entries()) {
+            if (pred(card)) {
+              const clone = { ...card }
+              fn(clone)
+              cardStore.set(id, clone)
+            }
+          }
+        },
       }),
       add: async (card: Card) => {
         cardStore.set(card.id, card)
@@ -38,6 +58,8 @@ vi.mock('@/db/database', () => ({
 import {
   buildStudyQueue,
   getCardsForTag,
+  setCardsSuspendedByIds,
+  setOcclusionGroupsSuspended,
   syncCardsForRem,
 } from '@/db/cardRepository'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
@@ -187,6 +209,107 @@ describe('tag-scoped cards & study queue', () => {
         now: Date.now() + 1_000_000,
       })
       expect(queueWithBury).toHaveLength(1)
+    })
+
+    it('disables individual or all occlusion groups without deleting masks or losing FSRS progress and preserves state across mask edits', async () => {
+      const rem: Rem = makeRem({
+        id: 'img-rem-suspend',
+        parentId: 'doc1',
+        content: '![Anatomy](media:m2)',
+        occlusion: {
+          imageSrc: 'media:m2',
+          imageAlt: 'Anatomy',
+          mode: 'hide_all_guess_one',
+          masks: [
+            { id: 'm1', groupIndex: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.2, label: 'A' },
+            { id: 'm2', groupIndex: 2, x: 0.4, y: 0.4, width: 0.2, height: 0.2, label: 'B' },
+            { id: 'm3', groupIndex: 3, x: 0.7, y: 0.7, width: 0.2, height: 0.2, label: 'C' },
+          ],
+        },
+      })
+      remStore.set(rem.id, rem)
+
+      await syncCardsForRem(rem.id)
+      const initial = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(initial).toHaveLength(3)
+
+      // Give group c2 FSRS review progress
+      cardStore.set(initial[1].id, {
+        ...initial[1],
+        reps: 5,
+        stability: 14,
+        fsrsState: 'review',
+      })
+
+      // Disable group c2 only via setOcclusionGroupsSuspended
+      await setOcclusionGroupsSuspended(rem.id, [2])
+      let cards = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(cards.map((c) => c.suspended)).toEqual([false, true, false])
+      expect(cards[1].reps).toBe(5)
+      expect(cards[1].stability).toBe(14)
+
+      // Disabled c2 is excluded from study queue (with burySiblings: false, only c1 and c3 are queued)
+      const queue = buildStudyQueue({
+        allRems: [rem],
+        allCards: cards,
+        burySiblings: false,
+        now: Date.now() + 1_000_000,
+      })
+      expect(queue.map((c) => c.clozeIndex)).toEqual([1, 3])
+
+      // Edit mask geometry on c1 and sync -> c2 stays disabled with FSRS intact
+      remStore.set(rem.id, {
+        ...rem,
+        occlusion: {
+          ...rem.occlusion!,
+          masks: [
+            { id: 'm1', groupIndex: 1, x: 0.12, y: 0.12, width: 0.22, height: 0.2, label: 'A2' },
+            { id: 'm2', groupIndex: 2, x: 0.4, y: 0.4, width: 0.2, height: 0.2, label: 'B' },
+            { id: 'm3', groupIndex: 3, x: 0.7, y: 0.7, width: 0.2, height: 0.2, label: 'C' },
+          ],
+        },
+      })
+      await syncCardsForRem(rem.id)
+      cards = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(cards.map((c) => c.suspended)).toEqual([false, true, false])
+      expect(cards[1].reps).toBe(5)
+      expect(cards[1].stability).toBe(14)
+
+      // Disable all via setCardsSuspendedByIds -> queue becomes empty while masks remain
+      await setCardsSuspendedByIds(
+        cards.map((c) => c.id),
+        true,
+      )
+      cards = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(cards.every((c) => c.suspended)).toBe(true)
+      expect(
+        buildStudyQueue({
+          allRems: [rem],
+          allCards: cards,
+          burySiblings: false,
+          now: Date.now() + 1_000_000,
+        }),
+      ).toHaveLength(0)
+
+      // Re-enable all -> all 3 return with masks and FSRS preserved
+      await setCardsSuspendedByIds(
+        cards.map((c) => c.id),
+        false,
+      )
+      cards = [...cardStore.values()].sort(
+        (a, b) => (a.clozeIndex ?? 0) - (b.clozeIndex ?? 0),
+      )
+      expect(cards.every((c) => !c.suspended)).toBe(true)
+      expect(cards[1].reps).toBe(5)
+      expect(cards[1].stability).toBe(14)
     })
 
     it('syncs nested descendant bullets and preserves FSRS state across child edits and kind switches', async () => {

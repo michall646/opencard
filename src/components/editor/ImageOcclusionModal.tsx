@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, EyeOff, Plus, Scan, Trash2, X } from 'lucide-react'
+import { Ban, CheckCircle2, Eye, EyeOff, Plus, Scan, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { setOcclusionGroupsSuspended } from '@/db/cardRepository'
 import { updateRemOcclusion } from '@/db/remRepository'
 import { clamp01, normalizeOcclusionData } from '@/lib/imageOcclusion'
 import { newId } from '@/lib/tree'
 import { useResolvedImageSrc } from '@/lib/useResolvedImageSrc'
 import { cn } from '@/lib/utils'
 import type {
+  Card,
   ImageOcclusionData,
   ImageOcclusionMode,
   OcclusionMask,
@@ -17,6 +19,7 @@ interface ImageOcclusionModalProps {
   imageSrc: string
   imageAlt?: string
   initialOcclusion: ImageOcclusionData | null
+  cards?: Card[]
   onClose: () => void
 }
 
@@ -50,6 +53,7 @@ export function ImageOcclusionModal({
   imageSrc,
   imageAlt = '',
   initialOcclusion,
+  cards = [],
   onClose,
 }: ImageOcclusionModalProps) {
   const { resolvedUrl, loading } = useResolvedImageSrc(imageSrc)
@@ -59,6 +63,16 @@ export function ImageOcclusionModal({
   const [mode, setMode] = useState<ImageOcclusionMode>(
     () => initialOcclusion?.mode ?? 'hide_all_guess_one',
   )
+  const [disabledGroups, setDisabledGroups] = useState<Set<number>>(() => {
+    const initial = new Set<number>()
+    for (const card of cards) {
+      if (card.deletedAt === null && card.cardType === 'image_occlusion' && card.suspended) {
+        const g = card.clozeIndex ?? card.occlusion?.targetGroupIndex
+        if (typeof g === 'number') initial.add(g)
+      }
+    }
+    return initial
+  })
   const [selectedMaskId, setSelectedMaskId] = useState<string | null>(
     () => initialOcclusion?.masks[0]?.id ?? null,
   )
@@ -75,16 +89,49 @@ export function ImageOcclusionModal({
     [masks, selectedMaskId],
   )
 
-  const groupNumbers = useMemo(() => {
-    const nums = new Set<number>([1, activeGroup])
+  const maskGroupNumbers = useMemo(() => {
+    const nums = new Set<number>()
     for (const m of masks) nums.add(m.groupIndex)
     return [...nums].sort((a, b) => a - b)
-  }, [masks, activeGroup])
+  }, [masks])
 
-  const cardGroupCount = useMemo(
-    () => new Set(masks.map((m) => m.groupIndex)).size,
-    [masks],
+  const groupNumbers = useMemo(() => {
+    const nums = new Set<number>([1, activeGroup, ...maskGroupNumbers])
+    return [...nums].sort((a, b) => a - b)
+  }, [maskGroupNumbers, activeGroup])
+
+  const cardGroupCount = maskGroupNumbers.length
+  const disabledGroupCount = useMemo(
+    () => maskGroupNumbers.filter((g) => disabledGroups.has(g)).length,
+    [maskGroupNumbers, disabledGroups],
   )
+  const activeGroupCount = cardGroupCount - disabledGroupCount
+  const allGroupsDisabled =
+    cardGroupCount > 0 && disabledGroupCount === cardGroupCount
+
+  function toggleGroupDisabled(groupNum: number) {
+    setDisabledGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupNum)) {
+        next.delete(groupNum)
+      } else {
+        next.add(groupNum)
+      }
+      return next
+    })
+  }
+
+  function toggleAllGroupsDisabled() {
+    if (cardGroupCount === 0) return
+    setDisabledGroups((prev) => {
+      if (allGroupsDisabled) {
+        const next = new Set(prev)
+        for (const g of maskGroupNumbers) next.delete(g)
+        return next
+      }
+      return new Set([...prev, ...maskGroupNumbers])
+    })
+  }
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -210,6 +257,15 @@ export function ImageOcclusionModal({
         remId,
         normalized.masks.length > 0 ? normalized : null,
       )
+      if (normalized.masks.length > 0) {
+        const survivingGroups = new Set(
+          normalized.masks.map((m) => m.groupIndex),
+        )
+        const survivingDisabled = [...disabledGroups].filter((g) =>
+          survivingGroups.has(g),
+        )
+        await setOcclusionGroupsSuspended(remId, survivingDisabled)
+      }
       onClose()
     } finally {
       setSaving(false)
@@ -244,9 +300,14 @@ export function ImageOcclusionModal({
             <h2 className="text-sm font-semibold truncate">
               Image Occlusion Editor
             </h2>
-            <span className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums shrink-0">
+            <span
+              data-occlusion-modal-summary=""
+              className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums shrink-0"
+            >
               {masks.length} {masks.length === 1 ? 'mask' : 'masks'} ·{' '}
-              {cardGroupCount} {cardGroupCount === 1 ? 'card' : 'cards'}
+              {disabledGroupCount > 0
+                ? `${activeGroupCount}/${cardGroupCount} ${cardGroupCount === 1 ? 'group' : 'groups'} active`
+                : `${cardGroupCount} ${cardGroupCount === 1 ? 'group' : 'groups'}`}
             </span>
           </div>
           <button
@@ -289,36 +350,104 @@ export function ImageOcclusionModal({
               <Eye className="size-3" />
               <span>Hide One, Guess One</span>
             </button>
+
+            {cardGroupCount > 0 && (
+              <button
+                type="button"
+                data-occlusion-toggle-all=""
+                onClick={toggleAllGroupsDisabled}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors cursor-pointer',
+                  allGroupsDisabled
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                    : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                )}
+              >
+                {allGroupsDisabled ? (
+                  <>
+                    <CheckCircle2 className="size-3" />
+                    <span>Enable All</span>
+                  </>
+                ) : (
+                  <>
+                    <Ban className="size-3" />
+                    <span>Disable All</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-muted-foreground font-medium">
-              Active Group:
+              Groups:
             </span>
-            {groupNumbers.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => {
-                  setActiveGroup(g)
-                  if (selectedMask) {
-                    setMasks((prev) =>
-                      prev.map((m) =>
-                        m.id === selectedMask.id ? { ...m, groupIndex: g } : m,
-                      ),
-                    )
-                  }
-                }}
-                className={cn(
-                  'rounded border px-2 py-0.5 font-mono text-[11px] cursor-pointer transition-colors',
-                  (selectedMask ? selectedMask.groupIndex : activeGroup) === g
-                    ? 'bg-rose-500 text-white border-rose-500'
-                    : 'bg-background text-muted-foreground hover:bg-accent',
-                )}
-              >
-                c{g}
-              </button>
-            ))}
+            {groupNumbers.map((g) => {
+              const isSelectedGroup =
+                (selectedMask ? selectedMask.groupIndex : activeGroup) === g
+              const isDisabled = disabledGroups.has(g)
+              const hasMasksInGroup = maskGroupNumbers.includes(g)
+              return (
+                <div
+                  key={g}
+                  className="inline-flex items-center rounded border overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveGroup(g)
+                      if (selectedMask) {
+                        setMasks((prev) =>
+                          prev.map((m) =>
+                            m.id === selectedMask.id
+                              ? { ...m, groupIndex: g }
+                              : m,
+                          ),
+                        )
+                      }
+                    }}
+                    className={cn(
+                      'px-2 py-0.5 font-mono text-[11px] cursor-pointer transition-colors',
+                      isDisabled && 'line-through opacity-65',
+                      isSelectedGroup
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-background text-muted-foreground hover:bg-accent',
+                    )}
+                  >
+                    c{g}
+                  </button>
+                  {hasMasksInGroup && (
+                    <button
+                      type="button"
+                      data-occlusion-toggle-group={g}
+                      aria-label={
+                        isDisabled
+                          ? `Enable occlusion group c${g}`
+                          : `Disable occlusion group c${g}`
+                      }
+                      title={
+                        isDisabled
+                          ? `Re-enable group c${g}`
+                          : `Disable group c${g} (keeps mask)`
+                      }
+                      onClick={() => toggleGroupDisabled(g)}
+                      className={cn(
+                        'border-l px-1 py-0.5 cursor-pointer transition-colors',
+                        isDisabled
+                          ? 'bg-muted text-emerald-600 dark:text-emerald-400 hover:bg-accent'
+                          : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      )}
+                    >
+                      {isDisabled ? (
+                        <CheckCircle2 className="size-3" />
+                      ) : (
+                        <Ban className="size-3" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
             <button
               type="button"
               title="New mask group"
@@ -380,9 +509,13 @@ export function ImageOcclusionModal({
 
               {masks.map((mask) => {
                 const selected = mask.id === selectedMaskId
+                const isGroupDisabled = disabledGroups.has(mask.groupIndex)
                 return (
                   <div
                     key={mask.id}
+                    data-occlusion-mask-disabled={
+                      isGroupDisabled ? 'true' : 'false'
+                    }
                     onPointerDown={(e) => {
                       e.stopPropagation()
                       if (e.button !== 0) return
@@ -405,14 +538,24 @@ export function ImageOcclusionModal({
                     }}
                     className={cn(
                       'absolute rounded-xs flex items-center justify-center cursor-move transition-shadow',
-                      selected
-                        ? 'bg-rose-500/75 border-2 border-white ring-2 ring-primary'
-                        : 'bg-amber-400/80 border border-amber-700/80 hover:bg-amber-400/90',
+                      isGroupDisabled
+                        ? selected
+                          ? 'bg-muted-foreground/35 border-2 border-dashed border-white ring-2 ring-primary'
+                          : 'bg-muted-foreground/25 border border-dashed border-muted-foreground/75 hover:bg-muted-foreground/35'
+                        : selected
+                          ? 'bg-rose-500/75 border-2 border-white ring-2 ring-primary'
+                          : 'bg-amber-400/80 border border-amber-700/80 hover:bg-amber-400/90',
                     )}
                   >
-                    <span className="rounded bg-black/60 px-1 py-0.5 font-mono text-[10px] font-semibold text-white pointer-events-none">
+                    <span
+                      className={cn(
+                        'rounded bg-black/60 px-1 py-0.5 font-mono text-[10px] font-semibold text-white pointer-events-none',
+                        isGroupDisabled && 'line-through opacity-80',
+                      )}
+                    >
                       c{mask.groupIndex}
                       {mask.label ? ` · ${mask.label}` : ''}
+                      {isGroupDisabled ? ' (off)' : ''}
                     </span>
 
                     {selected &&

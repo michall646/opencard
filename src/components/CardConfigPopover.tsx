@@ -9,7 +9,10 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { setRemCardsSuspended } from '@/db/cardRepository'
+import {
+  setCardsSuspendedByIds,
+  setRemCardsSuspended,
+} from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
 import {
   extractCardDelimiter,
@@ -34,7 +37,8 @@ function getCardLabel(card: Card, idx: number): string {
     return `Cloze ${card.clozeIndex ?? idx + 1}`
   }
   if (card.cardType === 'image_occlusion') {
-    return `Occlusion c${card.clozeIndex ?? idx + 1}`
+    const groupNum = card.clozeIndex ?? card.occlusion?.targetGroupIndex ?? idx + 1
+    return `Occlusion Group ${groupNum} (c${groupNum})`
   }
   if (card.cardType === 'list') {
     return card.direction === 'reverse' ? 'List (Reverse)' : 'List'
@@ -101,6 +105,8 @@ export function CardConfigPopover({
   const isDirectionEditable = delim !== null
   const isChildCard = Boolean(delim?.isMultiline)
   const allSuspended = cards.length > 0 && cards.every((c) => c.suspended)
+  const activeCount = cards.filter((c) => !c.suspended).length
+  const hasOcclusionCards = cards.some((c) => c.cardType === 'image_occlusion')
 
   useEffect(() => {
     function handlePointerDown(e: MouseEvent) {
@@ -148,6 +154,10 @@ export function CardConfigPopover({
     await setRemCardsSuspended(rem.id, !allSuspended)
   }
 
+  async function handleToggleSingleCard(card: Card) {
+    await setCardsSuspendedByIds([card.id], !card.suspended)
+  }
+
   const directionOptions: Array<{
     value: CardDirection
     label: string
@@ -167,8 +177,10 @@ export function CardConfigPopover({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs font-medium">
           <span>Card Settings</span>
-          <span className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {cards.length} {cards.length === 1 ? 'card' : 'cards'}
+          <span className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+            {activeCount < cards.length
+              ? `${activeCount}/${cards.length} active`
+              : `${cards.length} ${hasOcclusionCards ? (cards.length === 1 ? 'group' : 'groups') : cards.length === 1 ? 'card' : 'cards'}`}
           </span>
         </div>
         <button
@@ -182,52 +194,88 @@ export function CardConfigPopover({
       </div>
 
       {cards.length > 0 && (
-        <div className="space-y-1.5 max-h-36 overflow-y-auto">
+        <div className="space-y-1.5 max-h-44 overflow-y-auto">
           {cards.map((card, idx) => {
             const stateBadge = getStateBadge(card)
             const dueStatus = formatCardDueStatus(card, now)
             const isLeech =
               leechThreshold > 0 && card.lapses >= leechThreshold
+            const showLabel =
+              cards.length > 1 || card.cardType === 'image_occlusion'
+            const showPerCardToggle =
+              cards.length > 1 || card.cardType === 'image_occlusion'
 
             return (
               <div
                 key={card.id}
-                className="rounded-md border bg-card/50 px-2.5 py-2 space-y-1"
+                className={cn(
+                  'rounded-md border bg-card/50 px-2.5 py-2 space-y-1',
+                  card.suspended && 'opacity-75',
+                )}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {cards.length > 1 && (
-                      <span className="font-medium text-foreground truncate">
+                    {showLabel && (
+                      <span
+                        className={cn(
+                          'font-medium text-foreground truncate',
+                          card.suspended && 'line-through text-muted-foreground',
+                        )}
+                      >
                         {getCardLabel(card, idx)}
                       </span>
                     )}
                     <span
                       className={cn(
-                        'rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none',
+                        'rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none shrink-0',
                         stateBadge.className,
                       )}
                     >
                       {stateBadge.label}
                     </span>
                     {isLeech && (
-                      <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-destructive">
+                      <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-destructive shrink-0">
                         Leech
                       </span>
                     )}
                   </div>
 
-                  <span
-                    className={cn(
-                      'text-[11px] font-medium tabular-nums shrink-0',
-                      dueStatus.isOverdue
-                        ? 'text-destructive'
-                        : dueStatus.isDue
-                          ? 'text-primary'
-                          : 'text-muted-foreground',
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={cn(
+                        'text-[11px] font-medium tabular-nums',
+                        dueStatus.isOverdue
+                          ? 'text-destructive'
+                          : dueStatus.isDue
+                            ? 'text-primary'
+                            : 'text-muted-foreground',
+                      )}
+                    >
+                      {dueStatus.label}
+                    </span>
+                    {showPerCardToggle && (
+                      <button
+                        type="button"
+                        data-card-toggle-suspend={card.id}
+                        aria-label={
+                          card.suspended
+                            ? `Enable ${getCardLabel(card, idx)}`
+                            : `Disable ${getCardLabel(card, idx)}`
+                        }
+                        title={
+                          card.suspended ? 'Enable this card' : 'Disable this card'
+                        }
+                        onClick={() => void handleToggleSingleCard(card)}
+                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+                      >
+                        {card.suspended ? (
+                          <CheckCircle2 className="size-3.5 text-emerald-500" />
+                        ) : (
+                          <Ban className="size-3.5" />
+                        )}
+                      </button>
                     )}
-                  >
-                    {dueStatus.label}
-                  </span>
+                  </div>
                 </div>
 
                 <div className="text-[11px] text-muted-foreground tabular-nums">
@@ -324,12 +372,12 @@ export function CardConfigPopover({
           {allSuspended ? (
             <>
               <CheckCircle2 className="size-3.5" />
-              <span>Enable Card</span>
+              <span>{cards.length > 1 ? 'Enable All' : 'Enable Card'}</span>
             </>
           ) : (
             <>
               <Ban className="size-3.5" />
-              <span>Disable Card</span>
+              <span>{cards.length > 1 ? 'Disable All' : 'Disable Card'}</span>
             </>
           )}
         </Button>

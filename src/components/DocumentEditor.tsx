@@ -841,6 +841,9 @@ export function DocumentEditor({
           imageSrc={occlusionTarget.imageSrc}
           imageAlt={occlusionTarget.imageAlt}
           initialOcclusion={occlusionRem?.occlusion ?? null}
+          cards={(cardsByRem.get(occlusionTarget.remId) ?? []).filter(
+            (c) => c.cardType === 'image_occlusion' && c.deletedAt === null,
+          )}
           onClose={() => setOcclusionTarget(null)}
         />
       )}

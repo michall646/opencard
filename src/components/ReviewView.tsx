@@ -89,6 +89,14 @@ function formatCardTypeLabel(card: Card): string {
     table: 'Table',
   }
   const base = labels[card.cardType] ?? card.cardType
+  if (card.cardType === 'image_occlusion' && card.occlusion) {
+    const totalGroups = new Set(
+      card.occlusion.masks.map((m) => m.groupIndex),
+    ).size
+    if (totalGroups > 0) {
+      return `${base} · c${card.occlusion.targetGroupIndex} (${totalGroups} ${totalGroups === 1 ? 'group' : 'groups'})`
+    }
+  }
   if (
     (isChildCardType(card.cardType) || card.cardType === 'table') &&
     card.direction === 'reverse'
