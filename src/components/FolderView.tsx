@@ -6,9 +6,12 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  GraduationCap,
 } from 'lucide-react'
 import { ExamIndicator } from '@/components/ExamIndicator'
 import { Button } from '@/components/ui/button'
+import { useIsAiConfigured } from '@/lib/ai/config'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
 import { createRem, updateRemContent } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
@@ -32,6 +35,7 @@ interface FolderViewProps {
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean) => void
   onStudyExamPlan: (plan: ExamPlan) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenExam: () => void
 }
 
@@ -104,8 +108,10 @@ export function FolderView({
   onSelectRem,
   onStudyScope,
   onStudyExamPlan,
+  onStartTeachBack,
   onOpenExam,
 }: FolderViewProps) {
+  const aiConfigured = useIsAiConfigured()
   const [now, setNow] = useState(() => Date.now())
   const [creatingSubfolder, setCreatingSubfolder] = useState(false)
   const [subfolderTitle, setSubfolderTitle] = useState('')
@@ -341,6 +347,23 @@ export function FolderView({
               onStudyExamPlan={onStudyExamPlan}
               onOpenExam={onOpenExam}
             />
+
+            {aiConfigured && onStartTeachBack && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="folder-teach-back-btn"
+                title="Practice explaining concepts from this folder with Feynman Teach-Back"
+                onClick={() =>
+                  onStartTeachBack({ kind: 'folder', remId: folder.id })
+                }
+                className="gap-1.5"
+              >
+                <GraduationCap className="size-3.5 text-primary" />
+                <span className="hidden sm:inline">Teach-Back</span>
+              </Button>
+            )}
 
             <Button
               type="button"

@@ -59,7 +59,18 @@ export async function createAndStartExam(params: {
 
 export async function updateExamItem(
   itemId: string,
-  patch: Partial<Pick<ExamItem, 'userAnswer' | 'isCorrect' | 'flagged' | 'timeMs'>>,
+  patch: Partial<
+    Pick<
+      ExamItem,
+      | 'userAnswer'
+      | 'isCorrect'
+      | 'flagged'
+      | 'timeMs'
+      | 'choices'
+      | 'prompt'
+      | 'mode'
+    >
+  >,
 ): Promise<void> {
   await db.examItems.update(itemId, patch)
 }

@@ -6,7 +6,10 @@ import {
   Layers,
   RotateCcw,
   Search,
+  Stethoscope,
+  X,
 } from 'lucide-react'
+import { CardDoctorModal } from '@/components/CardDoctorModal'
 import { FormattedText } from '@/components/FormattedText'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -14,17 +17,20 @@ import {
   resetCardsProgress,
   setCardsSuspendedByIds,
 } from '@/db/cardRepository'
+import { isLeechCard } from '@/lib/ai/cardGen'
+import { useIsAiConfigured } from '@/lib/ai/config'
 import { getCardKnowledge } from '@/lib/cardKnowledge'
 import { formatCardDueStatus } from '@/lib/docContext'
 import { stripBlockPrefix } from '@/lib/markdownParser'
 import type { AppSettings } from '@/lib/settingsStore'
 import { buildBreadcrumbs } from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 export interface CardsTabProps {
   allRems: Rem[]
   allCards: Card[]
+  examPlans?: ExamPlan[]
   settings: AppSettings
   now: number
   onOpenRem: (remId: string) => void
@@ -37,16 +43,20 @@ const PAGE_SIZE = 50
 export function CardsTab({
   allRems,
   allCards,
+  examPlans = [],
   settings,
   now,
   onOpenRem,
 }: CardsTabProps) {
+  const aiConfigured = useIsAiConfigured()
   const [filterKind, setFilterKind] = useState<CardFilterKind>('all')
   const [query, setQuery] = useState('')
   const [deckDocId, setDeckDocId] = useState<string>('all')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE)
   const [confirmBulkReset, setConfirmBulkReset] = useState(false)
+  const [doctorCard, setDoctorCard] = useState<Card | null>(null)
+  const [doctorToast, setDoctorToast] = useState<string | null>(null)
 
   const leechThreshold = settings.scheduler.leechThreshold
 
@@ -217,6 +227,19 @@ export function CardsTab({
 
   return (
     <div className="space-y-4">
+      {doctorToast && (
+        <div className="rounded-xl border bg-card px-3.5 py-2 text-xs flex items-center justify-between gap-2">
+          <span>{doctorToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={() => setDoctorToast(null)}
+            className="rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
       {/* Filter Pills */}
       <div className="flex flex-wrap items-center gap-1.5">
         {filterPills.map((pill) => (
@@ -402,8 +425,7 @@ export function CardsTab({
               const docInfo = cardDocMap.get(card.remId)
               const knowledge = getCardKnowledge(card, now)
               const dueStatus = formatCardDueStatus(card, now)
-              const isLeech =
-                leechThreshold > 0 && card.lapses >= leechThreshold
+              const isLeech = isLeechCard(card, leechThreshold)
               const isSelected = selectedIds.has(card.id)
               const isUnseen = card.reps === 0 && card.fsrsState === 'new'
               const dueLabel = isUnseen ? 'Ready' : dueStatus.label
@@ -537,6 +559,20 @@ export function CardsTab({
                     </div>
 
                     <div className="flex items-center gap-0.5 border-l border-border/60 pl-2">
+                      {aiConfigured && isLeech && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid={`card-doctor-btn-${card.id}`}
+                          className="size-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                          title="Card Doctor — diagnose & split leech card"
+                          aria-label={`Open Card Doctor for ${cleanPrompt}`}
+                          onClick={() => setDoctorCard(card)}
+                        >
+                          <Stethoscope className="size-3.5" />
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="ghost"
@@ -609,6 +645,38 @@ export function CardsTab({
             </div>
           )}
         </div>
+      )}
+
+      {aiConfigured && doctorCard && (
+        <CardDoctorModal
+          open
+          onClose={() => setDoctorCard(null)}
+          card={doctorCard}
+          rem={
+            allRems.find(
+              (r) => r.id === doctorCard.remId && r.deletedAt === null,
+            ) ?? null
+          }
+          allRems={allRems}
+          examPlans={examPlans}
+          settings={settings}
+          now={now}
+          onApplied={(res) => {
+            if (res.replaced) {
+              setDoctorToast(
+                res.insertedCount > 0
+                  ? `Card rewritten + ${res.insertedCount} split card${res.insertedCount === 1 ? '' : 's'} added.`
+                  : 'Card rewritten with Card Doctor.',
+              )
+            } else {
+              setDoctorToast(
+                res.mode === 'insert_and_suspend'
+                  ? `Added ${res.insertedCount} atomic card${res.insertedCount === 1 ? '' : 's'} and suspended original leech.`
+                  : `Added ${res.insertedCount} atomic card${res.insertedCount === 1 ? '' : 's'}.`,
+              )
+            }
+          }}
+        />
       )}
     </div>
   )

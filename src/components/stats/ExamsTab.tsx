@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FileText,
   Folder,
+  GraduationCap,
   Pause,
   Pencil,
   Play,
@@ -16,6 +17,8 @@ import { CreateExamModal } from '@/components/CreateExamModal'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
+import { useIsAiConfigured } from '@/lib/ai/config'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
 import {
   deleteExamPlan,
@@ -39,6 +42,7 @@ export interface ExamsTabProps {
   now: number
   onStudyExamPlan: (plan: ExamPlan) => void
   onOpenQuizForScope: (scopeRemIds: string[]) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenRem: (remId: string) => void
 }
 
@@ -93,8 +97,10 @@ export function ExamsTab({
   now,
   onStudyExamPlan,
   onOpenQuizForScope,
+  onStartTeachBack,
   onOpenRem,
 }: ExamsTabProps) {
+  const aiConfigured = useIsAiConfigured()
   const initialDate = new Date(now)
   const [calYear, setCalYear] = useState(initialDate.getFullYear())
   const [calMonth, setCalMonth] = useState(initialDate.getMonth())
@@ -837,6 +843,25 @@ export function ExamsTab({
               >
                 Practice Quiz
               </Button>
+              {aiConfigured && onStartTeachBack && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="exam-plan-teach-back-btn"
+                  disabled={selectedStats.scopeCards.length === 0}
+                  onClick={() =>
+                    onStartTeachBack({
+                      kind: 'exam_plan',
+                      examPlan: selectedPlan,
+                    })
+                  }
+                  className="gap-1.5"
+                >
+                  <GraduationCap className="size-3.5 text-primary" />
+                  <span>Teach-Back</span>
+                </Button>
+              )}
             </div>
           </div>
         )}

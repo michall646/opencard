@@ -1,25 +1,55 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import {
   BookOpen,
   ChevronDown,
   ChevronUp,
   Download,
   FileText,
+  GraduationCap,
   Hash,
+  MessageSquare,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react'
+import {
+  AiCardPreviewModal,
+  type AiCardScopeOption,
+} from '@/components/AiCardPreviewModal'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { TutorDrawer, type TutorScopeOption } from '@/components/TutorDrawer'
 import { ImageOcclusionModal } from '@/components/editor/ImageOcclusionModal'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { Button } from '@/components/ui/button'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import { db } from '@/db/database'
 import {
   createRem,
+  insertGeneratedCardRems,
   openOrCreateDocumentByTitle,
   updateRemContent,
+  type GeneratedCardInsertSpec,
 } from '@/db/remRepository'
+import { useLiveQuery } from '@/db/useLiveQuery'
+import { useAiConfig, useIsAiConfigured } from '@/lib/ai/config'
+import {
+  buildSelectionContext,
+  toTutorContextFromDocument,
+} from '@/lib/ai/contextBuilder'
+import {
+  buildSelectionTutorSystemPrompt,
+  type TutorMessage,
+} from '@/lib/ai/prompts'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
   exportCardsToAnkiDelimited,
@@ -31,9 +61,21 @@ import {
 import { t } from '@/lib/i18n'
 import { findBacklinks } from '@/lib/referenceParser'
 import type { AppSettings } from '@/lib/settingsStore'
-import { buildBreadcrumbs, collectSubtreeIds, sortRems } from '@/lib/tree'
+import {
+  buildBreadcrumbs,
+  collectSubtreeIds,
+  getActiveChildren,
+  sortRems,
+} from '@/lib/tree'
 import { cn } from '@/lib/utils'
-import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
+import type {
+  Card,
+  ExamPlan,
+  PomodoroLog,
+  Rem,
+  RemReference,
+  ReviewLog,
+} from '@/types/domain'
 
 interface DocumentEditorProps {
   allRems: Rem[]
@@ -46,9 +88,15 @@ interface DocumentEditorProps {
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean) => void
   onStudyExamPlan: (plan: ExamPlan) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenExam: () => void
   onSelectTag?: (tag: string) => void
 }
+
+const DEFAULT_ASK_AI_SCOPE: {
+  mode: 'document' | 'selection'
+  blockIds: string[]
+} = { mode: 'document', blockIds: [] }
 
 function DocumentTitleInput({
   remId,
@@ -120,9 +168,67 @@ export function DocumentEditor({
   onSelectRem,
   onStudyScope,
   onStudyExamPlan,
+  onStartTeachBack,
   onOpenExam,
   onSelectTag,
 }: DocumentEditorProps) {
+  const aiConfigured = useIsAiConfigured()
+  const aiConfig = useAiConfig()
+  const [cardGenRequest, setCardGenRequest] = useState<{
+    mode: 'document' | 'selection' | 'slash'
+    blockIds: string[]
+    targetRemId: string | null
+    scope: 'selection' | 'document'
+  } | null>(null)
+  const [askAiOpen, setAskAiOpen] = useState(false)
+  const [askAiDocState, setAskAiDocState] = useState<{
+    remId: string | null
+    scope: { mode: 'document' | 'selection'; blockIds: string[] }
+    messages: TutorMessage[]
+  }>({
+    remId: activeRemId,
+    scope: { mode: 'document', blockIds: [] },
+    messages: [],
+  })
+  const [aiToast, setAiToast] = useState<string | null>(null)
+
+  const askAiScope = useMemo(
+    () =>
+      askAiDocState.remId === activeRemId
+        ? askAiDocState.scope
+        : DEFAULT_ASK_AI_SCOPE,
+    [askAiDocState.remId, askAiDocState.scope, activeRemId],
+  )
+  const askAiMessages =
+    askAiDocState.remId === activeRemId ? askAiDocState.messages : []
+
+  const setAskAiMessages: Dispatch<SetStateAction<TutorMessage[]>> =
+    useCallback(
+      (updater) => {
+        setAskAiDocState((prev) => {
+          const baseMessages =
+            prev.remId === activeRemId ? prev.messages : []
+          const baseScope =
+            prev.remId === activeRemId
+              ? prev.scope
+              : { mode: 'document' as const, blockIds: [] }
+          const nextMessages =
+            typeof updater === 'function' ? updater(baseMessages) : updater
+          return {
+            remId: activeRemId,
+            scope: baseScope,
+            messages: nextMessages,
+          }
+        })
+      },
+      [activeRemId],
+    )
+
+  useEffect(() => {
+    if (!aiToast) return
+    const timer = window.setTimeout(() => setAiToast(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [aiToast])
   const [configPopover, setConfigPopover] = useState<{
     remId: string
     rect: DOMRect
@@ -250,6 +356,138 @@ export function DocumentEditor({
     () => (activeRem ? findBacklinks(allRems, activeRem) : []),
     [allRems, activeRem],
   )
+
+  const needAiContextRefs =
+    aiConfigured &&
+    Boolean(activeRem) &&
+    (cardGenRequest !== null || askAiOpen)
+
+  const aiRemRefs = useLiveQuery<RemReference[]>(
+    () => (needAiContextRefs ? db.remRefs.toArray() : Promise.resolve([])),
+    [needAiContextRefs],
+    [],
+  )
+
+  const cardGenContext = useMemo(() => {
+    if (!aiConfigured || !activeRem || !cardGenRequest) return null
+    return buildSelectionContext({
+      rootRem: activeRem,
+      selectedRemIds:
+        cardGenRequest.scope === 'selection'
+          ? cardGenRequest.blockIds
+          : undefined,
+      allRems,
+      remRefs: aiRemRefs,
+      examPlans: activeExamPlans,
+      existingCards: allCards,
+      now,
+    })
+  }, [
+    aiConfigured,
+    activeRem,
+    cardGenRequest,
+    allRems,
+    aiRemRefs,
+    activeExamPlans,
+    allCards,
+    now,
+  ])
+
+  const cardGenScopeOptions = useMemo<AiCardScopeOption[] | undefined>(() => {
+    if (!cardGenRequest || cardGenRequest.blockIds.length === 0) return undefined
+    const selLabel =
+      cardGenRequest.mode === 'slash'
+        ? 'Current bullet'
+        : cardGenRequest.blockIds.length === 1
+          ? 'Selected bullet'
+          : `Selected (${cardGenRequest.blockIds.length} bullets)`
+    return [
+      {
+        id: 'selection',
+        label: selLabel,
+        active: cardGenRequest.scope === 'selection',
+        onSelect: () =>
+          setCardGenRequest((cur) =>
+            cur ? { ...cur, scope: 'selection' } : null,
+          ),
+      },
+      {
+        id: 'document',
+        label: 'Entire document',
+        active: cardGenRequest.scope === 'document',
+        onSelect: () =>
+          setCardGenRequest((cur) =>
+            cur ? { ...cur, scope: 'document' } : null,
+          ),
+      },
+    ]
+  }, [cardGenRequest])
+
+  const askAiContext = useMemo(() => {
+    if (!aiConfigured || !activeRem || !askAiOpen) return null
+    const docCtx = buildSelectionContext({
+      rootRem: activeRem,
+      selectedRemIds:
+        askAiScope.mode === 'selection' && askAiScope.blockIds.length > 0
+          ? askAiScope.blockIds
+          : undefined,
+      allRems,
+      remRefs: aiRemRefs,
+      examPlans: activeExamPlans,
+      now,
+    })
+    return toTutorContextFromDocument(docCtx)
+  }, [
+    aiConfigured,
+    activeRem,
+    askAiOpen,
+    askAiScope,
+    allRems,
+    aiRemRefs,
+    activeExamPlans,
+    now,
+  ])
+
+  const askAiScopeOptions = useMemo<TutorScopeOption[] | undefined>(() => {
+    if (askAiScope.blockIds.length === 0) return undefined
+    const selLabel =
+      askAiScope.blockIds.length === 1
+        ? 'Selected bullet'
+        : `Selected (${askAiScope.blockIds.length})`
+    return [
+      {
+        id: 'selection',
+        label: selLabel,
+        active: askAiScope.mode === 'selection',
+        onSelect: () =>
+          setAskAiDocState((prev) => ({
+            remId: activeRemId,
+            messages: prev.remId === activeRemId ? prev.messages : [],
+            scope: { mode: 'selection', blockIds: askAiScope.blockIds },
+          })),
+      },
+      {
+        id: 'document',
+        label: 'Entire document',
+        active: askAiScope.mode === 'document',
+        onSelect: () =>
+          setAskAiDocState((prev) => ({
+            remId: activeRemId,
+            messages: prev.remId === activeRemId ? prev.messages : [],
+            scope: { mode: 'document', blockIds: askAiScope.blockIds },
+          })),
+      },
+    ]
+  }, [askAiScope, activeRemId])
+
+  const askAiSystemPrompt = useMemo(() => {
+    if (!askAiContext) return ''
+    return buildSelectionTutorSystemPrompt({
+      config: aiConfig,
+      appLanguage: settings.language,
+      context: askAiContext,
+    })
+  }, [askAiContext, aiConfig, settings.language])
 
   const portalCandidates = useMemo(() => {
     const q = portalSearch.trim().toLowerCase()
@@ -390,6 +628,112 @@ export function DocumentEditor({
     onSelectRem(id)
   }
 
+  function handleOpenCardGenFromEditor(req: {
+    mode: 'selection' | 'slash'
+    blockIds: string[]
+    targetRemId?: string | null
+  }) {
+    if (!activeRem) return
+    if (req.mode === 'slash' && req.targetRemId) {
+      const target = allRems.find(
+        (r) => r.id === req.targetRemId && r.deletedAt === null,
+      )
+      const hasChildren =
+        target !== undefined &&
+        getActiveChildren(allRems, target.id).some((c) => c.type === 'bullet')
+      const hasContent = Boolean(target && target.content.trim().length > 0)
+      setCardGenRequest({
+        mode: 'slash',
+        blockIds: [req.targetRemId],
+        targetRemId: req.targetRemId,
+        scope: hasContent || hasChildren ? 'selection' : 'document',
+      })
+      return
+    }
+    setCardGenRequest({
+      mode: 'selection',
+      blockIds: req.blockIds,
+      targetRemId: req.blockIds[req.blockIds.length - 1] ?? null,
+      scope: req.blockIds.length > 0 ? 'selection' : 'document',
+    })
+  }
+
+  async function handleInsertGeneratedCards(cards: GeneratedCardInsertSpec[]) {
+    if (!activeRem || !cardGenRequest) return
+
+    let parentId = activeRem.id
+    let afterRemId: string | null = null
+    let replaceEmptyTarget = false
+
+    if (cardGenRequest.mode === 'slash' && cardGenRequest.targetRemId) {
+      const target =
+        (await db.rems.get(cardGenRequest.targetRemId)) ??
+        allRems.find((r) => r.id === cardGenRequest.targetRemId)
+      if (target && target.deletedAt === null && target.parentId) {
+        parentId = target.parentId
+        afterRemId = target.id
+        const childCount = (
+          await db.rems
+            .filter((r) => r.deletedAt === null && r.parentId === target.id)
+            .toArray()
+        ).length
+        replaceEmptyTarget = target.content.trim() === '' && childCount === 0
+      }
+    } else if (
+      cardGenRequest.mode === 'selection' &&
+      cardGenRequest.blockIds.length > 0
+    ) {
+      const lastId = cardGenRequest.blockIds[cardGenRequest.blockIds.length - 1]
+      const lastRem =
+        (await db.rems.get(lastId)) ?? allRems.find((r) => r.id === lastId)
+      if (lastRem && lastRem.deletedAt === null && lastRem.parentId) {
+        parentId = lastRem.parentId
+        afterRemId = lastRem.id
+      }
+    }
+
+    const created = await insertGeneratedCardRems({
+      parentId,
+      afterRemId,
+      replaceEmptyTarget,
+      cards,
+    })
+    setAiToast(
+      `Inserted ${created.length} flashcard${created.length === 1 ? '' : 's'}`,
+    )
+  }
+
+  async function handleAppendSelectionNote(content: string) {
+    if (!activeRem) return
+    const lastId =
+      askAiScope.mode === 'selection'
+        ? (askAiScope.blockIds[askAiScope.blockIds.length - 1] ?? null)
+        : null
+    const lastRem = lastId
+      ? allRems.find((r) => r.id === lastId && r.deletedAt === null)
+      : null
+    if (lastRem && lastRem.parentId) {
+      const siblings = getActiveChildren(allRems, lastRem.parentId)
+      const idx = siblings.findIndex((r) => r.id === lastRem.id)
+      const nextSibling = idx !== -1 ? siblings[idx + 1] : undefined
+      await createRem({
+        parentId: lastRem.parentId,
+        type: 'bullet',
+        content,
+        afterOrderKey: lastRem.orderKey,
+        beforeOrderKey: nextSibling?.orderKey ?? null,
+      })
+      setAiToast('Saved AI note below selection')
+    } else {
+      await createRem({
+        parentId: activeRem.id,
+        type: 'bullet',
+        content,
+      })
+      setAiToast('Appended AI note to document')
+    }
+  }
+
   const fontClass =
     settings.appearance.font === 'serif'
       ? 'font-serif'
@@ -420,10 +764,10 @@ export function DocumentEditor({
   const dueCount = docDueCards.length
 
   return (
-    <div className={cn('flex-1 flex flex-col min-h-0', fontClass, densityClass)}>
+    <div className={cn('flex-1 flex min-h-0 overflow-hidden', fontClass, densityClass)}>
       <div
         ref={editorAreaRef}
-        className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-28 relative"
+        className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 py-6 pb-28 relative"
       >
         {isFindOpen && (
           <div className="sticky top-2 z-30 ml-auto mb-2 w-fit max-w-full flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg">
@@ -537,10 +881,85 @@ export function DocumentEditor({
                 <Search className="size-3.5" />
               </Button>
 
+              {aiConfigured && (
+                <>
+                  <Button
+                    type="button"
+                    variant={askAiOpen ? 'secondary' : 'ghost'}
+                    size="icon"
+                    className="size-8"
+                    data-testid="doc-ask-ai-btn"
+                    aria-label="Ask AI"
+                    aria-pressed={askAiOpen}
+                    title={
+                      askAiOpen
+                        ? 'Hide Ask AI sidebar'
+                        : 'Open Ask AI sidebar alongside your notes'
+                    }
+                    onClick={() => {
+                      if (askAiOpen) {
+                        setAskAiOpen(false)
+                        return
+                      }
+                      setAskAiDocState((prev) => ({
+                        remId: activeRemId,
+                        messages:
+                          prev.remId === activeRemId ? prev.messages : [],
+                        scope: { mode: 'document', blockIds: [] },
+                      }))
+                      setAskAiOpen(true)
+                    }}
+                  >
+                    <MessageSquare className="size-3.5 text-primary" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    data-testid="doc-generate-cards-btn"
+                    aria-label="Generate AI flashcards"
+                    title="Generate flashcards from this document with AI"
+                    onClick={() =>
+                      setCardGenRequest({
+                        mode: 'document',
+                        blockIds: [],
+                        targetRemId: null,
+                        scope: 'document',
+                      })
+                    }
+                  >
+                    <Sparkles className="size-3.5 text-primary" />
+                  </Button>
+                  {onStartTeachBack && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      data-testid="doc-teach-back-btn"
+                      aria-label="Feynman Teach-Back"
+                      title="Practice explaining this document with Feynman Teach-Back"
+                      onClick={() =>
+                        onStartTeachBack({
+                          kind: 'document',
+                          remId: activeRem.id,
+                        })
+                      }
+                    >
+                      <GraduationCap className="size-3.5 text-primary" />
+                    </Button>
+                  )}
+                </>
+              )}
+
               <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
+                type="button"
+                variant={exportMenuOpen ? 'secondary' : 'ghost'}
+                size="icon"
+                className="size-8"
+                aria-label={t(settings.language, 'editor.export')}
+                aria-expanded={exportMenuOpen}
                 title="Export Markdown or JSON"
                 onClick={() => {
                   setPortalPickerOpen(false)
@@ -548,9 +967,6 @@ export function DocumentEditor({
                 }}
               >
                 <Download className="size-3.5" />
-                <span className="hidden sm:inline">
-                  {t(settings.language, 'editor.export')}
-                </span>
               </Button>
 
               {totalCards === 0 ? (
@@ -773,6 +1189,22 @@ export function DocumentEditor({
               setOcclusionTarget({ remId, imageSrc, imageAlt })
             }
             onSelectTag={onSelectTag}
+            onOpenAiCardGenerator={
+              aiConfigured ? handleOpenCardGenFromEditor : undefined
+            }
+            onOpenAiAsk={
+              aiConfigured
+                ? (blockIds) => {
+                    setAskAiDocState((prev) => ({
+                      remId: activeRemId,
+                      messages:
+                        prev.remId === activeRemId ? prev.messages : [],
+                      scope: { mode: 'selection', blockIds },
+                    }))
+                    setAskAiOpen(true)
+                  }
+                : undefined
+            }
           />
 
           {/* Backlinks / References */}
@@ -845,6 +1277,48 @@ export function DocumentEditor({
             (c) => c.cardType === 'image_occlusion' && c.deletedAt === null,
           )}
           onClose={() => setOcclusionTarget(null)}
+        />
+      )}
+
+      {aiToast && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-lg border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg">
+          {aiToast}
+        </div>
+      )}
+
+      {aiConfigured && cardGenRequest && cardGenContext && (
+        <AiCardPreviewModal
+          open
+          onClose={() => setCardGenRequest(null)}
+          context={cardGenContext}
+          scopeOptions={cardGenScopeOptions}
+          appLanguage={settings.language}
+          onInsert={handleInsertGeneratedCards}
+        />
+      )}
+
+      {aiConfigured && askAiOpen && askAiContext && (
+        <TutorDrawer
+          open
+          variant="sidebar"
+          onClose={() => setAskAiOpen(false)}
+          title="Ask AI"
+          subtitle={activeRem.content || 'Untitled Document'}
+          context={askAiContext}
+          scopeOptions={askAiScopeOptions}
+          systemPrompt={askAiSystemPrompt}
+          quickActions={[]}
+          messages={askAiMessages}
+          onMessagesChange={setAskAiMessages}
+          emptyHint="Ask anything about your notes."
+          inputPlaceholder="Ask about your notes..."
+          writeBack={{
+            appendBulletLabel:
+              askAiScope.mode === 'selection'
+                ? 'Save note below selection'
+                : 'Append note to document',
+            onAppendChildBullet: handleAppendSelectionNote,
+          }}
         />
       )}
     </div>
