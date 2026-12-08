@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   EyeOff,
+  Lightbulb,
   Pencil,
   Plus,
   Sparkles,
@@ -17,6 +18,7 @@ import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
 import { StructuredCardList } from '@/components/StructuredCardList'
 import { TableFlashcardView } from '@/components/TableFlashcardView'
+import { TutorDrawer } from '@/components/TutorDrawer'
 import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
@@ -24,8 +26,24 @@ import {
   recordCardReview,
   undoCardReview,
 } from '@/db/cardRepository'
-import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
-import { updateRemContent, updateTableCellValue } from '@/db/remRepository'
+import { db } from '@/db/database'
+import {
+  createRem,
+  updateRemContent,
+  updateTableCellValue,
+} from '@/db/remRepository'
+import { useLiveQuery } from '@/db/useLiveQuery'
+import { useAiConfig, useIsAiConfigured } from '@/lib/ai/config'
+import { buildCardContext } from '@/lib/ai/contextBuilder'
+import {
+  buildHintAction,
+  buildPostRevealTutorSystemPrompt,
+  buildPreRevealTutorSystemPrompt,
+  getPostRevealQuickActions,
+  getPreRevealQuickActions,
+  type TutorMessage,
+  type TutorQuickActionChip,
+} from '@/lib/ai/prompts'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
@@ -37,13 +55,15 @@ import {
   isChildCardType,
   parseStructuredItems,
 } from '@/lib/structuredCard'
-import { buildBreadcrumbs } from '@/lib/tree'
+import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
+import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
   CardType,
   ExamPlan,
   Rem,
+  RemReference,
   ReviewLog,
   StructuredCardItem,
 } from '@/types/domain'
@@ -209,6 +229,8 @@ export function ReviewView({
   pomodoro,
   onExit,
 }: ReviewViewProps) {
+  const aiConfigured = useIsAiConfigured()
+  const aiConfig = useAiConfig()
   const [cramMode, setCramMode] = useState(initialCram)
   const [extraNewLimit, setExtraNewLimit] = useState(0)
   const [buriedIds, setBuriedIds] = useState<Set<string>>(() => new Set())
@@ -236,6 +258,13 @@ export function ReviewView({
   const [cardExiting, setCardExiting] = useState(false)
   const [viewExiting, setViewExiting] = useState(false)
   const [renderNow, setRenderNow] = useState(() => Date.now())
+  const [tutorOpen, setTutorOpen] = useState(false)
+  const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([])
+  const [hintLevel, setHintLevel] = useState(0)
+  const [pendingTutorAction, setPendingTutorAction] = useState<{
+    id: number
+    action: TutorQuickActionChip
+  } | null>(null)
 
   useEffect(() => {
     const refresh = () => setRenderNow(Date.now())
@@ -420,6 +449,60 @@ export function ReviewView({
     )
   }, [focusedExamPlan, currentCard, allRems, activeExamPlans, renderNow])
 
+  const currentRemRefs = useLiveQuery<RemReference[]>(
+    () =>
+      aiConfigured && currentCard
+        ? db.remRefs.where('sourceRemId').equals(currentCard.remId).toArray()
+        : Promise.resolve([]),
+    [aiConfigured, currentCard?.remId],
+    [],
+  )
+
+  const tutorContext = useMemo(() => {
+    if (!aiConfigured || !currentCard) return null
+    return buildCardContext({
+      card: currentCard,
+      allRems,
+      remRefs: currentRemRefs,
+      examPlans: activeExamPlans,
+      now: renderNow,
+      hideAnswerInPreview: !revealed,
+      leechThreshold: settings.scheduler.leechThreshold,
+    })
+  }, [
+    aiConfigured,
+    currentCard,
+    allRems,
+    currentRemRefs,
+    activeExamPlans,
+    renderNow,
+    revealed,
+    settings.scheduler.leechThreshold,
+  ])
+
+  const tutorSystemPrompt = useMemo(() => {
+    if (!tutorContext) return ''
+    return revealed
+      ? buildPostRevealTutorSystemPrompt({
+          config: aiConfig,
+          appLanguage: settings.language,
+          context: tutorContext,
+        })
+      : buildPreRevealTutorSystemPrompt({
+          config: aiConfig,
+          appLanguage: settings.language,
+          context: tutorContext,
+        })
+  }, [tutorContext, revealed, aiConfig, settings.language])
+
+  const tutorQuickActions = useMemo(
+    () =>
+      revealed
+        ? getPostRevealQuickActions()
+        : getPreRevealQuickActions(hintLevel),
+    [revealed, hintLevel],
+  )
+
   const ratingOptions = useMemo(
     () =>
       currentCard
@@ -471,6 +554,10 @@ export function ReviewView({
     setPeekAllMasks(false)
     setEditing(false)
     setChildDrafts([])
+    setTutorOpen(false)
+    setTutorMessages([])
+    setHintLevel(0)
+    setPendingTutorAction(null)
     setCardStepKey((k) => k + 1)
   }, [])
 
@@ -679,6 +766,10 @@ export function ReviewView({
     setPeekAllMasks(false)
     setEditing(false)
     setChildDrafts([])
+    setTutorOpen(false)
+    setTutorMessages([])
+    setHintLevel(0)
+    setPendingTutorAction(null)
     setCardStepKey((k) => k + 1)
     setCardExiting(false)
     cardTransitionRef.current = false
@@ -686,6 +777,86 @@ export function ReviewView({
       last.action === 'buried' ? 'Restored hidden card' : 'Undid last rating',
     )
   }, [history, cramMode, showToast, waitExitDelay])
+
+  const handleOpenHint = useCallback(() => {
+    if (!aiConfigured || !currentCard) return
+    setTutorOpen(true)
+    if (hintLevel === 0) {
+      setPendingTutorAction({
+        id: Date.now(),
+        action: buildHintAction(1),
+      })
+    }
+  }, [aiConfigured, currentCard, hintLevel])
+
+  const handleTutorActionTriggered = useCallback(
+    (action: TutorQuickActionChip) => {
+      if (action.kind === 'hint') {
+        setHintLevel((prev) => Math.min(3, prev + 1))
+      }
+    },
+    [],
+  )
+
+  const handleAppendTutorBullet = useCallback(
+    async (content: string) => {
+      if (!currentRem || !currentCard) return
+      if (isChildCardType(currentCard.cardType)) {
+        const siblings = getActiveChildren(allRems, currentRem.parentId)
+        const idx = siblings.findIndex((r) => r.id === currentRem.id)
+        const nextSibling = idx !== -1 ? siblings[idx + 1] : undefined
+        await createRem({
+          parentId: currentRem.parentId,
+          type: 'bullet',
+          content,
+          afterOrderKey: currentRem.orderKey,
+          beforeOrderKey: nextSibling?.orderKey ?? null,
+        })
+        showToast('Saved note below card')
+        return
+      }
+      await createRem({
+        parentId: currentRem.id,
+        type: 'bullet',
+        content,
+      })
+      showToast('Saved mnemonic as child bullet')
+    },
+    [currentRem, currentCard, allRems, showToast],
+  )
+
+  const handleUpdateTutorCardText = useCallback(
+    async (nextContent: string) => {
+      if (!currentRem) return
+      await updateRemContent(currentRem.id, nextContent)
+      showToast('Card text updated')
+    },
+    [currentRem, showToast],
+  )
+
+  const validateTutorCardText = useCallback(
+    (text: string): string | null => {
+      const trimmed = text.trim()
+      if (!trimmed) return 'Card text cannot be empty.'
+      if (!currentCard) return null
+      if (isChildCardType(currentCard.cardType)) {
+        const delim = extractCardDelimiter(trimmed)
+        return delim?.isMultiline
+          ? null
+          : 'Keep a child-card delimiter (:::, >>>, <<<, <>>, ::*, ::1).'
+      }
+      if (currentCard.cardType === 'cloze') {
+        return parseClozeCards(trimmed).length > 0
+          ? null
+          : 'Keep {{c1::...}} around the answer so this stays a cloze card.'
+      }
+      const delim = extractCardDelimiter(trimmed)
+      if (delim && !delim.isMultiline) return null
+      if (parseClozeCards(trimmed).length > 0) return null
+      return 'Keep a card delimiter (::, >>, <<, <>) or {{c1::...}} syntax.'
+    },
+    [currentCard],
+  )
 
   const openInPlaceEditor = useCallback(() => {
     setEditDraft(currentRem?.content ?? '')
@@ -767,6 +938,18 @@ export function ReviewView({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (tutorOpen) return
+
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
       if (editing) {
         if (e.key === 'Escape') {
           e.preventDefault()
@@ -801,6 +984,18 @@ export function ReviewView({
         return
       }
 
+      if (aiConfigured && !revealed && e.key.toLowerCase() === 'h') {
+        e.preventDefault()
+        handleOpenHint()
+        return
+      }
+
+      if (aiConfigured && revealed && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        setTutorOpen(true)
+        return
+      }
+
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault()
         if (supportsStepReveal && !e.shiftKey) {
@@ -820,14 +1015,17 @@ export function ReviewView({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
+    tutorOpen,
     editing,
     currentCard,
     revealed,
+    aiConfigured,
     supportsStepReveal,
     handleRequestExit,
     handleGoBack,
     handleBury,
     handleRate,
+    handleOpenHint,
     openInPlaceEditor,
     revealAnswer,
     revealNextOrderedStep,
@@ -1389,6 +1587,25 @@ export function ReviewView({
                         )}
                       </>
                     )}
+
+                    {revealed && aiConfigured && (
+                      <div className="border-t pt-3 flex items-center justify-end study-reveal-enter">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-testid="review-ask-tutor-btn"
+                          onClick={() => setTutorOpen(true)}
+                          className="h-8 gap-1.5 text-xs"
+                        >
+                          <Sparkles className="size-3.5 text-primary" />
+                          <span>Ask Tutor</span>
+                          <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
+                            T
+                          </kbd>
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
                 </div>
@@ -1420,17 +1637,52 @@ export function ReviewView({
                       >
                         Reveal All
                       </Button>
+                      {aiConfigured && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          data-testid="review-hint-btn"
+                          title="Get a spoiler-free hint (H)"
+                          onClick={handleOpenHint}
+                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                        >
+                          <Lightbulb className="size-4 text-amber-500" />
+                          <span>
+                            {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
+                          </span>
+                        </Button>
+                      )}
                     </div>
                   ) : (
-                    <Button
-                      className="w-full h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
-                      onClick={revealAnswer}
-                    >
-                      {t(settings.language, 'review.showAnswer')}
-                      <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
-                        Space
-                      </kbd>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        className="flex-1 h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                        onClick={revealAnswer}
+                      >
+                        {t(settings.language, 'review.showAnswer')}
+                        <kbd className="hidden sm:inline-flex ml-2 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px]">
+                          Space
+                        </kbd>
+                      </Button>
+                      {aiConfigured && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          data-testid="review-hint-btn"
+                          title="Get a spoiler-free hint (H)"
+                          onClick={handleOpenHint}
+                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium gap-1.5 shrink-0"
+                        >
+                          <Lightbulb className="size-4 text-amber-500" />
+                          <span>
+                            {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
+                          </span>
+                          <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
+                            H
+                          </kbd>
+                        </Button>
+                      )}
+                    </div>
                   )
                 ) : (
                   <div className="grid grid-cols-4 gap-1.5 sm:gap-2 study-reveal-enter">
@@ -1479,11 +1731,75 @@ export function ReviewView({
                   <span>
                     <kbd className="rounded border px-1">E</kbd> Edit
                   </span>
+                  {aiConfigured && !revealed && (
+                    <span>
+                      <kbd className="rounded border px-1">H</kbd> Hint
+                    </span>
+                  )}
+                  {aiConfigured && revealed && (
+                    <span>
+                      <kbd className="rounded border px-1">T</kbd> Tutor
+                    </span>
+                  )}
                 </div>
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {aiConfigured && currentCard && tutorContext && (
+        <TutorDrawer
+          key={cardStepKey}
+          open={tutorOpen}
+          onClose={() => setTutorOpen(false)}
+          title="AI Tutor"
+          statusBadge={
+            !revealed
+              ? `Spoiler-free${hintLevel > 0 ? ` · Hint ${hintLevel}/3` : ''}`
+              : tutorContext.meta.knowledgeLabel
+          }
+          context={tutorContext}
+          systemPrompt={tutorSystemPrompt}
+          quickActions={tutorQuickActions}
+          messages={tutorMessages}
+          onMessagesChange={setTutorMessages}
+          pendingAction={pendingTutorAction}
+          onPendingActionHandled={(handledId) => {
+            setPendingTutorAction((curr) =>
+              curr?.id === handledId ? null : curr,
+            )
+          }}
+          onActionTriggered={handleTutorActionTriggered}
+          emptyHint={
+            revealed
+              ? 'Ask for a simpler explanation, mnemonic, analogy, or improved card wording.'
+              : 'Need a nudge? Ask for a progressive hint without spoiling the answer.'
+          }
+          inputPlaceholder={
+            revealed
+              ? 'Ask about this concept or request a rewrite...'
+              : 'Try a guess or ask for a clue without spoilers...'
+          }
+          writeBack={
+            revealed && currentRem
+              ? {
+                  appendBulletLabel: isChildCardType(currentCard.cardType)
+                    ? 'Save note below card'
+                    : 'Append mnemonic as child bullet',
+                  onAppendChildBullet: handleAppendTutorBullet,
+                  ...(currentCard.cardType !== 'table' &&
+                  currentCard.cardType !== 'image_occlusion'
+                    ? {
+                        currentCardContent: currentRem.content,
+                        validateCardText: validateTutorCardText,
+                        onUpdateCardText: handleUpdateTutorCardText,
+                      }
+                    : {}),
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   )
