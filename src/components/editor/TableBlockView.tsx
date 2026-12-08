@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEditorHost } from '@/components/editor/useEditorHost'
+import { focusOrInsertBlockBelow } from '@/components/editor/outlinerCommands'
 import { FormattedText } from '@/components/FormattedText'
 import { triggerFileDownload } from '@/lib/exportWorkspace'
 import { HIGHLIGHT_COLORS, getHighlightConfig } from '@/lib/highlights'
@@ -270,6 +271,13 @@ export function TableBlockView(props: NodeViewProps) {
       }
       return
     }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation()
+      setEditingCell(null)
+      if (remId) focusOrInsertBlockBelow(props.editor, remId)
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       e.stopPropagation()
@@ -282,10 +290,13 @@ export function TableBlockView(props: NodeViewProps) {
       return
     }
     if (e.key === 'ArrowDown' && canMoveVertical(el, 'down')) {
+      e.preventDefault()
+      e.stopPropagation()
       if (rowIdx + 1 < visibleRows.length) {
-        e.preventDefault()
-        e.stopPropagation()
         focusGridCell(rowIdx + 1, gridColIdx)
+      } else {
+        setEditingCell(null)
+        if (remId) focusOrInsertBlockBelow(props.editor, remId)
       }
       return
     }

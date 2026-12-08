@@ -3,6 +3,9 @@ import { Editor } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
 import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import {
+  ensureEmptyBlockAfter,
+  focusOrAppendTrailingBlock,
+  focusOrInsertBlockBelow,
   indentSelectedBlocks,
   insertOutlinePasteInEditor,
   moveRemBlockById,
@@ -322,6 +325,70 @@ describe('outlinerCommands with real TipTap Editor', () => {
       'b2',
       'b3',
     ])
+
+    editor.destroy()
+  })
+
+  it('continues writing cleanly below a table via ensureEmptyBlockAfter, focusOrInsertBlockBelow, and focusOrAppendTrailingBlock', () => {
+    const tableData = {
+      title: '',
+      rowHeaderLabel: '',
+      rowHeaderWidth: 140,
+      showHeaderRow: true,
+      highlightRowHeaders: true,
+      density: 'comfortable' as const,
+      columns: [
+        {
+          id: 'c1',
+          title: 'Col 1',
+          type: 'text' as const,
+          align: 'left' as const,
+          width: 180,
+          color: null,
+          hidden: false,
+          srEnabled: true,
+          srDirection: 'forward' as const,
+          srPattern: 'key_to_cell' as const,
+        },
+      ],
+      rows: [
+        {
+          id: 'r1',
+          label: 'Row 1',
+          cells: { c1: { value: 'Val' } },
+        },
+      ],
+    }
+
+    const editor = createTestEditor([
+      makeRem({ id: 'tbl1', orderKey: 'a0', table: tableData }),
+    ])
+
+    // 1. ensureEmptyBlockAfter appends an empty block once without duplicating on repeat calls
+    ensureEmptyBlockAfter(editor, 'tbl1')
+    ensureEmptyBlockAfter(editor, 'tbl1')
+    let flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat).toHaveLength(2)
+    expect(flat[1].content).toBe('')
+
+    // 2. focusOrInsertBlockBelow moves selection into the existing block below tbl1
+    const secondId = flat[1].id
+    focusOrInsertBlockBelow(editor, 'tbl1')
+    expect(editor.state.selection.$from.node(1).attrs.id).toBe(secondId)
+
+    // 3. Typing inside that block then calling focusOrAppendTrailingBlock appends a new trailing block
+    editor.commands.insertContent('Notes after table')
+    focusOrAppendTrailingBlock(editor)
+    flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat).toHaveLength(3)
+    expect(flat[1].content).toBe('Notes after table')
+    expect(editor.state.selection.$from.node(1).attrs.id).toBe(flat[2].id)
+
+    // 4. Calling focusOrAppendTrailingBlock when the last block is already an empty paragraph reuses it
+    focusOrAppendTrailingBlock(editor)
+    flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat).toHaveLength(3)
+    expect(editor.state.selection.$from.node(1).attrs.id).toBe(flat[2].id)
 
     editor.destroy()
   })

@@ -12,7 +12,9 @@ import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import {
   deleteRemBlocksByIds,
   duplicateRemBlockById,
+  ensureEmptyBlockAfter,
   findRemBlockById,
+  focusOrAppendTrailingBlock,
   getAllTouchedRemBlocks,
   insertChildBulletForRem,
   insertNewBlockBelow,
@@ -214,6 +216,14 @@ export function NotionDocumentEditor({
           if (pastedTable && editorRef.current) {
             const ed = editorRef.current
             const { $from } = ed.state.selection
+            let enclosingRemId: string | null = null
+            for (let d = $from.depth; d >= 1; d--) {
+              const anc = $from.node(d)
+              if (anc.type.name === 'remBlock' && typeof anc.attrs.id === 'string') {
+                enclosingRemId = anc.attrs.id
+                break
+              }
+            }
             const node = ed.state.schema.nodes.tableBlock.create({
               tableData: pastedTable,
             })
@@ -224,8 +234,19 @@ export function NotionDocumentEditor({
               ed.view.dispatch(
                 ed.state.tr.replaceWith($from.before(), $from.after(), node),
               )
+              if (enclosingRemId) {
+                ensureEmptyBlockAfter(ed, enclosingRemId)
+              }
             } else {
               ed.chain().focus().insertContent(node.toJSON()).run()
+              const afterSel = ed.state.selection.$from
+              for (let d = afterSel.depth; d >= 1; d--) {
+                const anc = afterSel.node(d)
+                if (anc.type.name === 'remBlock' && typeof anc.attrs.id === 'string') {
+                  ensureEmptyBlockAfter(ed, anc.attrs.id)
+                  break
+                }
+              }
             }
             event.preventDefault()
             return true
@@ -686,6 +707,7 @@ export function NotionDocumentEditor({
         const tableNode = editor.state.schema.nodes.tableBlock.create({
           tableData: createDefaultTable(),
         })
+        let tableRemId = targetRemId
         if (found && body && body.type.name === 'paragraph' && body.content.size === 0) {
           const bodyPos = found.pos + 1
           editor.view.dispatch(
@@ -696,13 +718,15 @@ export function NotionDocumentEditor({
             ),
           )
         } else {
+          tableRemId = newId()
           const newRem = editor.state.schema.nodes.remBlock.create(
-            { id: newId(), collapsed: false, highlightColor: null },
+            { id: tableRemId, collapsed: false, highlightColor: null },
             [tableNode],
           )
           const insertPos = found ? found.pos + found.node.nodeSize : editor.state.doc.content.size
           editor.view.dispatch(editor.state.tr.insert(insertPos, newRem))
         }
+        ensureEmptyBlockAfter(editor, tableRemId)
         return
       }
 
@@ -939,6 +963,16 @@ export function NotionDocumentEditor({
       <EditorHostProvider value={hostApi}>
         <EditorContent editor={editor} />
       </EditorHostProvider>
+
+      <div
+        data-editor-trailing-area=""
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget || !editor) return
+          e.preventDefault()
+          focusOrAppendTrailingBlock(editor)
+        }}
+        className="min-h-44 cursor-text"
+      />
 
       <input
         ref={imageInputRef}
