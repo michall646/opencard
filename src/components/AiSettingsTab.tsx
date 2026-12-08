@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
+import { AiProviderIcon } from '@/components/AiProviderIcon'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -166,10 +167,17 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
     <div className="space-y-5">
       {/* Status Summary Card */}
       <div className="rounded-lg border bg-card/60 p-4 space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="size-4 text-primary shrink-0" />
-            <span className="text-sm font-medium truncate">
+            {configured ? (
+              <AiProviderIcon
+                presetId={savedConfig.presetId}
+                className="size-4 text-primary shrink-0"
+              />
+            ) : (
+              <Sparkles className="size-4 text-primary shrink-0" />
+            )}
+            <span className="text-sm font-medium break-words">
               {configured
                 ? `${savedPreset.name} · ${savedConfig.model}`
                 : 'BYOK AI Tutor (Not Configured)'}
@@ -231,7 +239,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {AI_PROVIDER_PRESETS.map((item) => {
               const active = draft.presetId === item.id
               return (
@@ -241,13 +249,16 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                   data-ai-preset={item.id}
                   onClick={() => handleSelectPreset(item.id)}
                   className={cn(
-                    'rounded-md border px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer truncate text-center',
+                    'flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-lg border px-2 py-3 text-xs font-medium transition-colors cursor-pointer text-center',
                     active
-                      ? 'bg-primary text-primary-foreground border-primary'
+                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >
-                  {item.shortLabel}
+                  <AiProviderIcon presetId={item.id} className="size-5" />
+                  <span className="max-w-full truncate leading-none">
+                    {item.shortLabel}
+                  </span>
                 </button>
               )
             })}

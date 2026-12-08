@@ -65,6 +65,13 @@ describe('AiSettingsTab', () => {
     ).not.toBeNull()
     expect(container.textContent).toContain('Match app language (Polski)')
 
+    // All 10 provider tiles render a logo SVG
+    const presetTiles = Array.from(container.querySelectorAll('[data-ai-preset]'))
+    expect(presetTiles).toHaveLength(10)
+    expect(presetTiles.every((tile) => tile.querySelector('svg') !== null)).toBe(
+      true,
+    )
+
     // Select Ollama preset -> shows CORS hint and localhost URL
     const ollamaBtn = container.querySelector(
       '[data-ai-preset="ollama"]',
