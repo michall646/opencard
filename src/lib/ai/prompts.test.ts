@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_AI_CONFIG } from '@/lib/ai/config'
-import { buildCardContext } from '@/lib/ai/contextBuilder'
 import {
+  buildCardContext,
+  buildDocumentContext,
+} from '@/lib/ai/contextBuilder'
+import {
+  buildCardDoctorSystemPrompt,
+  buildCardGenerationSystemPrompt,
   buildHintAction,
   buildPostRevealTutorSystemPrompt,
   buildPreRevealTutorSystemPrompt,
+  buildSelectionTutorSystemPrompt,
   extractBulletNoteSuggestion,
   extractSuggestedCardText,
   getPostRevealQuickActions,
   getPreRevealQuickActions,
+  getSelectionTutorQuickActions,
 } from '@/lib/ai/prompts'
 import type { Card, Rem } from '@/types/domain'
 
@@ -157,5 +164,104 @@ describe('AI tutor prompts & write-back extractors', () => {
     expect(extractBulletNoteSuggestion(fencedNote, 'mnemonic')).toBe(
       'Mnemonic: Think: "Mighty Mitochondria makes money (ATP)"',
     )
+  })
+
+  it('builds card generation prompt with JSON schema, style, count, and focus hint', () => {
+    const doc: Rem = {
+      id: 'd1',
+      parentId: null,
+      orderKey: 'a0',
+      type: 'document',
+      content: 'Cell Biology',
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: [],
+      createdAt: 0,
+      updatedHlc: '000000010-t',
+      deletedAt: null,
+    }
+    const b1: Rem = {
+      ...doc,
+      id: 'b1',
+      parentId: 'd1',
+      type: 'bullet',
+      content: 'ATP synthase uses the proton gradient',
+    }
+    const docCtx = buildDocumentContext({ rootRem: doc, allRems: [doc, b1] })
+
+    const prompt = buildCardGenerationSystemPrompt({
+      config: { ...DEFAULT_AI_CONFIG, responseLanguage: 'es' },
+      appLanguage: 'en',
+      context: docCtx,
+      style: 'cloze',
+      count: 6,
+      focusHint: 'Focus on mechanisms',
+    })
+
+    expect(prompt).toContain('JSON')
+    expect(prompt).toContain('Respond in Spanish')
+    expect(prompt).toContain('6 distinct flashcards')
+    expect(prompt).toContain('{{c1::')
+    expect(prompt).toContain('Focus instructions: Focus on mechanisms')
+    expect(prompt).toContain('ATP synthase uses the proton gradient')
+  })
+
+  it('builds card doctor prompt with leech metrics and JSON diagnosis schema', () => {
+    const context = makeContext()
+    const leechCard: Card = {
+      id: 'c1',
+      remId: 'b1',
+      cardType: 'basic',
+      direction: 'forward',
+      clozeIndex: null,
+      prompt: 'Powerhouse of the cell',
+      answer: 'Mitochondria',
+      fsrsState: 'relearning',
+      stability: 0.7,
+      difficulty: 8.5,
+      elapsedDays: 0,
+      scheduledDays: 1,
+      reps: 9,
+      lapses: 6,
+      dueAt: 1000,
+      lastReviewedAt: 500,
+      suspended: false,
+      updatedHlc: '000000010-t',
+      deletedAt: null,
+    }
+
+    const prompt = buildCardDoctorSystemPrompt({
+      config: DEFAULT_AI_CONFIG,
+      appLanguage: 'en',
+      context,
+      card: leechCard,
+    })
+
+    expect(prompt).toContain('Card Doctor')
+    expect(prompt).toContain('6 lapses')
+    expect(prompt).toContain('JSON')
+    expect(prompt).toContain('"diagnosis"')
+    expect(prompt).toContain('"strategy"')
+  })
+
+  it('builds selection tutor prompt and quick actions', () => {
+    const context = makeContext()
+    const prompt = buildSelectionTutorSystemPrompt({
+      config: DEFAULT_AI_CONFIG,
+      appLanguage: 'en',
+      context,
+    })
+
+    expect(prompt).toContain('SELECTED NOTES CONTEXT')
+    expect(prompt).toContain('Powerhouse of the cell')
+
+    const chips = getSelectionTutorQuickActions()
+    expect(chips.map((c) => c.label)).toEqual([
+      'Explain simply',
+      'Key takeaways',
+      'Give analogy',
+      'Check understanding',
+    ])
   })
 })

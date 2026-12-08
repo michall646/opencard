@@ -29,6 +29,7 @@ import {
   softDeleteRem,
   syncDocumentTreeFromEditor,
 } from '@/db/remRepository'
+import { useIsAiConfigured } from '@/lib/ai/config'
 import { extractCardDelimiter } from '@/lib/cardParser'
 import { getHighlightConfig } from '@/lib/highlights'
 import { makeMediaUrl } from '@/lib/media'
@@ -63,6 +64,12 @@ interface NotionDocumentEditorProps {
   onOpenPortalPicker: () => void
   onOpenOcclusionEditor?: (remId: string, imageSrc: string, imageAlt?: string) => void
   onSelectTag?: (tag: string) => void
+  onOpenAiCardGenerator?: (req: {
+    mode: 'selection' | 'slash'
+    blockIds: string[]
+    targetRemId?: string | null
+  }) => void
+  onOpenAiAsk?: (blockIds: string[]) => void
 }
 
 function getActiveWikiQuery(
@@ -96,7 +103,10 @@ export function NotionDocumentEditor({
   onOpenPortalPicker,
   onOpenOcclusionEditor,
   onSelectTag,
+  onOpenAiCardGenerator,
+  onOpenAiAsk,
 }: NotionDocumentEditorProps) {
+  const aiConfigured = useIsAiConfigured()
   const extensions = useMemo(() => createNotionExtensions(), [])
   const initialDoc = useMemo(
     () => buildTipTapDocFromRems(allRems, rootRemId),
@@ -643,8 +653,19 @@ export function NotionDocumentEditor({
 
   const slashCandidates = useMemo(() => {
     if (!popup || popup.kind !== 'slash') return []
-    return filterSlashCommands(popup.query).slice(0, 10)
-  }, [popup])
+    return filterSlashCommands(popup.query, { aiConfigured }).slice(0, 10)
+  }, [popup, aiConfigured])
+
+  const flushPendingSync = useCallback(async () => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current)
+      syncTimerRef.current = null
+    }
+    const flush = pendingFlushRef.current
+    if (flush) {
+      await flush()
+    }
+  }, [])
 
   const executeWikiPick = useCallback(
     (title: string) => {
@@ -773,6 +794,18 @@ export function NotionDocumentEditor({
         return
       }
 
+      if (cmd.id === 'ai-cards') {
+        void (async () => {
+          await flushPendingSync()
+          onOpenAiCardGenerator?.({
+            mode: 'slash',
+            blockIds: [targetRemId],
+            targetRemId,
+          })
+        })()
+        return
+      }
+
       if (cmd.id === 'link') {
         editor.chain().focus().insertContent('[[').run()
         return
@@ -822,7 +855,7 @@ export function NotionDocumentEditor({
         deleteRemBlocksByIds(editor, [targetRemId])
       }
     },
-    [editor, popup, onOpenPortalPicker],
+    [editor, popup, onOpenPortalPicker, flushPendingSync, onOpenAiCardGenerator],
   )
 
   // Keyboard navigation for Slash / WikiLink menus
@@ -1016,6 +1049,32 @@ export function NotionDocumentEditor({
             })
             setBubbleState(null)
           }}
+          aiConfigured={aiConfigured}
+          onGenerateCards={
+            onOpenAiCardGenerator
+              ? (ids) => {
+                  setBubbleState(null)
+                  void (async () => {
+                    await flushPendingSync()
+                    onOpenAiCardGenerator({
+                      mode: 'selection',
+                      blockIds: ids,
+                    })
+                  })()
+                }
+              : undefined
+          }
+          onAskAi={
+            onOpenAiAsk
+              ? (ids) => {
+                  setBubbleState(null)
+                  void (async () => {
+                    await flushPendingSync()
+                    onOpenAiAsk(ids)
+                  })()
+                }
+              : undefined
+          }
         />
       )}
 
@@ -1032,6 +1091,30 @@ export function NotionDocumentEditor({
             void setRemsCardsSuspendedBatch(ids, nextSuspended)
           }}
           onClose={() => setMoreMenuState(null)}
+          aiConfigured={aiConfigured}
+          onGenerateCards={
+            onOpenAiCardGenerator
+              ? (ids) => {
+                  void (async () => {
+                    await flushPendingSync()
+                    onOpenAiCardGenerator({
+                      mode: 'selection',
+                      blockIds: ids,
+                    })
+                  })()
+                }
+              : undefined
+          }
+          onAskAi={
+            onOpenAiAsk
+              ? (ids) => {
+                  void (async () => {
+                    await flushPendingSync()
+                    onOpenAiAsk(ids)
+                  })()
+                }
+              : undefined
+          }
         />
       )}
 

@@ -11,7 +11,9 @@ import {
   Eraser,
   Highlighter,
   Italic,
+  MessageSquare,
   MoreHorizontal,
+  Sparkles,
 } from 'lucide-react'
 import { rewriteRemBlocksCardDirection } from '@/components/editor/outlinerCommands'
 import { HIGHLIGHT_COLORS } from '@/lib/highlights'
@@ -28,6 +30,9 @@ interface FloatingBubbleMenuProps {
   allCardsSuspended: boolean
   onToggleCardsSuspended: (blockIds: string[], nextSuspended: boolean) => void
   onOpenMoreMenu: () => void
+  aiConfigured?: boolean
+  onGenerateCards?: (blockIds: string[]) => void
+  onAskAi?: (blockIds: string[]) => void
 }
 
 export function FloatingBubbleMenu({
@@ -40,6 +45,9 @@ export function FloatingBubbleMenu({
   allCardsSuspended,
   onToggleCardsSuspended,
   onOpenMoreMenu,
+  aiConfigured = false,
+  onGenerateCards,
+  onAskAi,
 }: FloatingBubbleMenuProps) {
   const [showHighlightPicker, setShowHighlightPicker] = useState(false)
 
@@ -207,6 +215,36 @@ export function FloatingBubbleMenu({
               ) : (
                 <Ban className="size-3.5" />
               )}
+            </button>
+          )}
+        </>
+      )}
+
+      {aiConfigured && (onGenerateCards || onAskAi) && (
+        <>
+          <div className="h-4 w-px bg-border mx-0.5" />
+          {onGenerateCards && (
+            <button
+              type="button"
+              data-testid="bubble-generate-cards-btn"
+              title="Generate flashcards with AI"
+              aria-label="Generate flashcards with AI"
+              onClick={() => onGenerateCards(touchedBlockIds)}
+              className="rounded-md p-1.5 text-primary hover:bg-accent cursor-pointer"
+            >
+              <Sparkles className="size-3.5" />
+            </button>
+          )}
+          {onAskAi && (
+            <button
+              type="button"
+              data-testid="bubble-ask-ai-btn"
+              title="Ask AI about selection"
+              aria-label="Ask AI about selection"
+              onClick={() => onAskAi(touchedBlockIds)}
+              className="rounded-md p-1.5 hover:bg-accent cursor-pointer"
+            >
+              <MessageSquare className="size-3.5" />
             </button>
           )}
         </>

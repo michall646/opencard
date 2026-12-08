@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   buildCardContext,
   buildDocumentContext,
+  buildSelectionContext,
   estimateTokens,
   filterPublicRems,
   isPrivateRem,
   sanitizeTextForPrompt,
+  toTutorContextFromDocument,
 } from '@/lib/ai/contextBuilder'
 import type { Card, ExamPlan, Rem, RemReference } from '@/types/domain'
 
@@ -395,5 +397,85 @@ describe('contextBuilder', () => {
     expect(docCtx.text).toContain('Beta-blockers end in -olol')
     expect(docCtx.text).not.toContain('Private journal note')
     expect(docCtx.text.length).toBeLessThanOrEqual(600)
+  })
+
+  it('builds selection context deduplicating nested selections, excluding #private, and listing existing cards', () => {
+    const doc = makeRem({ id: 'd1', type: 'document', content: 'Cardiology' })
+    const parent = makeRem({
+      id: 'b-parent',
+      parentId: 'd1',
+      orderKey: 'a0',
+      content: 'Heart valves',
+    })
+    const child = makeRem({
+      id: 'b-child',
+      parentId: 'b-parent',
+      orderKey: 'a0',
+      content: 'Mitral valve separates left atrium and left ventricle',
+    })
+    const privChild = makeRem({
+      id: 'b-priv',
+      parentId: 'b-parent',
+      orderKey: 'a1',
+      content: 'Personal doctor appointment #private',
+      tags: ['private'],
+    })
+    const unselected = makeRem({
+      id: 'b-other',
+      parentId: 'd1',
+      orderKey: 'a1',
+      content: 'Unrelated pulmonary notes',
+    })
+    const existingCard = makeCard({
+      id: 'c-existing',
+      remId: 'b-child',
+      prompt: 'Mitral valve location',
+      answer: 'Left atrium to left ventricle',
+    })
+
+    // Selecting both parent and child should not duplicate child under Selected Notes
+    const selCtx = buildSelectionContext({
+      rootRem: doc,
+      selectedRemIds: ['b-parent', 'b-child'],
+      allRems: [doc, parent, child, privChild, unselected],
+      existingCards: [existingCard],
+    })
+
+    expect(selCtx.targetIsPrivate).toBe(false)
+    expect(selCtx.excludedPrivateCount).toBe(1)
+    expect(selCtx.text).toContain('## Selected Notes')
+    expect(selCtx.text).toContain('Heart valves')
+    expect(selCtx.text).toContain('## Existing Flashcards (avoid duplicates)')
+    expect(selCtx.text).toContain('Mitral valve location')
+    expect(selCtx.text).not.toContain('Personal doctor appointment')
+    expect(selCtx.text).not.toContain('Unrelated pulmonary notes')
+    expect(
+      selCtx.text.match(/Mitral valve separates left atrium and left ventricle/g)?.length,
+    ).toBe(1)
+
+    const tutorCtx = toTutorContextFromDocument(selCtx)
+    expect(tutorCtx.previewText).toBe(selCtx.text)
+    expect(tutorCtx.meta.breadcrumbs).toEqual(['Cardiology'])
+    expect(tutorCtx.meta.knowledgeLabel).toBe('Unseen')
+  })
+
+  it('marks selection context targetIsPrivate when all selected bullets are #private', () => {
+    const doc = makeRem({ id: 'd1', type: 'document', content: 'Notes' })
+    const priv = makeRem({
+      id: 'b-priv',
+      parentId: 'd1',
+      content: 'Secret #private',
+      tags: ['private'],
+    })
+
+    const selCtx = buildSelectionContext({
+      rootRem: doc,
+      selectedRemIds: ['b-priv'],
+      allRems: [doc, priv],
+    })
+
+    expect(selCtx.targetIsPrivate).toBe(true)
+    expect(selCtx.estimatedTokens).toBe(0)
+    expect(selCtx.text).not.toContain('Secret')
   })
 })

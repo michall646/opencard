@@ -6,12 +6,17 @@ import {
   CheckCircle2,
   EyeOff,
   Lightbulb,
+  Loader2,
   Pencil,
   Plus,
+  Scale,
   Sparkles,
+  Stethoscope,
   Undo2,
   X,
+  XCircle,
 } from 'lucide-react'
+import { CardDoctorModal } from '@/components/CardDoctorModal'
 import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { LocalImage } from '@/components/LocalImage'
@@ -34,7 +39,14 @@ import {
 } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
 import { useAiConfig, useIsAiConfigured } from '@/lib/ai/config'
+import { isLeechCard } from '@/lib/ai/cardGen'
 import { buildCardContext } from '@/lib/ai/contextBuilder'
+import { isAbortError } from '@/lib/ai/errors'
+import {
+  gradeTypeInAnswerWithAi,
+  suggestedRatingForSemanticVerdict,
+  type SemanticGradeResult,
+} from '@/lib/ai/examAi'
 import {
   buildHintAction,
   buildPostRevealTutorSystemPrompt,
@@ -44,6 +56,7 @@ import {
   type TutorMessage,
   type TutorQuickActionChip,
 } from '@/lib/ai/prompts'
+import { isTypeInAnswerCorrect } from '@/lib/examEngine'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
@@ -182,6 +195,17 @@ function CardFormattedBody({
   return <FormattedText text={display} interactive={false} />
 }
 
+const TYPE_ANSWER_STORAGE_KEY = 'opencard-review-type-answer'
+
+function loadTypeAnswerMode(): boolean {
+  try {
+    if (typeof window === 'undefined') return false
+    return window.localStorage.getItem(TYPE_ANSWER_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 interface ReviewViewProps {
   allRems: Rem[]
   allCards: Card[]
@@ -259,12 +283,30 @@ export function ReviewView({
   const [viewExiting, setViewExiting] = useState(false)
   const [renderNow, setRenderNow] = useState(() => Date.now())
   const [tutorOpen, setTutorOpen] = useState(false)
+  const [cardDoctorOpen, setCardDoctorOpen] = useState(false)
   const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([])
   const [hintLevel, setHintLevel] = useState(0)
   const [pendingTutorAction, setPendingTutorAction] = useState<{
     id: number
     action: TutorQuickActionChip
   } | null>(null)
+  const [typeAnswerMode, setTypeAnswerMode] = useState<boolean>(loadTypeAnswerMode)
+  const [typedAnswer, setTypedAnswer] = useState('')
+  const [submittedAnswer, setSubmittedAnswer] = useState<string | null>(null)
+  const [judgingAnswer, setJudgingAnswer] = useState(false)
+  const [judgeResult, setJudgeResult] = useState<SemanticGradeResult | null>(null)
+  const judgeAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        TYPE_ANSWER_STORAGE_KEY,
+        typeAnswerMode ? 'true' : 'false',
+      )
+    } catch {
+      // Ignore storage errors
+    }
+  }, [typeAnswerMode])
 
   useEffect(() => {
     const refresh = () => setRenderNow(Date.now())
@@ -293,6 +335,8 @@ export function ReviewView({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      judgeAbortRef.current?.abort()
+      judgeAbortRef.current = null
     }
   }, [])
 
@@ -548,6 +592,8 @@ export function ReviewView({
     orderedTotalSteps > 1
 
   const advance = useCallback(() => {
+    judgeAbortRef.current?.abort()
+    judgeAbortRef.current = null
     setPinnedCard(null)
     setRevealed(false)
     setOrderedRevealCount(0)
@@ -555,19 +601,86 @@ export function ReviewView({
     setEditing(false)
     setChildDrafts([])
     setTutorOpen(false)
+    setCardDoctorOpen(false)
     setTutorMessages([])
     setHintLevel(0)
     setPendingTutorAction(null)
+    setTypedAnswer('')
+    setSubmittedAnswer(null)
+    setJudgingAnswer(false)
+    setJudgeResult(null)
     setCardStepKey((k) => k + 1)
   }, [])
 
   const revealAnswer = useCallback(() => {
+    judgeAbortRef.current?.abort()
+    judgeAbortRef.current = null
+    setJudgingAnswer(false)
     if (orderedTotalSteps > 0) {
       setOrderedRevealCount(orderedTotalSteps)
     }
     setRevealed(true)
     setLiveAnnouncement('Answer revealed')
   }, [orderedTotalSteps])
+
+  const handleCheckTypedAnswer = useCallback(async () => {
+    if (!currentCard || !aiConfigured || judgingAnswer) return
+    const trimmed = typedAnswer.trim()
+    if (!trimmed) return
+
+    judgeAbortRef.current?.abort()
+    const controller = new AbortController()
+    judgeAbortRef.current = controller
+    setJudgingAnswer(true)
+
+    try {
+      const result = await gradeTypeInAnswerWithAi(
+        {
+          prompt: currentCard.prompt,
+          expectedAnswer: currentCard.answer,
+          userAnswer: trimmed,
+          card: currentCard,
+          allRems,
+          config: aiConfig,
+          appLanguage: settings.language,
+        },
+        controller.signal,
+      )
+      if (!mountedRef.current) return
+      setSubmittedAnswer(trimmed)
+      setJudgeResult(result)
+      revealAnswer()
+      setLiveAnnouncement(`AI verdict: ${result.verdict}`)
+    } catch (err) {
+      if (!isAbortError(err) && mountedRef.current) {
+        const localCorrect = isTypeInAnswerCorrect(trimmed, currentCard.answer)
+        setSubmittedAnswer(trimmed)
+        setJudgeResult({
+          verdict: localCorrect ? 'correct' : 'incorrect',
+          explanation: 'Graded locally using text matching.',
+          usedFallback: true,
+          fallbackReason: 'error',
+        })
+        revealAnswer()
+      }
+    } finally {
+      if (judgeAbortRef.current === controller) {
+        judgeAbortRef.current = null
+      }
+      if (mountedRef.current) {
+        setJudgingAnswer(false)
+      }
+    }
+  }, [
+    currentCard,
+    aiConfigured,
+    judgingAnswer,
+    typedAnswer,
+    allRems,
+    aiConfig,
+    settings.language,
+    revealAnswer,
+  ])
 
   const revealNextOrderedStep = useCallback(() => {
     if (!supportsStepReveal) {
@@ -760,6 +873,8 @@ export function ReviewView({
       })
     }
 
+    judgeAbortRef.current?.abort()
+    judgeAbortRef.current = null
     setPinnedCard(last.card)
     setRevealed(false)
     setOrderedRevealCount(0)
@@ -767,9 +882,14 @@ export function ReviewView({
     setEditing(false)
     setChildDrafts([])
     setTutorOpen(false)
+    setCardDoctorOpen(false)
     setTutorMessages([])
     setHintLevel(0)
     setPendingTutorAction(null)
+    setTypedAnswer('')
+    setSubmittedAnswer(null)
+    setJudgingAnswer(false)
+    setJudgeResult(null)
     setCardStepKey((k) => k + 1)
     setCardExiting(false)
     cardTransitionRef.current = false
@@ -938,7 +1058,7 @@ export function ReviewView({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (tutorOpen) return
+      if (tutorOpen || cardDoctorOpen) return
 
       const target = e.target as HTMLElement | null
       if (
@@ -990,6 +1110,12 @@ export function ReviewView({
         return
       }
 
+      if (aiConfigured && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        setTypeAnswerMode((prev) => !prev)
+        return
+      }
+
       if (aiConfigured && revealed && e.key.toLowerCase() === 't') {
         e.preventDefault()
         setTutorOpen(true)
@@ -1009,6 +1135,20 @@ export function ReviewView({
       if (revealed && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault()
         void handleRate(Number(e.key) as RatingValue)
+        return
+      }
+
+      if (
+        revealed &&
+        judgeResult &&
+        e.key === 'Enter' &&
+        !(
+          typeof target?.closest === 'function' &&
+          target.closest('button, a, select')
+        )
+      ) {
+        e.preventDefault()
+        void handleRate(suggestedRatingForSemanticVerdict(judgeResult.verdict))
       }
     }
 
@@ -1016,9 +1156,11 @@ export function ReviewView({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     tutorOpen,
+    cardDoctorOpen,
     editing,
     currentCard,
     revealed,
+    judgeResult,
     aiConfigured,
     supportsStepReveal,
     handleRequestExit,
@@ -1588,8 +1730,123 @@ export function ReviewView({
                       </>
                     )}
 
+                    {revealed && judgeResult && submittedAnswer && (
+                      <div
+                        data-testid="review-judge-feedback"
+                        className="border-t pt-4 space-y-2.5 study-reveal-enter"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1.5 font-semibold capitalize',
+                                judgeResult.verdict === 'correct'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : judgeResult.verdict === 'partial'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-destructive',
+                              )}
+                            >
+                              {judgeResult.verdict === 'correct' ? (
+                                <CheckCircle2 className="size-3.5" />
+                              ) : judgeResult.verdict === 'partial' ? (
+                                <AlertCircle className="size-3.5" />
+                              ) : (
+                                <XCircle className="size-3.5" />
+                              )}
+                              {judgeResult.verdict}
+                            </span>
+                            <span className="text-muted-foreground/50">·</span>
+                            <span className="inline-flex items-center gap-1 text-muted-foreground">
+                              <Scale className="size-3" />
+                              AI Judge
+                            </span>
+                            {judgeResult.usedFallback && (
+                              <span className="text-[11px] text-muted-foreground">
+                                (Local check:{' '}
+                                {judgeResult.fallbackReason === 'offline'
+                                  ? 'offline'
+                                  : judgeResult.fallbackReason === 'private'
+                                    ? '#private card'
+                                    : 'AI unavailable'}
+                                )
+                              </span>
+                            )}
+                          </div>
+
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            data-testid="review-judge-discuss-btn"
+                            onClick={() => {
+                              setTutorOpen(true)
+                              setPendingTutorAction({
+                                id: Date.now(),
+                                action: {
+                                  id: `judge-discuss-${Date.now()}`,
+                                  label: 'Discuss my answer',
+                                  kind: 'custom',
+                                  prompt: `I typed this answer during review: "${submittedAnswer}" and got a "${judgeResult.verdict}" verdict (${judgeResult.explanation}${judgeResult.missedNuance ? ` Missed nuance: ${judgeResult.missedNuance}` : ''}). Briefly clarify what I got right, what nuance I missed, and give a crisp memory cue.`,
+                                },
+                              })
+                            }}
+                            className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground shrink-0"
+                          >
+                            <Sparkles className="size-3 text-primary" />
+                            <span>Discuss</span>
+                          </Button>
+                        </div>
+
+                        <div className="flex items-baseline gap-2 text-xs">
+                          <span className="text-muted-foreground shrink-0">
+                            You wrote
+                          </span>
+                          <span className="text-foreground/85 break-words">
+                            {submittedAnswer}
+                          </span>
+                        </div>
+
+                        <p className="text-sm text-foreground/90 leading-relaxed">
+                          {judgeResult.explanation}
+                        </p>
+
+                        {judgeResult.missedNuance && (
+                          <p className="text-xs leading-relaxed">
+                            <span
+                              className={cn(
+                                'font-medium mr-1',
+                                judgeResult.verdict === 'partial'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-destructive',
+                              )}
+                            >
+                              Missed:
+                            </span>
+                            <span className="text-muted-foreground">
+                              {judgeResult.missedNuance}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {revealed && aiConfigured && (
-                      <div className="border-t pt-3 flex items-center justify-end study-reveal-enter">
+                      <div className="border-t pt-3 flex flex-wrap items-center justify-end gap-2 study-reveal-enter">
+                        {isLeechCard(currentCard, settings.scheduler.leechThreshold) &&
+                          currentRem && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              data-testid="review-card-doctor-btn"
+                              onClick={() => setCardDoctorOpen(true)}
+                              className="h-8 gap-1.5 text-xs border-destructive/40 text-destructive hover:bg-destructive/10"
+                            >
+                              <Stethoscope className="size-3.5" />
+                              <span>Card Doctor</span>
+                            </Button>
+                          )}
                         <Button
                           type="button"
                           variant="outline"
@@ -1616,7 +1873,97 @@ export function ReviewView({
             {!editing && (
               <div className="shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:border-t-0 sm:bg-transparent sm:p-0 space-y-3">
                 {!revealed ? (
-                  supportsStepReveal ? (
+                  aiConfigured && typeAnswerMode ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void handleCheckTypedAnswer()
+                      }}
+                      className="rounded-xl border bg-card p-2.5 shadow-sm space-y-2"
+                    >
+                      <textarea
+                        key={`type-${currentCard.id}-${cardStepKey}`}
+                        autoFocus
+                        rows={2}
+                        disabled={judgingAnswer}
+                        data-testid="review-type-answer-input"
+                        aria-label="Type your answer for AI Judge"
+                        value={typedAnswer}
+                        onChange={(e) => setTypedAnswer(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault()
+                            void handleCheckTypedAnswer()
+                          } else if (e.key === 'Escape') {
+                            e.currentTarget.blur()
+                          }
+                        }}
+                        placeholder="Type your answer for AI Judge..."
+                        className="w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            data-testid="review-ai-judge-toggle"
+                            aria-pressed={true}
+                            title="Switch back to Show Answer (J)"
+                            onClick={() => setTypeAnswerMode(false)}
+                            className="h-7 px-2 text-xs gap-1"
+                          >
+                            <Scale className="size-3 text-primary" />
+                            <span>AI Judge</span>
+                            <X className="size-3 text-muted-foreground" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            data-testid="review-hint-btn"
+                            title="Get a spoiler-free hint (H)"
+                            onClick={handleOpenHint}
+                            className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                          >
+                            <Lightbulb className="size-3 text-amber-500" />
+                            <span>
+                              {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
+                            </span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={revealAnswer}
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            Reveal
+                          </Button>
+                        </div>
+
+                        <Button
+                          type="submit"
+                          size="sm"
+                          data-testid="review-check-answer-btn"
+                          disabled={!typedAnswer.trim() || judgingAnswer}
+                          className="h-7 px-3 text-xs gap-1.5"
+                        >
+                          {judgingAnswer ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : (
+                            <Scale className="size-3" />
+                          )}
+                          <span>{judgingAnswer ? 'Judging...' : 'Judge'}</span>
+                          {!judgingAnswer && (
+                            <kbd className="hidden sm:inline-flex rounded bg-primary-foreground/15 px-1 text-[10px]">
+                              Enter
+                            </kbd>
+                          )}
+                        </Button>
+                      </div>
+                    </form>
+                  ) : supportsStepReveal ? (
                     <div className="flex items-center gap-2">
                       <Button
                         className="flex-1 h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
@@ -1638,19 +1985,33 @@ export function ReviewView({
                         Reveal All
                       </Button>
                       {aiConfigured && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          data-testid="review-hint-btn"
-                          title="Get a spoiler-free hint (H)"
-                          onClick={handleOpenHint}
-                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
-                        >
-                          <Lightbulb className="size-4 text-amber-500" />
-                          <span>
-                            {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
-                          </span>
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            data-testid="review-ai-judge-toggle"
+                            aria-pressed={false}
+                            title="Type your answer for AI Judge (J)"
+                            onClick={() => setTypeAnswerMode(true)}
+                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                          >
+                            <Scale className="size-4 text-primary" />
+                            <span>AI Judge</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            data-testid="review-hint-btn"
+                            title="Get a spoiler-free hint (H)"
+                            onClick={handleOpenHint}
+                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                          >
+                            <Lightbulb className="size-4 text-amber-500" />
+                            <span>
+                              {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
+                            </span>
+                          </Button>
+                        </>
                       )}
                     </div>
                   ) : (
@@ -1665,22 +2026,39 @@ export function ReviewView({
                         </kbd>
                       </Button>
                       {aiConfigured && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          data-testid="review-hint-btn"
-                          title="Get a spoiler-free hint (H)"
-                          onClick={handleOpenHint}
-                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium gap-1.5 shrink-0"
-                        >
-                          <Lightbulb className="size-4 text-amber-500" />
-                          <span>
-                            {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
-                          </span>
-                          <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
-                            H
-                          </kbd>
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            data-testid="review-ai-judge-toggle"
+                            aria-pressed={false}
+                            title="Type your answer for AI Judge (J)"
+                            onClick={() => setTypeAnswerMode(true)}
+                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                          >
+                            <Scale className="size-4 text-primary" />
+                            <span>AI Judge</span>
+                            <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
+                              J
+                            </kbd>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            data-testid="review-hint-btn"
+                            title="Get a spoiler-free hint (H)"
+                            onClick={handleOpenHint}
+                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium gap-1.5 shrink-0"
+                          >
+                            <Lightbulb className="size-4 text-amber-500" />
+                            <span>
+                              {hintLevel > 0 ? `Hint (${hintLevel}/3)` : 'Hint'}
+                            </span>
+                            <kbd className="hidden sm:inline-flex rounded border px-1 text-[10px] text-muted-foreground">
+                              H
+                            </kbd>
+                          </Button>
+                        </>
                       )}
                     </div>
                   )
@@ -1688,6 +2066,11 @@ export function ReviewView({
                   <div className="grid grid-cols-4 gap-1.5 sm:gap-2 study-reveal-enter">
                     {ratingOptions.map((opt) => {
                       const style = RATING_STYLES[opt.rating]
+                      const isSuggested =
+                        judgeResult !== null &&
+                        suggestedRatingForSemanticVerdict(
+                          judgeResult.verdict,
+                        ) === opt.rating
                       return (
                         <button
                           key={opt.rating}
@@ -1696,6 +2079,7 @@ export function ReviewView({
                           className={cn(
                             'flex flex-col items-center justify-center rounded-xl sm:rounded-lg border bg-card px-1.5 sm:px-3 py-2.5 min-h-[56px] sm:min-h-[60px] transition-colors hover:bg-accent cursor-pointer active:scale-[0.99] min-w-0',
                             style.buttonClass,
+                            isSuggested && 'ring-2 ring-primary/70 bg-accent/40',
                           )}
                         >
                           <div className="flex items-center justify-center gap-1.5 max-w-full">
@@ -1714,6 +2098,12 @@ export function ReviewView({
                           <span className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 tabular-nums truncate max-w-full">
                             {opt.intervalLabel}
                             {opt.examClamped && ' · Final'}
+                            {isSuggested && (
+                              <>
+                                <span className="sm:hidden"> · Suggested</span>
+                                <span className="hidden sm:inline"> · ↵ Enter</span>
+                              </>
+                            )}
                           </span>
                         </button>
                       )
@@ -1732,20 +2122,81 @@ export function ReviewView({
                     <kbd className="rounded border px-1">E</kbd> Edit
                   </span>
                   {aiConfigured && !revealed && (
-                    <span>
-                      <kbd className="rounded border px-1">H</kbd> Hint
-                    </span>
+                    <>
+                      <span>
+                        <kbd className="rounded border px-1">H</kbd> Hint
+                      </span>
+                      <span>
+                        <kbd className="rounded border px-1">J</kbd> AI Judge
+                      </span>
+                    </>
                   )}
                   {aiConfigured && revealed && (
-                    <span>
-                      <kbd className="rounded border px-1">T</kbd> Tutor
-                    </span>
+                    <>
+                      {judgeResult && (
+                        <span>
+                          <kbd className="rounded border px-1">Enter</kbd> Accept{' '}
+                          {t(
+                            settings.language,
+                            RATING_STYLES[
+                              suggestedRatingForSemanticVerdict(
+                                judgeResult.verdict,
+                              )
+                            ].labelKey,
+                          )}
+                        </span>
+                      )}
+                      <span>
+                        <kbd className="rounded border px-1">T</kbd> Tutor
+                      </span>
+                      {typeAnswerMode && (
+                        <button
+                          type="button"
+                          onClick={() => setTypeAnswerMode(false)}
+                          title="Turn off AI Judge (J)"
+                          className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          <Scale className="size-2.5 text-primary" />
+                          <span>AI Judge on</span>
+                          <X className="size-2.5" />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {aiConfigured && cardDoctorOpen && currentCard && (
+        <CardDoctorModal
+          open
+          onClose={() => setCardDoctorOpen(false)}
+          card={currentCard}
+          rem={currentRem}
+          allRems={allRems}
+          remRefs={currentRemRefs}
+          examPlans={activeExamPlans}
+          settings={settings}
+          now={renderNow}
+          onApplied={(res) => {
+            if (res.replaced) {
+              showToast(
+                res.insertedCount > 0
+                  ? `Card rewritten + ${res.insertedCount} split card${res.insertedCount === 1 ? '' : 's'} added`
+                  : 'Card rewritten with Card Doctor',
+              )
+            } else {
+              showToast(
+                res.mode === 'insert_and_suspend'
+                  ? `Added ${res.insertedCount} atomic card${res.insertedCount === 1 ? '' : 's'} & suspended original leech`
+                  : `Added ${res.insertedCount} atomic card${res.insertedCount === 1 ? '' : 's'}`,
+              )
+            }
+          }}
+        />
       )}
 
       {aiConfigured && currentCard && tutorContext && (

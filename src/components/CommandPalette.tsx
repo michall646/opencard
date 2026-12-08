@@ -42,6 +42,7 @@ interface CommandPaletteProps {
   onOpenSettings?: () => void
   onOpenSyncSettings?: () => void
   onStudyTag?: (tag: string) => void
+  onStartTeachBack?: () => void
 }
 
 interface QuickActionDef {
@@ -67,6 +68,7 @@ function CommandPaletteDialog({
   onOpenSettings,
   onOpenSyncSettings,
   onStudyTag,
+  onStartTeachBack,
 }: Omit<CommandPaletteProps, 'open'>) {
   const [query, setQuery] = useState(initialQuery)
 
@@ -213,6 +215,18 @@ function CommandPaletteDialog({
         },
       })
     }
+    if (onStartTeachBack) {
+      actions.push({
+        id: 'ai-teach-back',
+        label: 'Start Feynman Teach-Back',
+        keywords: 'feynman teach back ai coach weak cards exam tutor',
+        icon: <GraduationCap className="size-4 text-primary" />,
+        onSelect: () => {
+          onStartTeachBack()
+          onOpenChange(false)
+        },
+      })
+    }
     if (onOpenTrash) {
       actions.push({
         id: 'open-trash',
@@ -276,6 +290,7 @@ function CommandPaletteDialog({
     onOpenSyncSettings,
     onOpenTrash,
     onSelectRem,
+    onStartTeachBack,
     onToggleTheme,
   ])
 

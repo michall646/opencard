@@ -8,6 +8,7 @@ import {
   Clock,
   Flag,
   GraduationCap,
+  Loader2,
   Pause,
   Play,
   Plus,
@@ -22,6 +23,7 @@ import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { StructuredCardList } from '@/components/StructuredCardList'
 import { TableFlashcardView } from '@/components/TableFlashcardView'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
 import {
@@ -43,12 +45,21 @@ import {
   updateExamItem,
 } from '@/db/examRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
+import { useAiConfig, useIsAiConfigured } from '@/lib/ai/config'
+import { isAbortError } from '@/lib/ai/errors'
+import {
+  enrichExamItemsWithAiDistractors,
+  gradeTypeInAnswerWithAi,
+  type SemanticGradeResult,
+} from '@/lib/ai/examAi'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import {
   buildExamItems,
   isTypeInAnswerCorrect,
   type ExamCardFilter,
   type ExamModeOption,
 } from '@/lib/examEngine'
+import type { SupportedLocale } from '@/lib/settingsStore'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -71,11 +82,13 @@ interface ExamViewProps {
   allCards: Card[]
   examPlans: ExamPlan[]
   trackingEnabled?: boolean
+  appLanguage?: SupportedLocale
   initialTab?: ExamTab
   activeTab?: ExamTab
   onTabChange?: (tab: ExamTab) => void
   initialQuizScopeIds?: string[]
   onStudyExamPlan: (plan: ExamPlan) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onExit: () => void
 }
 
@@ -104,13 +117,17 @@ export function ExamView({
   allCards,
   examPlans,
   trackingEnabled = true,
+  appLanguage = 'en',
   initialTab = 'scheduler',
   activeTab: controlledActiveTab,
   onTabChange,
   initialQuizScopeIds = [],
   onStudyExamPlan,
+  onStartTeachBack,
   onExit,
 }: ExamViewProps) {
+  const aiConfigured = useIsAiConfigured()
+  const aiConfig = useAiConfig()
   const [internalTab, setInternalTab] = useState<ExamTab>(initialTab)
   const tab = controlledActiveTab ?? internalTab
   const setTab = (next: ExamTab) => {
@@ -141,7 +158,24 @@ export function ExamView({
   const [typeInDraft, setTypeInDraft] = useState('')
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null)
   const [srsAppliedCount, setSrsAppliedCount] = useState<number | null>(null)
+  const [aiSemanticGrading, setAiSemanticGrading] = useState(false)
+  const [aiSmartDistractors, setAiSmartDistractors] = useState(false)
+  const [aiIncludeScenarios, setAiIncludeScenarios] = useState(false)
+  const [preparingAiQuiz, setPreparingAiQuiz] = useState(false)
+  const [gradingTypeIn, setGradingTypeIn] = useState(false)
+  const [aiQuizNotice, setAiQuizNotice] = useState<string | null>(null)
+  const [aiGradesByItemId, setAiGradesByItemId] = useState<
+    Record<string, SemanticGradeResult>
+  >({})
   const itemShownAtRef = useRef<number>(0)
+  const aiAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort()
+      aiAbortRef.current = null
+    }
+  }, [])
 
   const pastExams = useLiveQuery<Exam[]>(
     () => db.exams.orderBy('startedAt').reverse().limit(8).toArray(),
@@ -252,6 +286,10 @@ export function ExamView({
   }
 
   async function startExam(explicitCardIds?: string[]) {
+    if (preparingAiQuiz) return
+    aiAbortRef.current?.abort()
+    aiAbortRef.current = null
+
     const scopeLabel =
       explicitCardIds && explicitCardIds.length > 0
         ? 'Mistake Retest'
@@ -313,8 +351,76 @@ export function ExamView({
     }
 
     if (!created) return
+
+    let finalItems = created.items
+    let nextNotice: string | null = null
+    const shouldEnrichMc =
+      aiConfigured &&
+      aiSmartDistractors &&
+      (mode === 'multiple_choice' || mode === 'mixed')
+
+    if (shouldEnrichMc) {
+      const controller = new AbortController()
+      aiAbortRef.current = controller
+      setPreparingAiQuiz(true)
+      try {
+        const enriched = await enrichExamItemsWithAiDistractors(
+          {
+            items: created.items,
+            allCards,
+            allRems,
+            quizMode: mode,
+            includeScenarios: aiIncludeScenarios,
+            config: aiConfig,
+            appLanguage,
+          },
+          controller.signal,
+        )
+        finalItems = enriched.items
+        if (enriched.enrichedCount > 0 && trackingEnabled) {
+          for (let idx = 0; idx < finalItems.length; idx++) {
+            const updated = finalItems[idx]
+            const orig = created.items[idx]
+            if (
+              updated.choices !== orig.choices ||
+              updated.prompt !== orig.prompt ||
+              updated.mode !== orig.mode
+            ) {
+              await updateExamItem(updated.id, {
+                choices: updated.choices,
+                prompt: updated.prompt,
+                mode: updated.mode,
+              })
+            }
+          }
+        }
+        if (enriched.usedFallback) {
+          nextNotice =
+            enriched.fallbackReason === 'offline'
+              ? 'Offline — using local multiple-choice distractors.'
+              : 'AI distractors unavailable — using local choices.'
+        } else if (enriched.skippedPrivateCount > 0) {
+          nextNotice = `${enriched.skippedPrivateCount} #private card${enriched.skippedPrivateCount === 1 ? '' : 's'} kept local.`
+        }
+      } catch (err) {
+        if (isAbortError(err)) {
+          nextNotice = 'Skipped AI distractors — using local choices.'
+        } else {
+          nextNotice = 'AI distractors unavailable — using local choices.'
+        }
+      } finally {
+        if (aiAbortRef.current === controller) {
+          aiAbortRef.current = null
+        }
+        setPreparingAiQuiz(false)
+      }
+    }
+
     setActiveExam(created.exam)
-    setItems(created.items)
+    setItems(finalItems)
+    setAiGradesByItemId({})
+    setAiQuizNotice(nextNotice)
+    setGradingTypeIn(false)
     setCurrentIndex(0)
     setRecallRevealed(false)
     setOrderedRevealCount(0)
@@ -327,10 +433,74 @@ export function ExamView({
   function jumpToQuestion(idx: number) {
     const target = items[idx]
     if (!target) return
+    aiAbortRef.current?.abort()
+    aiAbortRef.current = null
+    setGradingTypeIn(false)
     setCurrentIndex(idx)
     setRecallRevealed(target.isCorrect !== null)
     setOrderedRevealCount(0)
     setTypeInDraft(target.userAnswer ?? '')
+  }
+
+  async function handleTypeInSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!currentItem || gradingTypeIn) return
+
+    if (!aiConfigured || !aiSemanticGrading) {
+      const correct = isTypeInAnswerCorrect(
+        typeInDraft,
+        currentItem.expectedAnswer,
+      )
+      await recordAnswer(typeInDraft, correct)
+      return
+    }
+
+    aiAbortRef.current?.abort()
+    const controller = new AbortController()
+    aiAbortRef.current = controller
+    setGradingTypeIn(true)
+
+    try {
+      const result = await gradeTypeInAnswerWithAi(
+        {
+          prompt: currentItem.prompt,
+          expectedAnswer: currentItem.expectedAnswer,
+          userAnswer: typeInDraft,
+          card: currentItemCard,
+          allRems,
+          config: aiConfig,
+          appLanguage,
+        },
+        controller.signal,
+      )
+      setAiGradesByItemId((prev) => ({
+        ...prev,
+        [currentItem.id]: result,
+      }))
+      await recordAnswer(typeInDraft, result.verdict === 'correct', false)
+    } catch (err) {
+      if (!isAbortError(err)) {
+        const fallbackCorrect = isTypeInAnswerCorrect(
+          typeInDraft,
+          currentItem.expectedAnswer,
+        )
+        setAiGradesByItemId((prev) => ({
+          ...prev,
+          [currentItem.id]: {
+            verdict: fallbackCorrect ? 'correct' : 'incorrect',
+            explanation: 'Graded locally using text matching.',
+            usedFallback: true,
+            fallbackReason: 'error',
+          },
+        }))
+        await recordAnswer(typeInDraft, fallbackCorrect, false)
+      }
+    } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null
+      }
+      setGradingTypeIn(false)
+    }
   }
 
   async function recordAnswer(
@@ -720,6 +890,26 @@ export function ExamView({
                         >
                           Run Practice Quiz
                         </Button>
+
+                        {aiConfigured && onStartTeachBack && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="exam-scheduler-teach-back-btn"
+                            disabled={scopeCards.length === 0}
+                            onClick={() =>
+                              onStartTeachBack({
+                                kind: 'exam_plan',
+                                examPlan: plan,
+                              })
+                            }
+                            className="gap-1.5"
+                          >
+                            <GraduationCap className="size-3.5 text-primary" />
+                            <span>Teach-Back</span>
+                          </Button>
+                        )}
                       </div>
                     </div>
                   )
@@ -861,16 +1051,113 @@ export function ExamView({
                 </div>
               </div>
 
-              <Button
-                className="w-full"
-                disabled={availableMatchingCount === 0}
-                onClick={() => void startExam()}
-              >
-                {(() => {
-                  const count = Math.min(questionLimit, availableMatchingCount)
-                  return `Start Quiz (${count} ${count === 1 ? 'question' : 'questions'})`
-                })()}
-              </Button>
+              {aiConfigured && mode !== 'recall' && (
+                <div className="rounded-lg border bg-muted/20 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                    <Sparkles className="size-3.5 text-primary" />
+                    <span>AI Quiz Enhancements</span>
+                  </div>
+                  <div className="space-y-2">
+                    {(mode === 'type_in' || mode === 'mixed') && (
+                      <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                        <Checkbox
+                          data-testid="exam-ai-semantic-toggle"
+                          checked={aiSemanticGrading}
+                          onCheckedChange={(v) =>
+                            setAiSemanticGrading(Boolean(v))
+                          }
+                          className="mt-0.5"
+                        />
+                        <div className="space-y-0.5">
+                          <div className="font-medium text-foreground">
+                            AI Semantic Grading (type-in)
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            Grade by conceptual meaning with Correct / Partial /
+                            Incorrect feedback and nuance notes.
+                          </div>
+                        </div>
+                      </label>
+                    )}
+
+                    {(mode === 'multiple_choice' || mode === 'mixed') && (
+                      <div className="space-y-2">
+                        <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                          <Checkbox
+                            data-testid="exam-ai-distractors-toggle"
+                            checked={aiSmartDistractors}
+                            onCheckedChange={(v) => {
+                              const next = Boolean(v)
+                              setAiSmartDistractors(next)
+                              if (!next) setAiIncludeScenarios(false)
+                            }}
+                            className="mt-0.5"
+                          />
+                          <div className="space-y-0.5">
+                            <div className="font-medium text-foreground">
+                              AI Smart Distractors
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Enrich sparse multiple-choice pools with plausible
+                              domain distractors.
+                            </div>
+                          </div>
+                        </label>
+
+                        {aiSmartDistractors && (
+                          <label className="flex items-start gap-2.5 text-xs pl-6 cursor-pointer">
+                            <Checkbox
+                              data-testid="exam-ai-scenarios-toggle"
+                              checked={aiIncludeScenarios}
+                              onCheckedChange={(v) =>
+                                setAiIncludeScenarios(Boolean(v))
+                              }
+                              className="mt-0.5"
+                            />
+                            <div className="space-y-0.5">
+                              <div className="font-medium text-foreground">
+                                Application-style scenarios
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                Reframe prompts into short applied questions.
+                              </div>
+                            </div>
+                          </label>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <Button
+                  className="flex-1 gap-1.5"
+                  disabled={availableMatchingCount === 0 || preparingAiQuiz}
+                  onClick={() => void startExam()}
+                >
+                  {preparingAiQuiz ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>Preparing AI Quiz...</span>
+                    </>
+                  ) : (
+                    (() => {
+                      const count = Math.min(questionLimit, availableMatchingCount)
+                      return `Start Quiz (${count} ${count === 1 ? 'question' : 'questions'})`
+                    })()
+                  )}
+                </Button>
+                {preparingAiQuiz && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => aiAbortRef.current?.abort()}
+                  >
+                    Skip AI
+                  </Button>
+                )}
+              </div>
               {!trackingEnabled && (
                 <p className="text-[11px] text-muted-foreground text-center">
                   Quiz history &amp; review logging are paused in Stats &amp;
@@ -909,26 +1196,46 @@ export function ExamView({
 
         {tab === 'quiz' && quizScreen === 'runner' && currentItem && (
           <div className="max-w-2xl mx-auto space-y-5">
-            <div className="flex flex-wrap gap-1.5">
-              {items.map((item, idx) => (
+            {aiQuizNotice && (
+              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between gap-2">
+                <span>{aiQuizNotice}</span>
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => jumpToQuestion(idx)}
-                  className={cn(
-                    'relative size-8 rounded-md border text-xs font-medium transition-colors cursor-pointer',
-                    idx === currentIndex && 'ring-2 ring-ring',
-                    item.isCorrect !== null
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground hover:bg-accent',
-                  )}
+                  onClick={() => setAiQuizNotice(null)}
+                  className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  aria-label="Dismiss notice"
                 >
-                  {idx + 1}
-                  {item.flagged && (
-                    <span className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-500" />
-                  )}
+                  <X className="size-3.5" />
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-1.5">
+              {items.map((item, idx) => {
+                const aiGrade = aiGradesByItemId[item.id]
+                const isPartial = aiGrade?.verdict === 'partial'
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => jumpToQuestion(idx)}
+                    className={cn(
+                      'relative size-8 rounded-md border text-xs font-medium transition-colors cursor-pointer',
+                      idx === currentIndex && 'ring-2 ring-ring',
+                      isPartial
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : item.isCorrect !== null
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-card text-muted-foreground hover:bg-accent',
+                    )}
+                  >
+                    {idx + 1}
+                    {item.flagged && (
+                      <span className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-500" />
+                    )}
+                  </button>
+                )
+              })}
             </div>
 
             <div className="rounded-xl border bg-card p-6 sm:p-8 space-y-6">
@@ -1012,31 +1319,127 @@ export function ExamView({
                 </div>
               )}
 
-              {currentItem.mode === 'type_in' && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const correct = isTypeInAnswerCorrect(
-                      typeInDraft,
-                      currentItem.expectedAnswer,
-                    )
-                    void recordAnswer(typeInDraft, correct)
-                  }}
-                  className="space-y-3"
-                >
-                  <input
-                    key={currentItem.id}
-                    autoFocus
-                    value={typeInDraft}
-                    onChange={(e) => setTypeInDraft(e.target.value)}
-                    placeholder="Type your answer and press Enter..."
-                    className="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring"
-                  />
-                  <Button type="submit" size="sm">
-                    Submit Answer
-                  </Button>
-                </form>
-              )}
+              {currentItem.mode === 'type_in' && (() => {
+                const semanticGrade = aiGradesByItemId[currentItem.id]
+                const isLastQuestion = currentIndex >= items.length - 1
+                return (
+                  <div className="space-y-3">
+                    <form
+                      onSubmit={(e) => void handleTypeInSubmit(e)}
+                      className="space-y-3"
+                    >
+                      <input
+                        key={currentItem.id}
+                        autoFocus
+                        disabled={gradingTypeIn}
+                        value={typeInDraft}
+                        onChange={(e) => setTypeInDraft(e.target.value)}
+                        placeholder="Type your answer and press Enter..."
+                        className="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={gradingTypeIn}
+                          className="gap-1.5"
+                        >
+                          {gradingTypeIn && (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          )}
+                          <span>
+                            {gradingTypeIn
+                              ? 'Grading...'
+                              : semanticGrade
+                                ? 'Re-grade Answer'
+                                : 'Submit Answer'}
+                          </span>
+                        </Button>
+                        {aiConfigured && aiSemanticGrading && !semanticGrade && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <Sparkles className="size-3 text-primary" />
+                            Semantic grading on
+                          </span>
+                        )}
+                      </div>
+                    </form>
+
+                    {semanticGrade && (
+                      <div
+                        data-testid="semantic-grade-feedback"
+                        className="rounded-lg border bg-muted/25 p-3.5 space-y-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize',
+                              semanticGrade.verdict === 'correct'
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : semanticGrade.verdict === 'partial'
+                                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                  : 'border-destructive/40 bg-destructive/10 text-destructive',
+                            )}
+                          >
+                            {semanticGrade.verdict === 'correct' ? (
+                              <CheckCircle2 className="size-3" />
+                            ) : semanticGrade.verdict === 'partial' ? (
+                              <Sparkles className="size-3" />
+                            ) : (
+                              <XCircle className="size-3" />
+                            )}
+                            {semanticGrade.verdict}
+                          </span>
+                          {semanticGrade.usedFallback && (
+                            <span className="text-[11px] text-muted-foreground">
+                              Local check (
+                              {semanticGrade.fallbackReason === 'offline'
+                                ? 'offline'
+                                : semanticGrade.fallbackReason === 'private'
+                                  ? '#private card'
+                                  : 'AI unavailable'}
+                              )
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-foreground leading-relaxed">
+                          {semanticGrade.explanation}
+                        </p>
+                        {semanticGrade.missedNuance && (
+                          <p className="text-muted-foreground">
+                            Missed nuance: {semanticGrade.missedNuance}
+                          </p>
+                        )}
+                        {semanticGrade.verdict !== 'correct' && (
+                          <div className="pt-1 border-t text-muted-foreground">
+                            <span>Expected: </span>
+                            <span className="text-foreground">
+                              <FormattedText
+                                text={currentItem.expectedAnswer}
+                                interactive={false}
+                              />
+                            </span>
+                          </div>
+                        )}
+                        <div className="pt-1 flex justify-end">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              if (isLastQuestion) {
+                                void handleFinishExam()
+                              } else {
+                                jumpToQuestion(currentIndex + 1)
+                              }
+                            }}
+                          >
+                            {isLastQuestion ? 'Finish Quiz' : 'Next Question'}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               {currentItem.mode === 'recall' && (() => {
                 const isForwardOrdered =
@@ -1178,6 +1581,12 @@ export function ExamView({
               <p className="text-sm text-muted-foreground">
                 {items.filter((i) => i.isCorrect === true).length} of{' '}
                 {items.length} correct
+                {(() => {
+                  const partialCount = items.filter(
+                    (i) => aiGradesByItemId[i.id]?.verdict === 'partial',
+                  ).length
+                  return partialCount > 0 ? ` · ${partialCount} partial` : ''
+                })()}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -1268,6 +1677,8 @@ export function ExamView({
             <div className="rounded-xl border bg-card divide-y">
               {items.map((item, idx) => {
                 const itemCard = cardById.get(item.cardId)
+                const semanticGrade = aiGradesByItemId[item.id]
+                const isPartial = semanticGrade?.verdict === 'partial'
                 return (
                   <div key={item.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1275,7 +1686,11 @@ export function ExamView({
                         {idx + 1}.{' '}
                         <FormattedText text={item.prompt} interactive={false} />
                       </span>
-                      {item.isCorrect === true ? (
+                      {isPartial ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
+                          Partial
+                        </span>
+                      ) : item.isCorrect === true ? (
                         <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
                       ) : (
                         <XCircle className="size-4 text-destructive shrink-0 mt-0.5" />
@@ -1319,9 +1734,30 @@ export function ExamView({
                       )}
                     </div>
                     {item.userAnswer && item.isCorrect !== true && (
-                      <div className="text-xs text-destructive">
+                      <div
+                        className={cn(
+                          'text-xs',
+                          isPartial
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-destructive',
+                        )}
+                      >
                         Your answer:{' '}
                         <FormattedText text={item.userAnswer} interactive={false} />
+                      </div>
+                    )}
+                    {semanticGrade && (
+                      <div className="text-xs text-muted-foreground space-y-0.5 pt-0.5">
+                        <div>
+                          <span className="font-medium text-foreground capitalize">
+                            AI Feedback ({semanticGrade.verdict}):
+                          </span>{' '}
+                          {semanticGrade.explanation}
+                          {semanticGrade.usedFallback && ' (Local fallback)'}
+                        </div>
+                        {semanticGrade.missedNuance && (
+                          <div>Missed nuance: {semanticGrade.missedNuance}</div>
+                        )}
                       </div>
                     )}
                   </div>

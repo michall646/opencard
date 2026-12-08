@@ -20,6 +20,7 @@ import { ExamsTab } from '@/components/stats/ExamsTab'
 import { StatisticsTab } from '@/components/stats/StatisticsTab'
 import { Button } from '@/components/ui/button'
 import { computeDetailedStats } from '@/lib/detailedStats'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { computeFlashcardStats } from '@/lib/flashcardStats'
 import type { AppSettings } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
@@ -54,6 +55,7 @@ export interface FlashcardsHomeProps {
   onStartStudy: (scopeRemId: string | null, cram?: boolean) => void
   onStudyExamPlan: (plan: ExamPlan) => void
   onOpenQuizForScope: (scopeRemIds: string[]) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenRem: (remId: string) => void
   onOpenSchedulerSettings: () => void
   onOpenStatsSettings?: () => void
@@ -74,6 +76,7 @@ export function FlashcardsHome({
   onStartStudy,
   onStudyExamPlan,
   onOpenQuizForScope,
+  onStartTeachBack,
   onOpenRem,
   onOpenSchedulerSettings,
   onOpenStatsSettings,
@@ -609,6 +612,7 @@ export function FlashcardsHome({
             now={now}
             onStudyExamPlan={onStudyExamPlan}
             onOpenQuizForScope={onOpenQuizForScope}
+            onStartTeachBack={onStartTeachBack}
             onOpenRem={onOpenRem}
           />
         )}
@@ -617,6 +621,7 @@ export function FlashcardsHome({
           <CardsTab
             allRems={allRems}
             allCards={allCards}
+            examPlans={examPlans}
             settings={settings}
             now={now}
             onOpenRem={onOpenRem}

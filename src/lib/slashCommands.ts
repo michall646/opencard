@@ -10,6 +10,7 @@ export interface SlashCommandDef {
   category: SlashCategory
   keywords: string[]
   swatchColor?: HighlightColor | 'clear'
+  requiresAi?: boolean
 }
 
 export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
@@ -131,6 +132,14 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
     description: 'Insert {{c1::...}} fill-in-the-blank',
     category: 'Cards & Links',
     keywords: ['cloze', 'blank', 'fill', 'card'],
+  },
+  {
+    id: 'ai-cards',
+    label: 'Generate Flashcards (AI)',
+    description: 'Generate validated flashcards from your notes',
+    category: 'Cards & Links',
+    keywords: ['ai', 'ai-cards', 'generate', 'flashcards', 'cards', 'tutor'],
+    requiresAi: true,
   },
   {
     id: 'link',
@@ -262,11 +271,18 @@ export function getActiveSlashQuery(
   }
 }
 
-export function filterSlashCommands(query: string): SlashCommandDef[] {
+export function filterSlashCommands(
+  query: string,
+  options?: { aiConfigured?: boolean },
+): SlashCommandDef[] {
   const q = query.trim().toLowerCase()
-  if (!q) return [...SLASH_COMMANDS]
+  const aiConfigured = options?.aiConfigured === true
+  const available = SLASH_COMMANDS.filter(
+    (cmd) => !cmd.requiresAi || aiConfigured,
+  )
+  if (!q) return [...available]
 
-  return SLASH_COMMANDS.filter(
+  return available.filter(
     (cmd) =>
       cmd.label.toLowerCase().includes(q) ||
       cmd.id.toLowerCase().includes(q) ||
