@@ -184,6 +184,72 @@ export function AiProviderIcon({ presetId, className }: AiProviderIconProps) {
         </svg>
       )
 
+    case 'opencode-go':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={cls}>
+          <path
+            fill="currentColor"
+            fillRule="evenodd"
+            d="M4 3h16a1 1 0 011 1v16a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zm2.5 3.5v11h11v-11h-11z"
+          />
+          <path
+            d="M13.2 8.2L9.4 13h2.8l-1.1 3.3 3.9-4.9h-2.8l1-3.2z"
+            fill="#10B981"
+          />
+        </svg>
+      )
+
+    case 'opencode':
+      return (
+        <svg
+          fill="currentColor"
+          fillRule="evenodd"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className={cls}
+        >
+          <path d="M4 3h16a1 1 0 011 1v16a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zm3 4v10h10V7H7zm3 3h4v4h-4v-4z" />
+        </svg>
+      )
+
+    case 'xai':
+      return (
+        <svg
+          fill="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className={cls}
+        >
+          <path d="M2.85 3h3.9l5.22 7.12L17.34 3h3.8l-7.24 9.76L21.5 21h-3.9l-5.65-7.7L6.18 21H2.38l7.65-10.3L2.85 3z" />
+        </svg>
+      )
+
+    case 'together':
+      return (
+        <svg
+          fill="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className={cls}
+        >
+          <circle cx="7.5" cy="7.5" r="2.75" />
+          <circle cx="16.5" cy="7.5" r="2.75" fillOpacity=".45" />
+          <circle cx="7.5" cy="16.5" r="2.75" fillOpacity=".45" />
+          <circle cx="16.5" cy="16.5" r="2.75" />
+          <circle cx="12" cy="12" r="2.25" />
+        </svg>
+      )
+
+    case 'fireworks':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={cls}>
+          <path
+            d="M12 2l2.1 6.4L20.5 6l-4.2 5.4L22 14l-6.4 1.6L17 22l-5-4.3L7 22l1.4-6.4L2 14l5.7-2.6L3.5 6l6.4 2.4L12 2z"
+            fill="#7C3AED"
+          />
+        </svg>
+      )
+
     case 'custom':
     default:
       return <Server aria-hidden="true" className={cls} />

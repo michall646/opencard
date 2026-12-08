@@ -6,10 +6,16 @@ import {
   normalizeBaseUrl,
   normalizeFetchError,
 } from '@/lib/ai/errors'
+import {
+  isLikelyChatModel,
+  mergeAndSortFetchedModels,
+  type FetchedModelEntry,
+} from '@/lib/ai/models'
 import { parseSseStream } from '@/lib/ai/sse'
 import type {
   AiChatRequest,
   AiConnectionTestResult,
+  AiModelOption,
   AiProviderAdapter,
   AiProviderConfig,
 } from '@/lib/ai/types'
@@ -163,6 +169,85 @@ export function createGeminiAdapter(): AiProviderAdapter {
       signal?: AbortSignal,
     ): Promise<AiConnectionTestResult> {
       return runStreamConnectionTest(adapter, config, signal)
+    },
+
+    async listModels(
+      config: AiProviderConfig,
+      signal?: AbortSignal,
+    ): Promise<AiModelOption[]> {
+      const apiKey = config.apiKey.trim()
+      if (!apiKey) {
+        throw new AiProviderError(
+          'Enter your Google Gemini API key to fetch available models.',
+          'config',
+        )
+      }
+
+      const baseUrl = normalizeBaseUrl(
+        config.baseUrl.trim() || DEFAULT_GEMINI_BASE_URL,
+      )
+      const url = `${baseUrl}/models?pageSize=100`
+
+      let response: Response
+      try {
+        response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'x-goog-api-key': apiKey,
+          },
+          signal,
+        })
+      } catch (err) {
+        throw normalizeFetchError(err, config, 'Google Gemini')
+      }
+
+      if (!response.ok) {
+        throw await createHttpAiError(response, 'Google Gemini')
+      }
+
+      const json = (await response.json()) as {
+        models?: Array<{
+          name?: unknown
+          displayName?: unknown
+          description?: unknown
+          inputTokenLimit?: unknown
+          supportedGenerationMethods?: unknown
+        }>
+      }
+      const items = Array.isArray(json?.models) ? json.models : []
+
+      const entries: FetchedModelEntry[] = []
+      for (const item of items) {
+        const rawName = typeof item?.name === 'string' ? item.name.trim() : ''
+        if (!rawName) continue
+        const id = rawName.replace(/^models\//, '')
+        if (Array.isArray(item.supportedGenerationMethods)) {
+          const supportsChat = item.supportedGenerationMethods.some(
+            (m) => m === 'generateContent',
+          )
+          if (!supportsChat) continue
+        }
+        if (!isLikelyChatModel(id)) continue
+
+        entries.push({
+          id,
+          label:
+            typeof item.displayName === 'string' && item.displayName.trim()
+              ? item.displayName.trim()
+              : undefined,
+          description:
+            typeof item.description === 'string' && item.description.trim()
+              ? item.description.trim()
+              : undefined,
+          contextLength:
+            typeof item.inputTokenLimit === 'number'
+              ? item.inputTokenLimit
+              : undefined,
+          source: 'fetched',
+        })
+      }
+
+      return mergeAndSortFetchedModels(entries, config.presetId)
     },
   }
 

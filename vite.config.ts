@@ -1,8 +1,22 @@
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+const opencodeProxy: Record<string, ProxyOptions> = {
+  '/api/opencode': {
+    target: 'https://opencode.ai',
+    changeOrigin: true,
+    rewrite: (reqPath) => reqPath.replace(/^\/api\/opencode/, ''),
+    configure: (proxy) => {
+      proxy.on('proxyReq', (proxyReq) => {
+        proxyReq.removeHeader('origin')
+        proxyReq.removeHeader('referer')
+      })
+    },
+  },
+}
 
 export default defineConfig({
   plugins: [
@@ -14,6 +28,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,wasm}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        navigateFallbackDenylist: [/^\/api\//],
       },
       manifest: {
         name: 'openCard',
@@ -34,6 +49,12 @@ export default defineConfig({
       },
     }),
   ],
+  server: {
+    proxy: opencodeProxy,
+  },
+  preview: {
+    proxy: opencodeProxy,
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

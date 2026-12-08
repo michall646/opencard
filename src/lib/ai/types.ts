@@ -7,9 +7,14 @@ export type AiProviderPresetId =
   | 'gemini'
   | 'anthropic'
   | 'openrouter'
+  | 'opencode-go'
+  | 'opencode'
+  | 'xai'
   | 'groq'
   | 'mistral'
   | 'deepseek'
+  | 'together'
+  | 'fireworks'
   | 'ollama'
   | 'lmstudio'
   | 'custom'
@@ -28,6 +33,8 @@ export interface AiProviderConfig {
   providerId: AiAdapterId
   presetId: AiProviderPresetId
   apiKey: string
+  /** Saved API keys keyed by provider preset ID so switching providers preserves keys. */
+  apiKeys?: Partial<Record<AiProviderPresetId, string>>
   baseUrl: string
   model: string
   /** When true, config and API key are stored only in sessionStorage and never in localStorage. */
@@ -44,6 +51,23 @@ export interface AiChatRequest {
   maxTokens?: number
   /** Optional hint requesting structured JSON output from the provider. */
   jsonMode?: boolean
+  /** Optional conversation/session identifier (used for OpenCode session routing). */
+  sessionId?: string
+}
+
+export interface AiModelPreset {
+  id: string
+  label: string
+  badge?: string
+}
+
+export interface AiModelOption {
+  id: string
+  label?: string
+  description?: string
+  contextLength?: number
+  badge?: string
+  source: 'fetched' | 'recommended'
 }
 
 export interface AiConnectionTestResult {
@@ -65,6 +89,10 @@ export interface AiProviderAdapter {
     config: AiProviderConfig,
     signal?: AbortSignal,
   ): Promise<AiConnectionTestResult>
+  listModels(
+    config: AiProviderConfig,
+    signal?: AbortSignal,
+  ): Promise<AiModelOption[]>
 }
 
 export interface AiProviderPreset {
@@ -76,6 +104,9 @@ export interface AiProviderPreset {
   defaultBaseUrl: string
   defaultModel: string
   modelPresets: string[]
+  recommendedModels: AiModelPreset[]
+  /** True when the provider's /models endpoint supports anonymous browser CORS discovery. */
+  publicModelsCatalog?: boolean
   requiresApiKey: boolean
   apiKeyPlaceholder: string
   docsUrl?: string
