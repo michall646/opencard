@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearGitHubDeltaState,
   createGitHubSyncAdapter,
+  DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL,
+  DEFAULT_GITHUB_COMMIT_AUTHOR_NAME,
   GITHUB_COMPACT_DELTA_THRESHOLD,
+  loadGitHubConfig,
+  resolveGitHubCommitAuthor,
   resolveGitHubSyncPaths,
   saveGitHubConfig,
 } from '@/lib/sync/adapters/githubAdapter'
@@ -512,5 +516,217 @@ describe('githubAdapter incremental delta sync', () => {
     const res2 = await adapter.runIncrementalSync!(ctx)
     expect(res2.pushed).toBe(false)
     expect(loadMediaAssetsByIds).not.toHaveBeenCalled()
+  })
+
+  it('persists custom commit author settings and stays backward compatible with legacy configs', () => {
+    localStorage.setItem(
+      'opencard-sync-github',
+      JSON.stringify({
+        owner: 'alice',
+        repo: 'notes',
+        branch: 'main',
+        path: 'opencard-sync.json',
+        token: 'ghp_legacy',
+      }),
+    )
+
+    const legacy = loadGitHubConfig()
+    expect(legacy.excludeFromContributionStats).toBe(false)
+    expect(legacy.commitAuthorName).toBe('')
+    expect(legacy.commitAuthorEmail).toBe('')
+    expect(resolveGitHubCommitAuthor(legacy)).toBeNull()
+
+    saveGitHubConfig({
+      ...legacy,
+      excludeFromContributionStats: true,
+      commitAuthorName: '  My Notes Bot  ',
+      commitAuthorEmail: '  bot@example.invalid  ',
+    })
+
+    const loaded = loadGitHubConfig()
+    expect(loaded.excludeFromContributionStats).toBe(true)
+    expect(loaded.commitAuthorName).toBe('My Notes Bot')
+    expect(loaded.commitAuthorEmail).toBe('bot@example.invalid')
+    expect(resolveGitHubCommitAuthor(loaded)).toEqual({
+      name: 'My Notes Bot',
+      email: 'bot@example.invalid',
+    })
+  })
+
+  it('includes configured commit author in putGitHubFile payloads only when enabled', async () => {
+    const adapter = createGitHubSyncAdapter()
+    const snap = makeSnapshot([makeRem('r1', 'Note')])
+
+    // 1) Disabled -> omit author
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ content: { sha: 'b1' }, commit: { sha: 'c1' } }),
+    )
+    await adapter.push(snap)
+    const disabledBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
+    expect(disabledBody.author).toBeUndefined()
+
+    // 2) Enabled with blank name/email -> default unlinked identity
+    saveGitHubConfig({
+      owner: 'alice',
+      repo: 'notes',
+      branch: 'main',
+      path: 'opencard-sync.json',
+      token: 'ghp_test',
+      excludeFromContributionStats: true,
+      commitAuthorName: '',
+      commitAuthorEmail: '',
+    })
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ content: { sha: 'b2' }, commit: { sha: 'c2' } }),
+    )
+    await adapter.push(snap)
+    const defaultEnabledBody = JSON.parse(
+      String(fetchMock.mock.calls[1]?.[1]?.body),
+    )
+    expect(defaultEnabledBody.author).toEqual({
+      name: DEFAULT_GITHUB_COMMIT_AUTHOR_NAME,
+      email: DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL,
+    })
+
+    // 3) Enabled with custom name/email
+    saveGitHubConfig({
+      owner: 'alice',
+      repo: 'notes',
+      branch: 'main',
+      path: 'opencard-sync.json',
+      token: 'ghp_test',
+      excludeFromContributionStats: true,
+      commitAuthorName: 'Custom Sync',
+      commitAuthorEmail: 'sync@custom.local',
+    })
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ content: { sha: 'b3' }, commit: { sha: 'c3' } }),
+    )
+    await adapter.push(snap)
+    const customEnabledBody = JSON.parse(
+      String(fetchMock.mock.calls[2]?.[1]?.body),
+    )
+    expect(customEnabledBody.author).toEqual({
+      name: 'Custom Sync',
+      email: 'sync@custom.local',
+    })
+  })
+
+  it('includes configured commit author in compaction commits when enabled and omits when disabled', async () => {
+    const existingDeltas = Array.from(
+      { length: GITHUB_COMPACT_DELTA_THRESHOLD },
+      (_, idx) => ({
+        path: `sync/deltas/${String(idx).padStart(9, '0')}-deva.json`,
+        sha: `delta-sha-${idx}`,
+        type: 'blob' as const,
+      }),
+    )
+
+    const mergedSnap = makeSnapshot([makeRem('r1', 'Compacted')])
+
+    async function runCompactionAndGetCommitPayload() {
+      fetchMock.mockReset()
+      localStorage.setItem(
+        'opencard-github-delta-state-v1',
+        JSON.stringify({
+          repoKey: 'alice/notes@main:sync/base.json',
+          refEtag: '"etag-old"',
+          headCommitSha: 'commit-29',
+          baseBlobSha: 'base-sha-1',
+          appliedDeltaPaths: existingDeltas.map((d) => d.path),
+          initialized: true,
+        }),
+      )
+
+      fetchMock
+        .mockResolvedValueOnce(
+          jsonResponse({ object: { sha: 'commit-30' } }, 200, { ETag: '"etag-30"' }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            sha: 'tree-30',
+            tree: [
+              { path: 'sync/base.json', sha: 'base-sha-1', type: 'blob' },
+              ...existingDeltas,
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ tree: { sha: 'tree-30' } }))
+        .mockResolvedValueOnce(jsonResponse({ sha: 'new-base-blob-sha' }))
+        .mockResolvedValueOnce(jsonResponse({ sha: 'compacted-tree-sha' }))
+        .mockResolvedValueOnce(jsonResponse({ sha: 'compacted-commit-sha' }))
+        .mockResolvedValueOnce(
+          jsonResponse({ object: { sha: 'compacted-commit-sha' } }),
+        )
+
+      const adapter = createGitHubSyncAdapter()
+      await adapter.runIncrementalSync!({
+        deviceId: 'dev-a',
+        exportFullSnapshot: async () => mergedSnap,
+        readOutboxDelta: async () => ({
+          delta: {
+            app: 'openCard',
+            kind: 'delta',
+            version: 1,
+            id: 'empty',
+            createdAt: 0,
+            deviceId: 'dev-a',
+            rems: [],
+            cards: [],
+            reviewLogs: [],
+            examPlans: [],
+            pomoLogs: [],
+          },
+          outboxEntries: [],
+          isEmpty: true,
+        }),
+        applyRemoteChanges: async () => ({
+          pulled: false,
+          localSnapshot: mergedSnap,
+        }),
+        clearOutboxEntries: vi.fn(),
+        clearAllOutbox: vi.fn(),
+      })
+
+      const commitCall = fetchMock.mock.calls[5]
+      expect(String(commitCall?.[0])).toContain('/git/commits')
+      return JSON.parse(String(commitCall?.[1]?.body)) as Record<string, unknown>
+    }
+
+    // 1) Disabled -> no author
+    const disabledCommit = await runCompactionAndGetCommitPayload()
+    expect(disabledCommit.author).toBeUndefined()
+
+    // 2) Enabled with defaults
+    saveGitHubConfig({
+      owner: 'alice',
+      repo: 'notes',
+      branch: 'main',
+      path: 'opencard-sync.json',
+      token: 'ghp_test',
+      excludeFromContributionStats: true,
+    })
+    const defaultCommit = await runCompactionAndGetCommitPayload()
+    expect(defaultCommit.author).toEqual({
+      name: DEFAULT_GITHUB_COMMIT_AUTHOR_NAME,
+      email: DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL,
+    })
+
+    // 3) Enabled with custom identity
+    saveGitHubConfig({
+      owner: 'alice',
+      repo: 'notes',
+      branch: 'main',
+      path: 'opencard-sync.json',
+      token: 'ghp_test',
+      excludeFromContributionStats: true,
+      commitAuthorName: 'Private Vault',
+      commitAuthorEmail: 'vault@noreply.local',
+    })
+    const customCommit = await runCompactionAndGetCommitPayload()
+    expect(customCommit.author).toEqual({
+      name: 'Private Vault',
+      email: 'vault@noreply.local',
+    })
   })
 })
