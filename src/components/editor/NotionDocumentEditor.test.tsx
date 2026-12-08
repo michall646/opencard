@@ -544,4 +544,102 @@ describe('NotionDocumentEditor React integration', () => {
     expect(flat[0].content).toBe('H :: 1')
     edSpacedNum.destroy()
   })
+
+  it('handles Tab and Shift+Tab reliably inside NotionDocumentEditor without letting focus escape', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Parent bullet' }),
+      makeRem({ id: 'b2', orderKey: 'a1', content: 'Child candidate' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const pm = container.querySelector('.ProseMirror') as HTMLElement
+    expect(pm).toBeTruthy()
+    pm.focus()
+
+    // 1. Focus first bullet (b1) and press Tab -> event is prevented (no focus escape) and no nesting occurs
+    const paragraphs = Array.from(container.querySelectorAll('.ProseMirror p'))
+    expect(paragraphs).toHaveLength(2)
+
+    const selectEl = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+
+    selectEl(paragraphs[0])
+    const tabFirst = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    })
+    await act(async () => {
+      pm.dispatchEvent(tabFirst)
+    })
+    expect(tabFirst.defaultPrevented).toBe(true)
+    expect(container.querySelectorAll('[data-rem-group]')).toHaveLength(0)
+
+    // 2. Focus second bullet (b2) and press Tab -> indents inside b1
+    selectEl(paragraphs[1])
+    const tabSecond = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    })
+    await act(async () => {
+      pm.dispatchEvent(tabSecond)
+    })
+    expect(tabSecond.defaultPrevented).toBe(true)
+    expect(container.querySelectorAll('[data-rem-group]')).toHaveLength(1)
+
+    // 3. Press Shift+Tab -> outdents back to root level
+    const shiftTabSecond = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    await act(async () => {
+      pm.dispatchEvent(shiftTabSecond)
+    })
+    expect(shiftTabSecond.defaultPrevented).toBe(true)
+    expect(container.querySelectorAll('[data-rem-group]')).toHaveLength(0)
+
+    // 4. Press Shift+Tab again at root level -> still prevented (no focus escape)
+    const shiftTabRoot = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    await act(async () => {
+      pm.dispatchEvent(shiftTabRoot)
+    })
+    expect(shiftTabRoot.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
 })
