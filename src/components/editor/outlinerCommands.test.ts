@@ -392,4 +392,133 @@ describe('outlinerCommands with real TipTap Editor', () => {
 
     editor.destroy()
   })
+
+  it('always consumes Tab and Shift+Tab even when a block cannot indent or outdent further', () => {
+    const editor = createTestEditor([
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'First bullet' }),
+      makeRem({ id: 'b2', orderKey: 'a1', content: 'Second bullet' }),
+    ])
+
+    // Cursor inside first root bullet (cannot indent or outdent)
+    editor.commands.setTextSelection(4)
+
+    const tabOnFirst = new window.KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(tabOnFirst)
+    expect(tabOnFirst.defaultPrevented).toBe(true)
+
+    const shiftTabOnRoot = new window.KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(shiftTabOnRoot)
+    expect(shiftTabOnRoot.defaultPrevented).toBe(true)
+
+    // Structure and caret offset remained intact
+    const flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat.map((r) => ({ id: r.id, parentId: r.parentId }))).toEqual([
+      { id: 'b1', parentId: 'doc1' },
+      { id: 'b2', parentId: 'doc1' },
+    ])
+    expect(editor.state.selection.from).toBe(4)
+
+    editor.destroy()
+  })
+
+  it('indents and outdents headings, todos, blockquotes, empty bullets, and under collapsed parents while preserving caret/selection', () => {
+    const editor = createTestEditor([
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Parent', collapsed: true }),
+      makeRem({ id: 'b1a', parentId: 'b1', orderKey: 'a0', content: 'Hidden child' }),
+      makeRem({ id: 'b2', orderKey: 'a1', content: '## Heading Item' }),
+      makeRem({ id: 'b3', orderKey: 'a2', content: '- [ ] Todo Item' }),
+      makeRem({ id: 'b4', orderKey: 'a3', content: '> Quote Item' }),
+      makeRem({ id: 'b5', orderKey: 'a4', content: '' }),
+    ])
+
+    const dispatchTab = (shiftKey = false) => {
+      const ev = new window.KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      })
+      editor.view.dom.dispatchEvent(ev)
+      expect(ev.defaultPrevented).toBe(true)
+    }
+
+    // 1. Indent heading b2 under collapsed b1 with a mid-word text selection ("ead")
+    const b1Size = editor.state.doc.child(0).nodeSize
+    // Inside b2 heading: remBlock(pos) -> heading(pos+1) -> text starts at pos+2
+    const headingTextStart = b1Size + 2
+    editor.commands.setTextSelection({
+      from: headingTextStart + 1,
+      to: headingTextStart + 4,
+    })
+    dispatchTab(false)
+
+    let flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat.find((r) => r.id === 'b1')?.collapsed).toBe(false)
+    expect(flat.find((r) => r.id === 'b2')?.parentId).toBe('b1')
+    // Single-block text range "ead" is preserved after indent
+    expect(
+      editor.state.doc.textBetween(
+        editor.state.selection.from,
+        editor.state.selection.to,
+      ),
+    ).toBe('ead')
+
+    // Outdent heading b2 back to doc1 and verify selection still covers "ead"
+    dispatchTab(true)
+    flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+    expect(flat.find((r) => r.id === 'b2')?.parentId).toBe('doc1')
+    expect(
+      editor.state.doc.textBetween(
+        editor.state.selection.from,
+        editor.state.selection.to,
+      ),
+    ).toBe('ead')
+
+    // 2. Indent & outdent todo (b3), blockquote (b4), and empty bullet (b5)
+    for (const [targetId, expectedParent] of [
+      ['b3', 'b2'],
+      ['b4', 'b3'],
+      ['b5', 'b4'],
+    ] as const) {
+      const findPos = () => {
+        let found = -1
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'remBlock' && node.attrs.id === targetId) {
+            found = pos
+            return false
+          }
+        })
+        return found
+      }
+
+      const blockPos = findPos()
+      expect(blockPos).toBeGreaterThanOrEqual(0)
+      const body = editor.state.doc.nodeAt(blockPos)!.firstChild!
+      const caretPos =
+        body.type.name === 'blockquote' ? blockPos + 5 : blockPos + 2
+      editor.commands.setTextSelection(caretPos)
+      const offsetBefore = editor.state.selection.from - blockPos
+
+      dispatchTab(false)
+      flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+      expect(flat.find((r) => r.id === targetId)?.parentId).toBe(expectedParent)
+      expect(editor.state.selection.from - findPos()).toBe(offsetBefore)
+
+      dispatchTab(true)
+      flat = flattenTipTapDocToRems(editor.getJSON(), 'doc1')
+      expect(flat.find((r) => r.id === targetId)?.parentId).toBe('doc1')
+      expect(editor.state.selection.from - findPos()).toBe(offsetBefore)
+    }
+
+    editor.destroy()
+  })
 })

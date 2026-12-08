@@ -851,7 +851,7 @@ export function NotionDocumentEditor({
         setPopupIndex((i) => (i - 1 + items.length) % items.length)
         return true
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault()
         if (popup.kind === 'wiki') {
           const chosen = wikiCandidates[popupIndex] ?? wikiCandidates[0]

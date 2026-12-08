@@ -112,10 +112,22 @@ export const OutlinerExtension = Extension.create<{
         return handled
       },
       Backspace: () => backspaceInRemBlock(this.editor),
-      Tab: () => indentSelectedBlocks(this.editor),
-      'Shift-Tab': () => outdentSelectedBlocks(this.editor),
-      'Mod-]': () => indentSelectedBlocks(this.editor),
-      'Mod-[': () => outdentSelectedBlocks(this.editor),
+      Tab: () => {
+        indentSelectedBlocks(this.editor)
+        return true
+      },
+      'Shift-Tab': () => {
+        outdentSelectedBlocks(this.editor)
+        return true
+      },
+      'Mod-]': () => {
+        indentSelectedBlocks(this.editor)
+        return true
+      },
+      'Mod-[': () => {
+        outdentSelectedBlocks(this.editor)
+        return true
+      },
       'Alt-ArrowUp': () => moveSelectedBlocks(this.editor, -1),
       'Alt-ArrowDown': () => moveSelectedBlocks(this.editor, 1),
       ArrowUp: () => navigateAcrossBlocks(this.editor, 'up'),

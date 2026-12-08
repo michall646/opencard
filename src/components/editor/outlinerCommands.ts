@@ -209,6 +209,7 @@ function restoreSelectionAfterMove(
   wasRange: boolean,
   topBlocks: RemBlockMatch[],
   anchorOffsetInBlock: number,
+  headOffsetInBlock: number,
 ): { startPos: number; endPos: number } | null {
   const firstAfter = findRemBlockById(tr.doc, topBlocks[0].id)
   if (!firstAfter) return null
@@ -219,16 +220,18 @@ function restoreSelectionAfterMove(
       topBlocks[topBlocks.length - 1].id,
     )
     if (lastAfter) {
-      const startPos = findEditableTextPosInsideBody(
+      const rawStart = findEditableTextPosInsideBody(
         firstAfter.node.firstChild!,
         firstAfter.pos + 1,
         false,
       )
-      const endPos = findEditableTextPosInsideBody(
+      const rawEnd = findEditableTextPosInsideBody(
         lastAfter.node.firstChild!,
         lastAfter.pos + 1,
         true,
       )
+      const startPos = Math.min(rawStart, rawEnd)
+      const endPos = Math.max(rawStart, rawEnd)
       tr.setSelection(
         TextSelection.between(
           tr.doc.resolve(startPos),
@@ -239,22 +242,52 @@ function restoreSelectionAfterMove(
     }
   }
 
-  const targetPos = Math.min(
-    firstAfter.pos + anchorOffsetInBlock,
-    firstAfter.pos + firstAfter.node.firstChild!.nodeSize,
-  )
+  const body = firstAfter.node.firstChild!
+  const maxBodyPos = firstAfter.pos + body.nodeSize
+
+  if (
+    wasRange &&
+    topBlocks.length === 1 &&
+    !body.isAtom &&
+    headOffsetInBlock > anchorOffsetInBlock
+  ) {
+    const startPos = Math.max(
+      firstAfter.pos + 1,
+      Math.min(firstAfter.pos + anchorOffsetInBlock, maxBodyPos),
+    )
+    const endPos = Math.max(
+      startPos,
+      Math.min(firstAfter.pos + headOffsetInBlock, maxBodyPos),
+    )
+    if (startPos < endPos) {
+      tr.setSelection(
+        TextSelection.between(
+          tr.doc.resolve(startPos),
+          tr.doc.resolve(endPos),
+        ),
+      )
+      return { startPos, endPos }
+    }
+  }
+
+  const targetPos = Math.min(firstAfter.pos + anchorOffsetInBlock, maxBodyPos)
   const resolved = tr.doc.resolve(Math.max(firstAfter.pos + 1, targetPos))
-  tr.setSelection(Selection.near(resolved))
-  return null
+  const nextSel = Selection.near(resolved)
+  tr.setSelection(nextSel)
+  return { startPos: nextSel.from, endPos: nextSel.to }
 }
 
 function dispatchMoveWithSelectionSync(
   editor: Editor,
   tr: Editor['state']['tr'],
-  rangeBounds: { startPos: number; endPos: number } | null,
+  selectionBounds: { startPos: number; endPos: number } | null,
 ) {
+  const hadFocus = editor.view.hasFocus()
   editor.view.dispatch(tr.scrollIntoView())
-  if (!rangeBounds) return
+  if (hadFocus && !editor.view.hasFocus()) {
+    editor.view.focus()
+  }
+  if (!selectionBounds) return
 
   const dispatchedDoc = editor.state.doc
   let cancelled = false
@@ -271,23 +304,29 @@ function dispatchMoveWithSelectionSync(
     if (curState.doc !== dispatchedDoc) return
     const { from: curFrom, to: curTo } = curState.selection
     if (
-      curFrom === rangeBounds.startPos &&
-      curTo === rangeBounds.endPos
+      curFrom !== selectionBounds.startPos ||
+      curTo !== selectionBounds.endPos
     ) {
-      return
-    }
-    const maxSize = curState.doc.content.size
-    const s = Math.min(rangeBounds.startPos, maxSize)
-    const e = Math.min(rangeBounds.endPos, maxSize)
-    if (s < e) {
-      editor.view.dispatch(
-        curState.tr.setSelection(
-          TextSelection.between(
-            curState.doc.resolve(s),
-            curState.doc.resolve(e),
+      const maxSize = curState.doc.content.size
+      const s = Math.min(selectionBounds.startPos, maxSize)
+      const e = Math.min(selectionBounds.endPos, maxSize)
+      if (s < e) {
+        editor.view.dispatch(
+          curState.tr.setSelection(
+            TextSelection.between(
+              curState.doc.resolve(s),
+              curState.doc.resolve(e),
+            ),
           ),
-        ),
-      )
+        )
+      } else {
+        editor.view.dispatch(
+          curState.tr.setSelection(Selection.near(curState.doc.resolve(s))),
+        )
+      }
+    }
+    if (hadFocus && !editor.view.hasFocus()) {
+      editor.view.focus()
     }
   }
 
@@ -307,6 +346,7 @@ export function indentSelectedBlocks(editor: Editor): boolean {
 
   const selectedIds = new Set(topBlocks.map((b) => b.id))
   const anchorOffsetInBlock = Math.max(0, from - topBlocks[0].pos)
+  const headOffsetInBlock = Math.max(0, to - topBlocks[0].pos)
   const wasRange = from !== to
   let tr = state.tr
   let movedAny = false
@@ -357,13 +397,14 @@ export function indentSelectedBlocks(editor: Editor): boolean {
 
   if (!movedAny) return false
 
-  const rangeBounds = restoreSelectionAfterMove(
+  const selectionBounds = restoreSelectionAfterMove(
     tr,
     wasRange,
     topBlocks,
     anchorOffsetInBlock,
+    headOffsetInBlock,
   )
-  dispatchMoveWithSelectionSync(editor, tr, rangeBounds)
+  dispatchMoveWithSelectionSync(editor, tr, selectionBounds)
   return true
 }
 
@@ -374,6 +415,7 @@ export function outdentSelectedBlocks(editor: Editor): boolean {
   if (topBlocks.length === 0) return false
 
   const anchorOffsetInBlock = Math.max(0, from - topBlocks[0].pos)
+  const headOffsetInBlock = Math.max(0, to - topBlocks[0].pos)
   const wasRange = from !== to
   let tr = state.tr
   let movedAny = false
@@ -411,13 +453,14 @@ export function outdentSelectedBlocks(editor: Editor): boolean {
 
   if (!movedAny) return false
 
-  const rangeBounds = restoreSelectionAfterMove(
+  const selectionBounds = restoreSelectionAfterMove(
     tr,
     wasRange,
     topBlocks,
     anchorOffsetInBlock,
+    headOffsetInBlock,
   )
-  dispatchMoveWithSelectionSync(editor, tr, rangeBounds)
+  dispatchMoveWithSelectionSync(editor, tr, selectionBounds)
   return true
 }
 
@@ -432,6 +475,7 @@ export function moveSelectedBlocks(
 
   const selectedIds = new Set(topBlocks.map((b) => b.id))
   const anchorOffsetInBlock = Math.max(0, from - topBlocks[0].pos)
+  const headOffsetInBlock = Math.max(0, to - topBlocks[0].pos)
   const wasRange = from !== to
   const ordered = direction === -1 ? topBlocks : [...topBlocks].reverse()
   let tr = state.tr
@@ -466,13 +510,14 @@ export function moveSelectedBlocks(
 
   if (!movedAny) return false
 
-  const rangeBounds = restoreSelectionAfterMove(
+  const selectionBounds = restoreSelectionAfterMove(
     tr,
     wasRange,
     topBlocks,
     anchorOffsetInBlock,
+    headOffsetInBlock,
   )
-  dispatchMoveWithSelectionSync(editor, tr, rangeBounds)
+  dispatchMoveWithSelectionSync(editor, tr, selectionBounds)
   return true
 }
 
