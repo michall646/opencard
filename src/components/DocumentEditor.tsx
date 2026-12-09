@@ -1303,6 +1303,7 @@ export function DocumentEditor({
             allRems={allRems}
             cardsByRem={cardsByRem}
             bulletDots={settings.appearance.bulletDots}
+            insertToolbarMode={settings.appearance.insertToolbarMode}
             toolbarPortalTarget={toolbarHostEl}
             onZoomRem={onSelectRem}
             onOpenReference={(title) => void handleOpenReference(title)}

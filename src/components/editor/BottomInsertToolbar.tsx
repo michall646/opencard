@@ -47,6 +47,7 @@ import {
   outdentSelectedBlocks,
 } from '@/components/editor/outlinerCommands'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
+import type { InsertToolbarMode } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
 
 const TOOLBAR_COLLAPSED_KEY = 'opencard-bottom-toolbar-collapsed'
@@ -55,6 +56,7 @@ type ToolbarMenuKind = 'cards' | 'blocks'
 
 interface BottomInsertToolbarProps {
   editor: Editor
+  mode?: InsertToolbarMode
   onExecuteCommand: (commandId: string) => void
   aiConfigured?: boolean
   hasAiCardGenerator?: boolean
@@ -299,7 +301,7 @@ function DesktopTooltipButton({
       </button>
       <div
         role="tooltip"
-        className="bottom-toolbar-tooltip absolute bottom-full left-1/2 mb-2 whitespace-nowrap rounded-lg border border-border/80 bg-popover px-2 py-1 text-[11px] font-medium text-popover-foreground shadow-md z-50 flex items-center gap-1.5"
+        className="bottom-toolbar-tooltip absolute bottom-full left-1/2 mb-2 whitespace-nowrap rounded-lg border border-border/80 bg-popover/85 backdrop-blur-lg px-2 py-1 text-[11px] font-medium text-popover-foreground shadow-md z-50 flex items-center gap-1.5"
       >
         <span>{label}</span>
         {shortcut && (
@@ -314,6 +316,7 @@ function DesktopTooltipButton({
 
 export function BottomInsertToolbar({
   editor,
+  mode = 'focused',
   onExecuteCommand,
   aiConfigured = false,
   hasAiCardGenerator = false,
@@ -322,14 +325,18 @@ export function BottomInsertToolbar({
   const [collapsed, setCollapsed] = useState<boolean>(readStoredCollapsed)
   const [openMenu, setOpenMenu] = useState<ToolbarMenuKind | null>(null)
   const [keyboardOffset, setKeyboardOffset] = useState(0)
+  const [debouncedFocused, setDebouncedFocused] = useState<boolean>(
+    () => editor.isFocused,
+  )
   const [snapshot, setSnapshot] = useState<EditorToolbarSnapshot>(() =>
     readEditorSnapshot(editor),
   )
 
   const toolbarRootRef = useRef<HTMLDivElement>(null)
   const activeTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const blurTimerRef = useRef<number | null>(null)
 
-  const isPopoverOpen = openMenu !== null && !collapsed
+  const isPopoverOpen = mode !== 'off' && openMenu !== null && !collapsed
 
   const { floatingRef: popoverRef, style: popoverStyle } = useFloatingPosition({
     open: isPopoverOpen,
@@ -343,19 +350,42 @@ export function BottomInsertToolbar({
     fallbackHeight: openMenu === 'cards' ? 320 : 340,
   })
 
-  // Keep active card/block indicators synchronized with editor state
+  // Keep active card/block indicators and debounced focus synchronized with editor state
   useEffect(() => {
     const sync = () => {
       setSnapshot(readEditorSnapshot(editor))
     }
+    const handleFocus = () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current)
+        blurTimerRef.current = null
+      }
+      setDebouncedFocused(true)
+      sync()
+    }
+    const handleBlur = () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current)
+      }
+      blurTimerRef.current = window.setTimeout(() => {
+        blurTimerRef.current = null
+        setDebouncedFocused(editor.isFocused)
+      }, 80)
+      sync()
+    }
+
     sync()
-    editor.on('focus', sync)
-    editor.on('blur', sync)
+    editor.on('focus', handleFocus)
+    editor.on('blur', handleBlur)
     editor.on('selectionUpdate', sync)
     editor.on('transaction', sync)
     return () => {
-      editor.off('focus', sync)
-      editor.off('blur', sync)
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current)
+        blurTimerRef.current = null
+      }
+      editor.off('focus', handleFocus)
+      editor.off('blur', handleBlur)
       editor.off('selectionUpdate', sync)
       editor.off('transaction', sync)
     }
@@ -447,6 +477,14 @@ export function BottomInsertToolbar({
     editor.commands.focus()
   }
 
+  if (mode === 'off') {
+    return null
+  }
+
+  const isVisible = mode === 'always' || debouncedFocused || isPopoverOpen
+  const shellOpen = isVisible && !collapsed
+  const restoreOpen = isVisible && collapsed
+
   const hasActiveCard = snapshot.activeCardOperator !== null
   const isFwdActive =
     snapshot.activeCardOperator === '::' || snapshot.activeCardOperator === '>>'
@@ -459,6 +497,8 @@ export function BottomInsertToolbar({
     <div
       ref={toolbarRootRef}
       data-bottom-insert-toolbar=""
+      data-mode={mode}
+      data-visible={isVisible ? 'true' : 'false'}
       data-collapsed={collapsed ? 'true' : 'false'}
       data-editor-focused={snapshot.isFocused ? 'true' : 'false'}
       style={mobileLiftStyle}
@@ -471,11 +511,11 @@ export function BottomInsertToolbar({
     >
       {/* Expanded bar (Desktop floating pill + Mobile docked bar) */}
       <div
-        data-state={collapsed ? 'closed' : 'open'}
-        aria-hidden={collapsed}
+        data-state={shellOpen ? 'open' : 'closed'}
+        aria-hidden={!shellOpen}
         className={cn(
           'bottom-toolbar-shell w-full flex justify-center',
-          collapsed ? 'pointer-events-none' : 'pointer-events-auto',
+          shellOpen ? 'pointer-events-auto' : 'pointer-events-none',
         )}
       >
         {/* Desktop Floating Pill */}
@@ -483,7 +523,7 @@ export function BottomInsertToolbar({
           role="toolbar"
           aria-label="Insert flashcards and blocks"
           className={cn(
-            'hidden md:flex items-center gap-0.5 rounded-2xl border bg-popover/95 backdrop-blur-md px-2 py-1.5 text-popover-foreground shadow-[0_10px_30px_-10px_rgb(0_0_0/0.22),0_2px_8px_-2px_rgb(0_0_0/0.08)] max-w-[calc(100%-1.5rem)] transition-colors',
+            'hidden md:flex items-center gap-0.5 rounded-2xl border bg-popover/72 dark:bg-popover/65 backdrop-blur-xl backdrop-saturate-150 px-2 py-1.5 text-popover-foreground shadow-[0_10px_30px_-10px_rgb(0_0_0/0.22),0_2px_8px_-2px_rgb(0_0_0/0.08)] max-w-[calc(100%-1.5rem)] transition-colors',
             snapshot.isFocused ? 'border-border' : 'border-border/75',
           )}
         >
@@ -632,7 +672,7 @@ export function BottomInsertToolbar({
         <div
           role="toolbar"
           aria-label="Mobile insert and outliner toolbar"
-          className="flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/95 backdrop-blur-md px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]"
+          className="flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]"
         >
           <div className="bottom-toolbar-scroll flex-1 min-w-0 flex items-center gap-1 overflow-x-auto">
             <button
@@ -647,7 +687,7 @@ export function BottomInsertToolbar({
                 'bottom-toolbar-btn shrink-0 flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
                 openMenu === 'cards' || hasActiveCard
                   ? 'border-primary/35 bg-primary/12 text-primary'
-                  : 'border-border/70 bg-card text-foreground hover:bg-accent',
+                  : 'border-border/70 bg-card/70 text-foreground hover:bg-accent',
               )}
             >
               <ArrowRight className="size-3.5" />
@@ -672,7 +712,7 @@ export function BottomInsertToolbar({
                 'bottom-toolbar-btn shrink-0 flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
                 openMenu === 'blocks'
                   ? 'border-primary/35 bg-primary/12 text-primary'
-                  : 'border-border/70 bg-card text-foreground hover:bg-accent',
+                  : 'border-border/70 bg-card/70 text-foreground hover:bg-accent',
               )}
             >
               <Plus className="size-3.5" />
@@ -799,21 +839,21 @@ export function BottomInsertToolbar({
 
       {/* Collapsed Restore Pill */}
       <div
-        data-state={collapsed ? 'open' : 'closed'}
-        aria-hidden={!collapsed}
+        data-state={restoreOpen ? 'open' : 'closed'}
+        aria-hidden={!restoreOpen}
         className={cn(
           'bottom-toolbar-restore absolute bottom-0 right-0 flex justify-end px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5 md:pb-0',
-          collapsed ? 'pointer-events-auto' : 'pointer-events-none',
+          restoreOpen ? 'pointer-events-auto' : 'pointer-events-none',
         )}
       >
         <button
           type="button"
-          tabIndex={collapsed ? 0 : -1}
+          tabIndex={restoreOpen ? 0 : -1}
           data-toolbar-toggle="expand"
           aria-label="Show insert toolbar"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setCollapsedState(false)}
-          className="bottom-toolbar-btn inline-flex h-9 items-center gap-1.5 rounded-full border border-border/85 bg-popover/95 backdrop-blur-md px-3 text-xs font-medium text-popover-foreground shadow-lg hover:bg-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="bottom-toolbar-btn inline-flex h-9 items-center gap-1.5 rounded-full border border-border/85 bg-popover/72 dark:bg-popover/68 backdrop-blur-xl backdrop-saturate-150 px-3 text-xs font-medium text-popover-foreground shadow-lg hover:bg-accent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-3.5 text-primary" />
           <span>Insert</span>
@@ -835,7 +875,7 @@ export function BottomInsertToolbar({
             data-toolbar-popover={openMenu}
             onMouseDown={(e) => e.preventDefault()}
             className={cn(
-              'bottom-toolbar-popover z-50 rounded-2xl border border-border/85 bg-popover/98 backdrop-blur-md p-1.5 text-popover-foreground shadow-[0_16px_40px_-12px_rgb(0_0_0/0.28)]',
+              'bottom-toolbar-popover z-50 rounded-2xl border border-border/85 bg-popover/80 dark:bg-popover/74 backdrop-blur-xl backdrop-saturate-150 p-1.5 text-popover-foreground shadow-[0_16px_40px_-12px_rgb(0_0_0/0.28)]',
               openMenu === 'cards'
                 ? 'w-[min(17.5rem,calc(100vw-1rem))]'
                 : 'w-[min(22rem,calc(100vw-1rem))]',

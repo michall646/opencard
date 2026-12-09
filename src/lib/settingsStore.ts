@@ -3,6 +3,7 @@ export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
 export type OutlinerIndent = 'compact' | 'standard' | 'wide'
 export type BulletDotsMode = 'off' | 'nested' | 'always'
+export type InsertToolbarMode = 'focused' | 'always' | 'off'
 export type SupportedLocale = 'en' | 'pl' | 'de' | 'es' | 'fr'
 export type ReviewOrder =
   | 'random'
@@ -66,6 +67,27 @@ export const BULLET_DOTS_OPTIONS: Record<
   },
 }
 
+export const INSERT_TOOLBAR_OPTIONS: Record<
+  InsertToolbarMode,
+  {
+    label: string
+    description: string
+  }
+> = {
+  focused: {
+    label: 'Focused',
+    description: 'Only while editing',
+  },
+  always: {
+    label: 'Always',
+    description: 'Always visible',
+  },
+  off: {
+    label: 'Off',
+    description: 'Hidden',
+  },
+}
+
 export interface SchedulerSettings {
   requestRetention: number
   maximumInterval: number
@@ -111,6 +133,7 @@ export interface AppSettings {
     density: EditorDensity
     indentWidth: OutlinerIndent
     bulletDots: BulletDotsMode
+    insertToolbarMode: InsertToolbarMode
   }
   scheduler: SchedulerSettings
   stats: StatsSettings
@@ -132,6 +155,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     density: 'comfortable',
     indentWidth: 'standard',
     bulletDots: 'nested',
+    insertToolbarMode: 'focused',
   },
   scheduler: {
     requestRetention: 0.9,
@@ -318,6 +342,13 @@ function normalizeBulletDots(value: unknown): BulletDotsMode {
   return DEFAULT_SETTINGS.appearance.bulletDots
 }
 
+function normalizeInsertToolbarMode(value: unknown): InsertToolbarMode {
+  if (value === 'focused' || value === 'always' || value === 'off') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.insertToolbarMode
+}
+
 function normalizeReviewOrder(value: unknown): ReviewOrder {
   if (
     value === 'random' ||
@@ -355,6 +386,9 @@ export function loadAppSettings(): AppSettings {
         ...parsed.appearance,
         indentWidth: normalizeOutlinerIndent(parsed.appearance?.indentWidth),
         bulletDots: normalizeBulletDots(parsed.appearance?.bulletDots),
+        insertToolbarMode: normalizeInsertToolbarMode(
+          parsed.appearance?.insertToolbarMode,
+        ),
       },
       scheduler: {
         ...DEFAULT_SETTINGS.scheduler,
