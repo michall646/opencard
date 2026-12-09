@@ -879,7 +879,7 @@ describe('exam scope enforcement, per-scope pacing, and deferral status', () => 
       activeExamPlans: [legacyEmptyPlan],
       now: now + 1000,
     })
-    expect(queue.map((c) => c.id)).toEqual(['c-b1', 'c-b2'])
+    expect(queue.map((c) => c.id).sort()).toEqual(['c-b1', 'c-b2'])
   })
 
   it('paces newly pasted cards inside doc-b without starvation from older unseen cards in doc-a', () => {
@@ -992,5 +992,48 @@ describe('exam scope enforcement, per-scope pacing, and deferral status', () => 
     })
     expect(caughtUpStatus.dueCount).toBe(0)
     expect(caughtUpStatus.deferralReason).toBe('caught_up')
+  })
+
+  it('excludes siblings on the same rem when a card is buried and burySiblings is true', () => {
+    const siblingRem = makeRem({
+      id: 'b-sib',
+      parentId: 'doc-b',
+      content: 'Term <> Definition',
+    })
+    const sibRems = [...rems, siblingRem]
+    const sibCards: Card[] = [
+      makeCard('c-fwd', siblingRem.id, now),
+      { ...makeCard('c-rev', siblingRem.id, now), direction: 'reverse' },
+    ]
+
+    const regularQueue = buildStudyQueue({
+      allRems: sibRems,
+      allCards: sibCards,
+      scopeRemId: 'doc-b',
+      burySiblings: true,
+      buriedCardIds: new Set(['c-fwd']),
+      now: now + 1000,
+    })
+    expect(regularQueue).toEqual([])
+
+    const examQueue = buildStudyQueue({
+      allRems: sibRems,
+      allCards: sibCards,
+      focusedExamPlan: folderPlan,
+      burySiblings: true,
+      buriedCardIds: new Set(['c-fwd']),
+      now: now + 1000,
+    })
+    expect(examQueue).toEqual([])
+
+    const unburiedSibQueue = buildStudyQueue({
+      allRems: sibRems,
+      allCards: sibCards,
+      scopeRemId: 'doc-b',
+      burySiblings: false,
+      buriedCardIds: new Set(['c-fwd']),
+      now: now + 1000,
+    })
+    expect(unburiedSibQueue.map((c) => c.id)).toEqual(['c-rev'])
   })
 })

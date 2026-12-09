@@ -70,10 +70,11 @@ export function computeFlashcardStats(params: {
   reviewLogs: ReviewLog[]
   activeExamPlans: ExamPlan[]
   scheduler: SchedulerSettings
+  buriedCardIds?: Set<string>
   now?: number
 }): FlashcardStats {
   const now = params.now ?? Date.now()
-  const { allRems, allCards, reviewLogs, activeExamPlans, scheduler } = params
+  const { allRems, allCards, reviewLogs, activeExamPlans, scheduler, buriedCardIds } = params
   const dayStartHour = scheduler.dayStartHour ?? 4
   const todayStartMs = getLogicalDayStartMs(now, dayStartHour)
 
@@ -88,6 +89,7 @@ export function computeFlashcardStats(params: {
     newReviewMix: scheduler.newReviewMix,
     dayStartHour,
     todayReviewLogs: reviewLogs,
+    buriedCardIds,
     now,
   })
   const queue = queueStatus.queue
@@ -176,6 +178,7 @@ export function computeFlashcardStats(params: {
       newReviewMix: scheduler.newReviewMix,
       dayStartHour,
       todayReviewLogs: reviewLogs,
+      buriedCardIds,
       now,
     })
     const docQueue = docQueueStatus.queue

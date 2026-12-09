@@ -55,6 +55,7 @@ export interface DetailedStatsInput {
   exams?: Exam[]
   activeExamPlans?: ExamPlan[]
   scheduler?: Partial<SchedulerSettings>
+  buriedCardIds?: Set<string>
   options?: Partial<StatsQueryOptions>
 }
 
@@ -920,6 +921,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       newReviewMix: schedulerSettings.newReviewMix,
       dayStartHour: options.dayStartHour,
       todayReviewLogs: input.reviewLogs,
+      buriedCardIds: input.buriedCardIds,
       now,
     })
     const docQueue = docQueueStatus.queue

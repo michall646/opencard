@@ -527,6 +527,14 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
+  const buriedRemIds = new Set<string>()
+  if (burySiblings && !cramMode && buried.size > 0) {
+    for (const card of params.allCards) {
+      if (card.deletedAt === null && buried.has(card.id)) {
+        buriedRemIds.add(card.remId)
+      }
+    }
+  }
 
   const dayStartMs = getLogicalDayStartMs(now, dayStartHour)
   const todaysLogs = (params.todayReviewLogs ?? []).filter(
@@ -636,7 +644,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
     let queue = selected
     if (burySiblings) {
-      const seenRemIds = new Set<string>()
+      const seenRemIds = new Set<string>(buriedRemIds)
       queue = []
       for (const card of selected) {
         if (seenRemIds.has(card.remId)) continue
@@ -818,7 +826,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
     )
   }
 
-  const seenRemIds = new Set<string>()
+  const seenRemIds = new Set<string>(buriedRemIds)
   const queue: Card[] = []
   let newRemaining =
     dailyNewLimit > 0 ? Math.max(0, dailyNewLimit - newSeenToday) : Infinity

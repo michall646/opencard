@@ -25,6 +25,7 @@ import {
   updateRemContent,
 } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
+import { useBuriedCardIds } from '@/lib/buriedCards'
 import { t } from '@/lib/i18n'
 import { getRemColorConfig } from '@/lib/remAppearance'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
@@ -123,6 +124,7 @@ export function FolderView({
   onOpenExam,
 }: FolderViewProps) {
   const aiConfigured = useIsAiConfigured()
+  const { buriedIds } = useBuriedCardIds(settings.scheduler.dayStartHour)
   const [now, setNow] = useState(() => Date.now())
   const [creatingSubfolder, setCreatingSubfolder] = useState(false)
   const [subfolderTitle, setSubfolderTitle] = useState('')
@@ -201,6 +203,7 @@ export function FolderView({
         newReviewMix: settings.scheduler.newReviewMix,
         dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
+        buriedCardIds: buriedIds,
         now,
       }),
     [
@@ -215,6 +218,7 @@ export function FolderView({
       settings.scheduler.newReviewMix,
       settings.scheduler.dayStartHour,
       reviewLogs,
+      buriedIds,
       now,
     ],
   )
@@ -269,6 +273,7 @@ export function FolderView({
         newReviewMix: settings.scheduler.newReviewMix,
         dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
+        buriedCardIds: buriedIds,
         now,
       })
 
@@ -294,6 +299,7 @@ export function FolderView({
     settings.scheduler.newReviewMix,
     settings.scheduler.dayStartHour,
     reviewLogs,
+    buriedIds,
     now,
   ])
 

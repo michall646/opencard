@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
+  Clock,
+  Eye,
   EyeOff,
   Keyboard,
   Lightbulb,
@@ -19,7 +21,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { AncestorContextBanner } from '@/components/AncestorContextBanner'
 import { AnswerDiffView } from '@/components/AnswerDiffView'
 import { CardDoctorModal } from '@/components/CardDoctorModal'
 import { ClozeCardView } from '@/components/ClozeCardView'
@@ -35,6 +36,8 @@ import { Button } from '@/components/ui/button'
 import {
   buildStudyQueue,
   findSoonestExamForRem,
+  getExamPlanCards,
+  getRemIdsForTag,
   recordCardReview,
   undoCardReview,
 } from '@/db/cardRepository'
@@ -63,8 +66,8 @@ import {
   type TutorMessage,
   type TutorQuickActionChip,
 } from '@/lib/ai/prompts'
-import { extractAncestorContext } from '@/lib/ancestorContext'
 import { isTypeInAnswerCorrect } from '@/lib/examEngine'
+import { useBuriedCardIds } from '@/lib/buriedCards'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
@@ -82,7 +85,7 @@ import {
   parseStructuredItems,
 } from '@/lib/structuredCard'
 import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
-import { buildBreadcrumbs, getActiveChildren, newId } from '@/lib/tree'
+import { buildBreadcrumbs, collectSubtreeIds, getActiveChildren, newId } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -277,7 +280,9 @@ export function ReviewView({
   const [sessionSeed, setSessionSeed] = useState<string>(() => newId())
   const [lockedCardId, setLockedCardId] = useState<string | null>(null)
   const [extraNewLimit, setExtraNewLimit] = useState(0)
-  const [buriedIds, setBuriedIds] = useState<Set<string>>(() => new Set())
+  const { buriedIds, buryCard, unburyCard, unburyCards } = useBuriedCardIds(
+    settings.scheduler.dayStartHour,
+  )
   const [cramDoneIds, setCramDoneIds] = useState<Set<string>>(() => new Set())
   const [sessionRequeue, setSessionRequeue] = useState<RequeueEntry[]>([])
   const [stepCount, setStepCount] = useState(0)
@@ -420,6 +425,44 @@ export function ReviewView({
     [sessionRequeue],
   )
 
+  const buriedInScopeIds = useMemo(() => {
+    if (buriedIds.size === 0) return []
+    if (focusedExamPlan) {
+      return getExamPlanCards(
+        allRems,
+        allCards,
+        focusedExamPlan.scopeRemIds,
+      )
+        .filter((c) => buriedIds.has(c.id))
+        .map((c) => c.id)
+    }
+
+    let allowedRemIds: Set<string> | null = null
+    if (scopeRemId) {
+      allowedRemIds = new Set(collectSubtreeIds(allRems, scopeRemId))
+    }
+    if (scopeTag) {
+      const tagAllowedIds = getRemIdsForTag(allRems, scopeTag)
+      if (allowedRemIds) {
+        for (const id of allowedRemIds) {
+          if (!tagAllowedIds.has(id)) allowedRemIds.delete(id)
+        }
+      } else {
+        allowedRemIds = tagAllowedIds
+      }
+    }
+
+    return allCards
+      .filter(
+        (c) =>
+          c.deletedAt === null &&
+          !c.suspended &&
+          (!allowedRemIds || allowedRemIds.has(c.remId)) &&
+          buriedIds.has(c.id),
+      )
+      .map((c) => c.id)
+  }, [buriedIds, focusedExamPlan, allRems, allCards, scopeRemId, scopeTag])
+
   const queue = useMemo(() => {
     const base = buildStudyQueue({
       allRems,
@@ -539,11 +582,6 @@ export function ReviewView({
   const activeNoteColor = currentNoteColor ?? scopeNoteColor
   const activeColorCfg = getRemColorConfig(activeNoteColor)
   const cardColorCfg = getRemColorConfig(currentNoteColor)
-
-  const ancestorContext = useMemo(
-    () => (currentCard ? extractAncestorContext(allRems, currentCard.remId) : []),
-    [allRems, currentCard],
-  )
 
   const activeExamForCard = useMemo(() => {
     if (focusedExamPlan && focusedExamPlan.examDate > renderNow) {
@@ -711,12 +749,53 @@ export function ReviewView({
 
   const handleToggleSessionOrder = useCallback(() => {
     const nextOrder: ReviewOrder =
-      sessionOrder === 'document_order' ? 'random' : 'document_order'
+      sessionOrder === 'random' ? 'document_order' : 'random'
     judgeAbortRef.current?.abort()
     judgeAbortRef.current = null
     setSessionOrder(nextOrder)
     if (nextOrder === 'random') {
-      setSessionSeed(newId())
+      let nextSeed = newId()
+      if (queue.length > 1) {
+        const currentSig = queue.map((c) => c.id).join(',')
+        let fallbackSeed: string | null = null
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const candidate = attempt === 0 ? nextSeed : newId()
+          const base = buildStudyQueue({
+            allRems,
+            allCards,
+            scopeRemId,
+            scopeTag,
+            activeExamPlans,
+            focusedExamPlan,
+            cramMode,
+            burySiblings: settings.scheduler.burySiblings,
+            dailyNewLimit: settings.scheduler.dailyNewLimit,
+            dailyReviewLimit: settings.scheduler.dailyReviewLimit,
+            reviewOrder: 'random',
+            newReviewMix: settings.scheduler.newReviewMix,
+            dayStartHour: settings.scheduler.dayStartHour,
+            todayReviewLogs: reviewLogs,
+            extraNewLimit,
+            buriedCardIds: buriedIds,
+            excludeCardIds: requeueIdSet,
+            shuffleSeed: candidate,
+          })
+          const nextQueue = cramMode
+            ? base.filter((c) => !cramDoneIds.has(c.id))
+            : base
+          if (nextQueue[0]?.id !== currentCard?.id) {
+            nextSeed = candidate
+            break
+          }
+          if (!fallbackSeed && nextQueue.map((c) => c.id).join(',') !== currentSig) {
+            fallbackSeed = candidate
+          }
+          if (attempt === 7 && fallbackSeed) {
+            nextSeed = fallbackSeed
+          }
+        }
+      }
+      setSessionSeed(nextSeed)
     }
     setPinnedCard(null)
     setLockedCardId(null)
@@ -735,7 +814,29 @@ export function ReviewView({
         ? 'Queue order: In order'
         : 'Queue order: Random',
     )
-  }, [sessionOrder, showToast])
+  }, [
+    sessionOrder,
+    queue,
+    currentCard?.id,
+    allRems,
+    allCards,
+    scopeRemId,
+    scopeTag,
+    activeExamPlans,
+    focusedExamPlan,
+    cramMode,
+    settings.scheduler.burySiblings,
+    settings.scheduler.dailyNewLimit,
+    settings.scheduler.dailyReviewLimit,
+    settings.scheduler.newReviewMix,
+    settings.scheduler.dayStartHour,
+    reviewLogs,
+    extraNewLimit,
+    buriedIds,
+    requeueIdSet,
+    cramDoneIds,
+    showToast,
+  ])
 
   const handleCheckLocalTypedAnswer = useCallback(() => {
     if (!currentCard) return
@@ -957,7 +1058,7 @@ export function ReviewView({
     await waitExitDelay()
     if (!mountedRef.current) return
 
-    setBuriedIds((prev) => new Set(prev).add(currentCard.id))
+    buryCard(currentCard.id)
     setSessionRequeue((prev) =>
       prev.filter((item) => item.cardId !== currentCard.id),
     )
@@ -972,8 +1073,8 @@ export function ReviewView({
     advance()
     setCardExiting(false)
     cardTransitionRef.current = false
-    showToast('Card hidden for this session', true)
-  }, [currentCard, sessionRequeue, advance, showToast, waitExitDelay])
+    showToast('Card hidden until tomorrow', true)
+  }, [currentCard, sessionRequeue, advance, showToast, waitExitDelay, buryCard])
 
   const handleGoBack = useCallback(async () => {
     if (
@@ -1012,11 +1113,7 @@ export function ReviewView({
         })
       }
     } else if (last.action === 'buried') {
-      setBuriedIds((prev) => {
-        const next = new Set(prev)
-        next.delete(last.card.id)
-        return next
-      })
+      unburyCard(last.card.id)
     }
 
     judgeAbortRef.current?.abort()
@@ -1044,7 +1141,19 @@ export function ReviewView({
     showToast(
       last.action === 'buried' ? 'Restored hidden card' : 'Undid last rating',
     )
-  }, [history, cramMode, showToast, waitExitDelay])
+  }, [history, cramMode, showToast, waitExitDelay, unburyCard])
+
+  const handleUnhideScopeCards = useCallback(() => {
+    if (buriedInScopeIds.length === 0) return
+    const count = buriedInScopeIds.length
+    unburyCards(buriedInScopeIds)
+    if (!currentCard) {
+      setPinnedCard(null)
+      setLockedCardId(null)
+      setCardStepKey((k) => k + 1)
+    }
+    showToast(`Restored ${count} hidden ${count === 1 ? 'card' : 'cards'}`)
+  }, [buriedInScopeIds, currentCard, unburyCards, showToast])
 
   const handleOpenHint = useCallback(() => {
     if (!aiConfigured || !currentCard) return
@@ -1414,7 +1523,11 @@ export function ReviewView({
               title={
                 sessionOrder === 'document_order'
                   ? 'Studying in document order — click to switch to random'
-                  : 'Click to study in document order'
+                  : sessionOrder === 'random'
+                    ? 'Studying in random order — click to study in document order'
+                    : sessionOrder === 'due_oldest'
+                      ? 'Studying most overdue first — click to switch to random'
+                      : 'Studying shortest interval first — click to switch to random'
               }
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer shrink-0',
@@ -1429,19 +1542,32 @@ export function ReviewView({
                   <ListOrdered className="size-3.5" />
                   <span>In order</span>
                 </>
-              ) : (
+              ) : sessionOrder === 'random' ? (
                 <>
                   <Shuffle className="size-3.5" />
+                  <span>Random</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="size-3.5" />
                   <span>
-                    {sessionOrder === 'random'
-                      ? 'Random'
-                      : sessionOrder === 'due_oldest'
-                        ? 'Overdue'
-                        : 'Short int.'}
+                    {sessionOrder === 'due_oldest' ? 'Overdue' : 'Short int.'}
                   </span>
                 </>
               )}
             </button>
+            {buriedInScopeIds.length > 0 && (
+              <button
+                type="button"
+                data-testid="review-hidden-count"
+                onClick={handleUnhideScopeCards}
+                title={`${buriedInScopeIds.length} ${buriedInScopeIds.length === 1 ? 'card' : 'cards'} hidden until tomorrow — click to unhide`}
+                className="inline-flex items-center gap-1 rounded-full border bg-card/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0 tabular-nums"
+              >
+                <EyeOff className="size-3" />
+                <span>{buriedInScopeIds.length} hidden</span>
+              </button>
+            )}
             <span className="text-xs text-muted-foreground tabular-nums">
               {remainingTotal} left · {reviewedCount} done
             </span>
@@ -1480,58 +1606,91 @@ export function ReviewView({
       {/* Main Stage */}
       {!currentCard ? (
         <div className="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4 study-card-enter">
-            <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold">
-                {t(
-                  settings.language,
-                  isScopedSession ? 'review.sessionComplete' : 'review.queueComplete',
+          <div className="max-w-md w-full space-y-3">
+            {feedbackToast && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs study-reveal-enter">
+                <span className="text-muted-foreground">
+                  {feedbackToast.message}
+                </span>
+                {feedbackToast.canUndo && history.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleGoBack()}
+                    className="font-medium text-foreground underline underline-offset-2 cursor-pointer"
+                  >
+                    Undo
+                  </button>
                 )}
-              </h2>
-              <p className="text-sm text-muted-foreground tabular-nums">
-                Reviewed {reviewedCount} card{reviewedCount === 1 ? '' : 's'}
-                {reviewedCount > 0 &&
-                  ` (${Math.round(((reviewedCount - forgotCount) / reviewedCount) * 100)}% recalled)`}
-                .
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2">
-              {(focusedExamPlan || activeExamPlans.length > 0) && (
+              </div>
+            )}
+            <div className="w-full rounded-xl border bg-card p-6 text-center space-y-4 study-card-enter">
+              <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold">
+                  {t(
+                    settings.language,
+                    isScopedSession ? 'review.sessionComplete' : 'review.queueComplete',
+                  )}
+                </h2>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  Reviewed {reviewedCount} card{reviewedCount === 1 ? '' : 's'}
+                  {reviewedCount > 0 &&
+                    ` (${Math.round(((reviewedCount - forgotCount) / reviewedCount) * 100)}% recalled)`}
+                  {buriedInScopeIds.length > 0 &&
+                    ` · ${buriedInScopeIds.length} hidden until tomorrow`}
+                  .
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2">
+                {buriedInScopeIds.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="review-unhide-btn"
+                    className="gap-1.5 min-h-10 sm:min-h-8"
+                    onClick={handleUnhideScopeCards}
+                  >
+                    <Eye className="size-3.5" />
+                    <span>Unhide ({buriedInScopeIds.length})</span>
+                  </Button>
+                )}
+                {(focusedExamPlan || activeExamPlans.length > 0) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 min-h-10 sm:min-h-8"
+                    onClick={() => setExtraNewLimit((prev) => prev + 10)}
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Study Ahead (+10 New)</span>
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
                   className="gap-1.5 min-h-10 sm:min-h-8"
-                  onClick={() => setExtraNewLimit((prev) => prev + 10)}
+                  title="Practice all cards in this scope (ratings still update FSRS)"
+                  onClick={() => {
+                    setCramDoneIds(new Set())
+                    unburyCards(buriedInScopeIds)
+                    setSessionRequeue([])
+                    setSessionSeed(newId())
+                    setLockedCardId(null)
+                    setCramMode(true)
+                  }}
                 >
-                  <Plus className="size-3.5" />
-                  <span>Study Ahead (+10 New)</span>
+                  <Sparkles className="size-3.5" />
+                  <span>Cram All Cards</span>
                 </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 min-h-10 sm:min-h-8"
-                title="Practice all cards in this scope (ratings still update FSRS)"
-                onClick={() => {
-                  setCramDoneIds(new Set())
-                  setBuriedIds(new Set())
-                  setSessionRequeue([])
-                  setSessionSeed(newId())
-                  setLockedCardId(null)
-                  setCramMode(true)
-                }}
-              >
-                <Sparkles className="size-3.5" />
-                <span>Cram All Cards</span>
-              </Button>
-              <Button
-                size="sm"
-                className="min-h-10 sm:min-h-8"
-                onClick={handleRequestExit}
-              >
-                {t(settings.language, 'review.backToNotes')}
-              </Button>
+                <Button
+                  size="sm"
+                  className="min-h-10 sm:min-h-8"
+                  onClick={handleRequestExit}
+                >
+                  {t(settings.language, 'review.backToNotes')}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -1688,8 +1847,8 @@ export function ReviewView({
                       variant="ghost"
                       size="icon"
                       className="size-9 sm:size-8"
-                      aria-label="Hide card for this session (B)"
-                      title="Hide card for this session (B)"
+                      aria-label="Hide card until tomorrow (B)"
+                      title="Hide card until tomorrow (B)"
                       onClick={() => void handleBury()}
                     >
                       <EyeOff className="size-4 sm:size-3.5" />
@@ -1698,7 +1857,7 @@ export function ReviewView({
                 </div>
 
                 {/* Edit in place or Scrollable Card Prompt/Answer */}
-                <div className="sm:max-h-[min(62dvh,540px)] sm:overflow-y-auto pr-0.5 -mr-0.5">
+                <div className="sm:max-h-[min(62dvh,540px)] sm:overflow-y-auto p-1 -m-1">
                 {editing ? (
                   currentCard.cardType === 'table' && currentCard.tableMeta ? (
                     <div className="space-y-3">
@@ -1731,10 +1890,13 @@ export function ReviewView({
                           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                             e.preventDefault()
                             void handleSaveEdit()
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault()
+                            setEditing(false)
                           }
                         }}
                         aria-label="Edit table cell value"
-                        className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
+                        className="w-full rounded-lg border border-input bg-background/80 px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus:border-ring/80 focus:ring-2 focus:ring-ring/20"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <Button
@@ -1763,17 +1925,20 @@ export function ReviewView({
                         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                           e.preventDefault()
                           void handleSaveEdit()
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault()
+                          setEditing(false)
                         }
                       }}
                       aria-label="Edit flashcard source bullet"
-                      className="w-full rounded-md border bg-background p-3 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
+                      className="block w-full resize-none rounded-lg border border-input bg-background/80 px-3.5 py-2.5 text-base sm:text-sm leading-relaxed text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus:border-ring/80 focus:ring-2 focus:ring-ring/20"
                     />
                     {childDrafts.length > 0 && (
                       <div className="space-y-1.5 rounded-md border bg-muted/25 p-2.5">
                         <div className="text-[11px] font-medium text-muted-foreground">
                           Child Items ({childDrafts.length})
                         </div>
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto p-0.5 -m-0.5">
                           {childDrafts.map((child, idx) => (
                             <div
                               key={child.remId}
@@ -1790,8 +1955,17 @@ export function ReviewView({
                                     ),
                                   )
                                 }
+                                onKeyDown={(e) => {
+                                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                    e.preventDefault()
+                                    void handleSaveEdit()
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault()
+                                    setEditing(false)
+                                  }
+                                }}
                                 aria-label={`Child bullet ${idx + 1}`}
-                                className="w-full rounded border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                                className="w-full rounded-lg border border-input bg-background/80 px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus:border-ring/80 focus:ring-2 focus:ring-ring/20"
                               />
                             </div>
                           ))}
@@ -1848,10 +2022,6 @@ export function ReviewView({
                   )
                 ) : (
                   <div className="space-y-4 sm:space-y-5">
-                    {ancestorContext.length > 0 && (
-                      <AncestorContextBanner ancestors={ancestorContext} />
-                    )}
-
                     {currentCard.cardType === 'table' &&
                     currentCard.tableMeta ? (
                       <TableFlashcardView

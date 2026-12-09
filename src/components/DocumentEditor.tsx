@@ -54,6 +54,7 @@ import {
   type TutorMessage,
 } from '@/lib/ai/prompts'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
+import { useBuriedCardIds } from '@/lib/buriedCards'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
   exportCardsToAnkiDelimited,
@@ -182,6 +183,7 @@ export function DocumentEditor({
 }: DocumentEditorProps) {
   const aiConfigured = useIsAiConfigured()
   const aiConfig = useAiConfig()
+  const { buriedIds } = useBuriedCardIds(settings.scheduler.dayStartHour)
   const [cardGenRequest, setCardGenRequest] = useState<{
     mode: 'document' | 'selection' | 'slash'
     blockIds: string[]
@@ -394,6 +396,7 @@ export function DocumentEditor({
       newReviewMix: settings.scheduler.newReviewMix,
       dayStartHour: settings.scheduler.dayStartHour,
       todayReviewLogs: reviewLogs,
+      buriedCardIds: buriedIds,
       now,
     })
   }, [
@@ -408,6 +411,7 @@ export function DocumentEditor({
     settings.scheduler.newReviewMix,
     settings.scheduler.dayStartHour,
     reviewLogs,
+    buriedIds,
     now,
   ])
 

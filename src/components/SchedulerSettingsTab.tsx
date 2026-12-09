@@ -282,7 +282,7 @@ export function SchedulerSettingsTab({
           />
           <span className="block text-[11px] text-muted-foreground">
             {scheduler.reviewOrder === 'random'
-              ? 'Shuffles cards per study session so review order stays unpredictable.'
+              ? 'Picks due & overdue cards in a random order each study session.'
               : scheduler.reviewOrder === 'due_oldest'
                 ? 'Prioritizes cards that have been overdue the longest.'
                 : 'Starts with shorter-interval cards first.'}

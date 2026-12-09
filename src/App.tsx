@@ -35,6 +35,7 @@ import {
 import { useLiveQuery, useLiveQueryWithStatus } from '@/db/useLiveQuery'
 import { useIsAiConfigured } from '@/lib/ai/config'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
+import { useBuriedCardIds } from '@/lib/buriedCards'
 import { formatHashRoute, parseHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
 import {
@@ -71,6 +72,7 @@ type ActiveView =
   | { kind: 'flashcards'; tab: FlashcardsTab }
   | {
       kind: 'study'
+      sessionId: number
       scopeRemId: string | null
       scopeTag?: string | null
       examPlan?: ExamPlan | null
@@ -87,6 +89,7 @@ type ActiveView =
 export function App() {
   const aiConfigured = useIsAiConfigured()
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
+  const { buriedIds } = useBuriedCardIds(settings.scheduler.dayStartHour)
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -135,6 +138,7 @@ export function App() {
     return { kind: 'editor' }
   })
   const suppressNextHashWriteRef = useRef(false)
+  const studySessionIdRef = useRef(0)
 
   const [allRems, remsLoaded] = useLiveQueryWithStatus<Rem[]>(
     () => db.rems.toArray(),
@@ -267,12 +271,14 @@ export function App() {
         newReviewMix: settings.scheduler.newReviewMix,
         dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
+        buriedCardIds: buriedIds,
       }).length,
     [
       allRems,
       allCards,
       activeExamPlans,
       reviewLogs,
+      buriedIds,
       settings.scheduler.burySiblings,
       settings.scheduler.dailyNewLimit,
       settings.scheduler.dailyReviewLimit,
@@ -426,8 +432,10 @@ export function App() {
     returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
     initialOrder?: ReviewOrder,
   ) {
+    studySessionIdRef.current += 1
     setView({
       kind: 'study',
+      sessionId: studySessionIdRef.current,
       scopeRemId,
       scopeTag: null,
       examPlan: null,
@@ -454,9 +462,12 @@ export function App() {
       newReviewMix: settings.scheduler.newReviewMix,
       dayStartHour: settings.scheduler.dayStartHour,
       todayReviewLogs: reviewLogs,
+      buriedCardIds: buriedIds,
     })
+    studySessionIdRef.current += 1
     setView({
       kind: 'study',
+      sessionId: studySessionIdRef.current,
       scopeRemId: null,
       scopeTag: tag,
       examPlan: null,
@@ -466,8 +477,10 @@ export function App() {
   }
 
   function handleStudyExamPlan(plan: ExamPlan) {
+    studySessionIdRef.current += 1
     setView({
       kind: 'study',
+      sessionId: studySessionIdRef.current,
       scopeRemId: null,
       scopeTag: null,
       examPlan: plan,
@@ -730,6 +743,7 @@ export function App() {
 
         {view.kind === 'study' ? (
           <ReviewView
+            key={view.sessionId}
             allRems={allRems}
             allCards={allCards}
             reviewLogs={reviewLogs}
@@ -772,15 +786,17 @@ export function App() {
             onStartStudy={(scopeRemId, cram = false, order) =>
               handleOpenStudy(scopeRemId, cram, 'flashcards', order)
             }
-            onStudyExamPlan={(plan) =>
+            onStudyExamPlan={(plan) => {
+              studySessionIdRef.current += 1
               setView({
                 kind: 'study',
+                sessionId: studySessionIdRef.current,
                 scopeRemId: null,
                 scopeTag: null,
                 examPlan: plan,
                 returnTo: 'flashcards',
               })
-            }
+            }}
             onOpenQuizForScope={(scopeRemIds) =>
               setView({ kind: 'exam', tab: 'quiz', scopeRemIds })
             }
