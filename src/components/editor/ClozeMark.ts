@@ -38,7 +38,7 @@ export const ClozeMark = Mark.create({
       'span',
       mergeAttributes(HTMLAttributes, {
         class:
-          'inline rounded px-1 py-0.5 mx-0.5 bg-primary/15 text-foreground border border-primary/30 font-medium',
+          'inline rounded px-1 py-0.5 mx-0.5 cloze-mark-default border font-medium',
       }),
       0,
     ]

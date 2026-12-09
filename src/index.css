@@ -23,6 +23,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -31,6 +34,15 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-rating-forgot: var(--rating-forgot);
+  --color-rating-hard: var(--rating-hard);
+  --color-rating-good: var(--rating-good);
+  --color-rating-easy: var(--rating-easy);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono-stack);
 }
 
 :root {
@@ -51,6 +63,9 @@
   --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
+  --success: #047857;
+  --warning: #b45309;
+  --info: #0369a1;
   --border: oklch(0.92 0.004 286.32);
   --input: oklch(0.92 0.004 286.32);
   --ring: oklch(0.705 0.015 286.067);
@@ -59,6 +74,47 @@
   --chart-3: oklch(0.666 0.179 58.318);
   --chart-4: oklch(0.558 0.288 302.321);
   --chart-5: oklch(0.586 0.253 17.585);
+  --sidebar: #fafafa;
+  --sidebar-foreground: oklch(0.141 0.005 285.823);
+  --sidebar-border: oklch(0.92 0.004 286.32);
+  --rating-forgot: #dc2626;
+  --rating-hard: #b45309;
+  --rating-good: #047857;
+  --rating-easy: #0369a1;
+  --cloze-bg: rgba(24, 24, 27, 0.08);
+  --cloze-fg: #18181b;
+  --cloze-border: rgba(24, 24, 27, 0.25);
+  --cloze-revealed-bg: rgba(16, 185, 129, 0.14);
+  --cloze-revealed-fg: #047857;
+  --cloze-revealed-border: rgba(16, 185, 129, 0.35);
+  --hl-yellow-swatch: #fbbf24;
+  --hl-yellow-inline-bg: rgba(252, 211, 77, 0.45);
+  --hl-yellow-inline-fg: #451a03;
+  --hl-yellow-block-bg: rgba(251, 191, 36, 0.14);
+  --hl-red-swatch: #fb7185;
+  --hl-red-inline-bg: rgba(253, 164, 175, 0.45);
+  --hl-red-inline-fg: #4c0519;
+  --hl-red-block-bg: rgba(244, 63, 94, 0.13);
+  --hl-green-swatch: #34d399;
+  --hl-green-inline-bg: rgba(110, 231, 183, 0.45);
+  --hl-green-inline-fg: #022c22;
+  --hl-green-block-bg: rgba(16, 185, 129, 0.13);
+  --hl-blue-swatch: #38bdf8;
+  --hl-blue-inline-bg: rgba(125, 211, 252, 0.45);
+  --hl-blue-inline-fg: #082f49;
+  --hl-blue-block-bg: rgba(14, 165, 233, 0.13);
+  --hl-purple-swatch: #a78bfa;
+  --hl-purple-inline-bg: rgba(196, 181, 253, 0.45);
+  --hl-purple-inline-fg: #2e1065;
+  --hl-purple-block-bg: rgba(139, 92, 246, 0.13);
+  --hl-orange-swatch: #fb923c;
+  --hl-orange-inline-bg: rgba(253, 186, 116, 0.45);
+  --hl-orange-inline-fg: #431407;
+  --hl-orange-block-bg: rgba(249, 115, 22, 0.13);
+  --font-ui: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-editor: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --editor-max-width: 768px;
 }
 
 .dark {
@@ -78,6 +134,9 @@
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
+  --success: #34d399;
+  --warning: #fbbf24;
+  --info: #38bdf8;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.552 0.016 285.938);
@@ -86,14 +145,77 @@
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: #121215;
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --rating-forgot: #f87171;
+  --rating-hard: #fbbf24;
+  --rating-good: #34d399;
+  --rating-easy: #38bdf8;
+  --cloze-bg: rgba(228, 228, 231, 0.12);
+  --cloze-fg: #fafafa;
+  --cloze-border: rgba(228, 228, 231, 0.28);
+  --cloze-revealed-bg: rgba(16, 185, 129, 0.16);
+  --cloze-revealed-fg: #6ee7b7;
+  --cloze-revealed-border: rgba(16, 185, 129, 0.35);
+  --hl-yellow-swatch: #fbbf24;
+  --hl-yellow-inline-bg: rgba(251, 191, 36, 0.25);
+  --hl-yellow-inline-fg: #fde68a;
+  --hl-yellow-block-bg: rgba(251, 191, 36, 0.14);
+  --hl-red-swatch: #fb7185;
+  --hl-red-inline-bg: rgba(244, 63, 94, 0.25);
+  --hl-red-inline-fg: #fecdd3;
+  --hl-red-block-bg: rgba(244, 63, 94, 0.13);
+  --hl-green-swatch: #34d399;
+  --hl-green-inline-bg: rgba(16, 185, 129, 0.25);
+  --hl-green-inline-fg: #a7f3d0;
+  --hl-green-block-bg: rgba(16, 185, 129, 0.13);
+  --hl-blue-swatch: #38bdf8;
+  --hl-blue-inline-bg: rgba(14, 165, 233, 0.25);
+  --hl-blue-inline-fg: #bae6fd;
+  --hl-blue-block-bg: rgba(14, 165, 233, 0.13);
+  --hl-purple-swatch: #a78bfa;
+  --hl-purple-inline-bg: rgba(139, 92, 246, 0.25);
+  --hl-purple-inline-fg: #ddd6fe;
+  --hl-purple-block-bg: rgba(139, 92, 246, 0.13);
+  --hl-orange-swatch: #fb923c;
+  --hl-orange-inline-bg: rgba(249, 115, 22, 0.25);
+  --hl-orange-inline-fg: #fed7aa;
+  --hl-orange-block-bg: rgba(249, 115, 22, 0.13);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 28%, transparent) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-ui, ui-sans-serif, system-ui, sans-serif);
+  }
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 24%, transparent);
+    color: var(--foreground);
   }
   mark {
     background-color: transparent;
@@ -102,6 +224,10 @@
 }
 
 /* Notion-like TipTap Editor Styling */
+.notion-tiptap {
+  font-family: var(--font-editor, var(--font-ui, ui-sans-serif, system-ui, sans-serif));
+}
+
 .notion-tiptap .ProseMirror {
   outline: none;
   min-height: 220px;
@@ -120,8 +246,8 @@
 
 /* Density presets driving editor typography and gutter first-line alignment */
 [data-editor-density="compact"] {
-  --rem-p-font-size: 14px;
-  --rem-p-line-height: 1.55;
+  --rem-p-font-size: var(--theme-p-font-size, 14px);
+  --rem-p-line-height: var(--theme-p-line-height, 1.55);
   --rem-h1-font-size: 1.35rem;
   --rem-h1-pt: 5px;
   --rem-h2-font-size: 1.15rem;
@@ -131,8 +257,8 @@
 }
 
 [data-editor-density="comfortable"] {
-  --rem-p-font-size: 15px;
-  --rem-p-line-height: 1.65;
+  --rem-p-font-size: var(--theme-p-font-size, 15px);
+  --rem-p-line-height: var(--theme-p-line-height, 1.65);
   --rem-h1-font-size: 1.5rem;
   --rem-h1-pt: 6px;
   --rem-h2-font-size: 1.25rem;
@@ -142,8 +268,8 @@
 }
 
 [data-editor-density="large"] {
-  --rem-p-font-size: 17px;
-  --rem-p-line-height: 1.7;
+  --rem-p-font-size: var(--theme-p-font-size, 17px);
+  --rem-p-line-height: var(--theme-p-line-height, 1.7);
   --rem-h1-font-size: 1.75rem;
   --rem-h1-pt: 6px;
   --rem-h2-font-size: 1.4rem;
@@ -207,7 +333,7 @@
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   padding: 0.65rem 0.85rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono-stack, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 0.82rem;
   line-height: 1.55;
   overflow-x: auto;
@@ -322,39 +448,121 @@
 
 /* Whole-block background highlight colors (clean Notion-style wash, no border, single layer) */
 .notion-tiptap [data-rem-block][data-highlight-color="yellow"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(251 191 36 / 0.14);
+  background-color: var(--hl-yellow-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
 }
 
 .notion-tiptap [data-rem-block][data-highlight-color="red"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(244 63 94 / 0.13);
+  background-color: var(--hl-red-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
 }
 
 .notion-tiptap [data-rem-block][data-highlight-color="green"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(16 185 129 / 0.13);
+  background-color: var(--hl-green-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
 }
 
 .notion-tiptap [data-rem-block][data-highlight-color="blue"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(14 165 233 / 0.13);
+  background-color: var(--hl-blue-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
 }
 
 .notion-tiptap [data-rem-block][data-highlight-color="purple"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(139 92 246 / 0.13);
+  background-color: var(--hl-purple-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
 }
 
 .notion-tiptap [data-rem-block][data-highlight-color="orange"] > .rem-row-wrap > .rem-node-content > [data-node-view-content-react] > :first-child:not([data-rem-group]) {
-  background-color: rgb(249 115 22 / 0.13);
+  background-color: var(--hl-orange-block-bg);
   border-radius: 0.375rem;
   padding: 2px 8px;
+}
+
+/* Theme-driven highlight swatches, inline highlights & bullet highlights */
+.hl-swatch-yellow { background-color: var(--hl-yellow-swatch); }
+.hl-swatch-red { background-color: var(--hl-red-swatch); }
+.hl-swatch-green { background-color: var(--hl-green-swatch); }
+.hl-swatch-blue { background-color: var(--hl-blue-swatch); }
+.hl-swatch-purple { background-color: var(--hl-purple-swatch); }
+.hl-swatch-orange { background-color: var(--hl-orange-swatch); }
+
+.hl-inline-yellow { background-color: var(--hl-yellow-inline-bg); color: var(--hl-yellow-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+.hl-inline-red { background-color: var(--hl-red-inline-bg); color: var(--hl-red-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+.hl-inline-green { background-color: var(--hl-green-inline-bg); color: var(--hl-green-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+.hl-inline-blue { background-color: var(--hl-blue-inline-bg); color: var(--hl-blue-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+.hl-inline-purple { background-color: var(--hl-purple-inline-bg); color: var(--hl-purple-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+.hl-inline-orange { background-color: var(--hl-orange-inline-bg); color: var(--hl-orange-inline-fg); border-radius: 0.25rem; padding: 0.125rem 0.25rem; box-decoration-break: clone; }
+
+.hl-bullet-yellow { background-color: var(--hl-yellow-block-bg); }
+.hl-bullet-red { background-color: var(--hl-red-block-bg); }
+.hl-bullet-green { background-color: var(--hl-green-block-bg); }
+.hl-bullet-blue { background-color: var(--hl-blue-block-bg); }
+.hl-bullet-purple { background-color: var(--hl-purple-block-bg); }
+.hl-bullet-orange { background-color: var(--hl-orange-block-bg); }
+
+/* Theme-driven default cloze pills */
+.cloze-mark-default {
+  background-color: var(--cloze-bg);
+  color: var(--cloze-fg);
+  border-color: var(--cloze-border);
+}
+
+.cloze-slot-hidden-default {
+  background-color: var(--cloze-bg);
+  color: var(--cloze-fg);
+  border-color: var(--cloze-border);
+}
+
+.cloze-slot-revealed-default {
+  background-color: var(--cloze-revealed-bg);
+  color: var(--cloze-revealed-fg);
+  border-color: var(--cloze-revealed-border);
+}
+
+/* Theme-driven flashcard rating buttons */
+.rating-btn-forgot {
+  border-color: color-mix(in oklab, var(--rating-forgot) 50%, transparent);
+}
+.rating-btn-forgot:hover {
+  border-color: color-mix(in oklab, var(--rating-forgot) 85%, transparent);
+}
+.rating-label-forgot {
+  color: var(--rating-forgot);
+}
+
+.rating-btn-hard {
+  border-color: color-mix(in oklab, var(--rating-hard) 50%, transparent);
+}
+.rating-btn-hard:hover {
+  border-color: color-mix(in oklab, var(--rating-hard) 85%, transparent);
+}
+.rating-label-hard {
+  color: var(--rating-hard);
+}
+
+.rating-btn-good {
+  border-color: color-mix(in oklab, var(--rating-good) 50%, transparent);
+}
+.rating-btn-good:hover {
+  border-color: color-mix(in oklab, var(--rating-good) 85%, transparent);
+}
+.rating-label-good {
+  color: var(--rating-good);
+}
+
+.rating-btn-easy {
+  border-color: color-mix(in oklab, var(--rating-easy) 50%, transparent);
+}
+.rating-btn-easy:hover {
+  border-color: color-mix(in oklab, var(--rating-easy) 85%, transparent);
+}
+.rating-label-easy {
+  color: var(--rating-easy);
 }
 
 /* Practice screen subtle entry / exit transitions */
@@ -595,4 +803,26 @@
 
 .katex-display {
   margin: 0.25rem 0;
+}
+
+/* Theme-driven activity heatmap scale */
+.heatmap-cell-0 {
+  fill: color-mix(in oklab, var(--muted) 75%, transparent);
+  stroke: color-mix(in oklab, var(--border) 80%, transparent);
+}
+.heatmap-cell-1 {
+  fill: color-mix(in oklab, var(--success) 26%, var(--muted));
+  stroke: color-mix(in oklab, var(--success) 35%, transparent);
+}
+.heatmap-cell-2 {
+  fill: color-mix(in oklab, var(--success) 52%, var(--muted));
+  stroke: color-mix(in oklab, var(--success) 45%, transparent);
+}
+.heatmap-cell-3 {
+  fill: color-mix(in oklab, var(--success) 78%, var(--muted));
+  stroke: color-mix(in oklab, var(--success) 55%, transparent);
+}
+.heatmap-cell-4 {
+  fill: var(--success);
+  stroke: color-mix(in oklab, var(--success) 70%, var(--foreground));
 }

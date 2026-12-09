@@ -57,7 +57,8 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import type { RemColor } from '@/types/domain'
+import { buildBreadcrumbs } from '@/lib/tree'
+import type { Rem, RemColor } from '@/types/domain'
 
 export interface RemColorConfig {
   id: RemColor
@@ -66,6 +67,16 @@ export interface RemColorConfig {
   folderFillClass: string
   badgeBgClass: string
   swatchClass: string
+  pillClass: string
+  dashedPillClass: string
+  stepBadgeClass: string
+  leftBorderClass: string
+  checkedRowClass: string
+  checkedRowBgClass: string
+  checkedBoxClass: string
+  checkedBarClass: string
+  occlusionRevealClass: string
+  occlusionLabelClass: string
 }
 
 export const REM_COLOR_OPTIONS: RemColorConfig[] = [
@@ -77,6 +88,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-slate-500/12 border-slate-500/25 hover:bg-slate-500/20',
     swatchClass: 'bg-slate-500',
+    pillClass:
+      'border-slate-500/35 bg-slate-500/10 dark:bg-slate-400/15 text-slate-700 dark:text-slate-200',
+    dashedPillClass:
+      'border-slate-500/45 bg-slate-500/8 dark:bg-slate-400/12 text-slate-700 dark:text-slate-300',
+    stepBadgeClass:
+      'bg-slate-500/15 dark:bg-slate-400/20 text-slate-700 dark:text-slate-200',
+    leftBorderClass: 'border-slate-500/35 dark:border-slate-400/35',
+    checkedRowClass: 'bg-slate-500/12 text-slate-700 dark:text-slate-200',
+    checkedRowBgClass: 'bg-slate-500/12',
+    checkedBoxClass: 'border-slate-500 bg-slate-500 text-white',
+    checkedBarClass: 'bg-slate-500/35',
+    occlusionRevealClass: 'border-slate-500 bg-slate-500/15',
+    occlusionLabelClass: 'bg-slate-600/90 text-white',
   },
   {
     id: 'red',
@@ -85,6 +109,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-red-500/20 dark:fill-red-400/20',
     badgeBgClass: 'bg-red-500/12 border-red-500/25 hover:bg-red-500/20',
     swatchClass: 'bg-red-500',
+    pillClass:
+      'border-red-500/30 bg-red-500/10 dark:bg-red-500/15 text-red-700 dark:text-red-300',
+    dashedPillClass:
+      'border-red-500/45 bg-red-500/8 dark:bg-red-500/10 text-red-700 dark:text-red-300',
+    stepBadgeClass:
+      'bg-red-500/12 dark:bg-red-500/20 text-red-700 dark:text-red-300',
+    leftBorderClass: 'border-red-500/35 dark:border-red-400/35',
+    checkedRowClass: 'bg-red-500/10 text-red-700 dark:text-red-300',
+    checkedRowBgClass: 'bg-red-500/10',
+    checkedBoxClass: 'border-red-500 bg-red-500 text-white',
+    checkedBarClass: 'bg-red-500/35',
+    occlusionRevealClass: 'border-red-500 bg-red-500/15',
+    occlusionLabelClass: 'bg-red-600/90 text-white',
   },
   {
     id: 'orange',
@@ -94,6 +131,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-orange-500/12 border-orange-500/25 hover:bg-orange-500/20',
     swatchClass: 'bg-orange-500',
+    pillClass:
+      'border-orange-500/30 bg-orange-500/10 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300',
+    dashedPillClass:
+      'border-orange-500/45 bg-orange-500/8 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300',
+    stepBadgeClass:
+      'bg-orange-500/12 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300',
+    leftBorderClass: 'border-orange-500/35 dark:border-orange-400/35',
+    checkedRowClass: 'bg-orange-500/10 text-orange-700 dark:text-orange-300',
+    checkedRowBgClass: 'bg-orange-500/10',
+    checkedBoxClass: 'border-orange-500 bg-orange-500 text-white',
+    checkedBarClass: 'bg-orange-500/35',
+    occlusionRevealClass: 'border-orange-500 bg-orange-500/15',
+    occlusionLabelClass: 'bg-orange-600/90 text-white',
   },
   {
     id: 'amber',
@@ -103,6 +153,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-amber-500/12 border-amber-500/25 hover:bg-amber-500/20',
     swatchClass: 'bg-amber-500',
+    pillClass:
+      'border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    dashedPillClass:
+      'border-amber-500/45 bg-amber-500/8 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    stepBadgeClass:
+      'bg-amber-500/12 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300',
+    leftBorderClass: 'border-amber-500/35 dark:border-amber-400/35',
+    checkedRowClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    checkedRowBgClass: 'bg-amber-500/10',
+    checkedBoxClass: 'border-amber-500 bg-amber-500 text-white',
+    checkedBarClass: 'bg-amber-500/35',
+    occlusionRevealClass: 'border-amber-500 bg-amber-500/15',
+    occlusionLabelClass: 'bg-amber-600/90 text-white',
   },
   {
     id: 'emerald',
@@ -112,6 +175,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-emerald-500/12 border-emerald-500/25 hover:bg-emerald-500/20',
     swatchClass: 'bg-emerald-500',
+    pillClass:
+      'border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+    dashedPillClass:
+      'border-emerald-500/45 bg-emerald-500/8 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    stepBadgeClass:
+      'bg-emerald-500/12 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
+    leftBorderClass: 'border-emerald-500/35 dark:border-emerald-400/35',
+    checkedRowClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    checkedRowBgClass: 'bg-emerald-500/10',
+    checkedBoxClass: 'border-emerald-500 bg-emerald-500 text-white',
+    checkedBarClass: 'bg-emerald-500/35',
+    occlusionRevealClass: 'border-emerald-500 bg-emerald-500/15',
+    occlusionLabelClass: 'bg-emerald-600/90 text-white',
   },
   {
     id: 'teal',
@@ -120,6 +196,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-teal-500/20 dark:fill-teal-400/20',
     badgeBgClass: 'bg-teal-500/12 border-teal-500/25 hover:bg-teal-500/20',
     swatchClass: 'bg-teal-500',
+    pillClass:
+      'border-teal-500/30 bg-teal-500/10 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300',
+    dashedPillClass:
+      'border-teal-500/45 bg-teal-500/8 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300',
+    stepBadgeClass:
+      'bg-teal-500/12 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300',
+    leftBorderClass: 'border-teal-500/35 dark:border-teal-400/35',
+    checkedRowClass: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+    checkedRowBgClass: 'bg-teal-500/10',
+    checkedBoxClass: 'border-teal-500 bg-teal-500 text-white',
+    checkedBarClass: 'bg-teal-500/35',
+    occlusionRevealClass: 'border-teal-500 bg-teal-500/15',
+    occlusionLabelClass: 'bg-teal-600/90 text-white',
   },
   {
     id: 'sky',
@@ -128,6 +217,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-sky-500/20 dark:fill-sky-400/20',
     badgeBgClass: 'bg-sky-500/12 border-sky-500/25 hover:bg-sky-500/20',
     swatchClass: 'bg-sky-500',
+    pillClass:
+      'border-sky-500/30 bg-sky-500/10 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300',
+    dashedPillClass:
+      'border-sky-500/45 bg-sky-500/8 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    stepBadgeClass:
+      'bg-sky-500/12 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300',
+    leftBorderClass: 'border-sky-500/35 dark:border-sky-400/35',
+    checkedRowClass: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    checkedRowBgClass: 'bg-sky-500/10',
+    checkedBoxClass: 'border-sky-500 bg-sky-500 text-white',
+    checkedBarClass: 'bg-sky-500/35',
+    occlusionRevealClass: 'border-sky-500 bg-sky-500/15',
+    occlusionLabelClass: 'bg-sky-600/90 text-white',
   },
   {
     id: 'blue',
@@ -136,6 +238,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-blue-500/20 dark:fill-blue-400/20',
     badgeBgClass: 'bg-blue-500/12 border-blue-500/25 hover:bg-blue-500/20',
     swatchClass: 'bg-blue-500',
+    pillClass:
+      'border-blue-500/30 bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300',
+    dashedPillClass:
+      'border-blue-500/45 bg-blue-500/8 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300',
+    stepBadgeClass:
+      'bg-blue-500/12 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300',
+    leftBorderClass: 'border-blue-500/35 dark:border-blue-400/35',
+    checkedRowClass: 'bg-blue-500/10 text-blue-700 dark:text-blue-300',
+    checkedRowBgClass: 'bg-blue-500/10',
+    checkedBoxClass: 'border-blue-500 bg-blue-500 text-white',
+    checkedBarClass: 'bg-blue-500/35',
+    occlusionRevealClass: 'border-blue-500 bg-blue-500/15',
+    occlusionLabelClass: 'bg-blue-600/90 text-white',
   },
   {
     id: 'indigo',
@@ -145,6 +260,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-indigo-500/12 border-indigo-500/25 hover:bg-indigo-500/20',
     swatchClass: 'bg-indigo-500',
+    pillClass:
+      'border-indigo-500/30 bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+    dashedPillClass:
+      'border-indigo-500/45 bg-indigo-500/8 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
+    stepBadgeClass:
+      'bg-indigo-500/12 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300',
+    leftBorderClass: 'border-indigo-500/35 dark:border-indigo-400/35',
+    checkedRowClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
+    checkedRowBgClass: 'bg-indigo-500/10',
+    checkedBoxClass: 'border-indigo-500 bg-indigo-500 text-white',
+    checkedBarClass: 'bg-indigo-500/35',
+    occlusionRevealClass: 'border-indigo-500 bg-indigo-500/15',
+    occlusionLabelClass: 'bg-indigo-600/90 text-white',
   },
   {
     id: 'purple',
@@ -154,6 +282,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     badgeBgClass:
       'bg-purple-500/12 border-purple-500/25 hover:bg-purple-500/20',
     swatchClass: 'bg-purple-500',
+    pillClass:
+      'border-purple-500/30 bg-purple-500/10 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300',
+    dashedPillClass:
+      'border-purple-500/45 bg-purple-500/8 dark:bg-purple-500/10 text-purple-700 dark:text-purple-300',
+    stepBadgeClass:
+      'bg-purple-500/12 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300',
+    leftBorderClass: 'border-purple-500/35 dark:border-purple-400/35',
+    checkedRowClass: 'bg-purple-500/10 text-purple-700 dark:text-purple-300',
+    checkedRowBgClass: 'bg-purple-500/10',
+    checkedBoxClass: 'border-purple-500 bg-purple-500 text-white',
+    checkedBarClass: 'bg-purple-500/35',
+    occlusionRevealClass: 'border-purple-500 bg-purple-500/15',
+    occlusionLabelClass: 'bg-purple-600/90 text-white',
   },
   {
     id: 'pink',
@@ -162,6 +303,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-pink-500/20 dark:fill-pink-400/20',
     badgeBgClass: 'bg-pink-500/12 border-pink-500/25 hover:bg-pink-500/20',
     swatchClass: 'bg-pink-500',
+    pillClass:
+      'border-pink-500/30 bg-pink-500/10 dark:bg-pink-500/15 text-pink-700 dark:text-pink-300',
+    dashedPillClass:
+      'border-pink-500/45 bg-pink-500/8 dark:bg-pink-500/10 text-pink-700 dark:text-pink-300',
+    stepBadgeClass:
+      'bg-pink-500/12 dark:bg-pink-500/20 text-pink-700 dark:text-pink-300',
+    leftBorderClass: 'border-pink-500/35 dark:border-pink-400/35',
+    checkedRowClass: 'bg-pink-500/10 text-pink-700 dark:text-pink-300',
+    checkedRowBgClass: 'bg-pink-500/10',
+    checkedBoxClass: 'border-pink-500 bg-pink-500 text-white',
+    checkedBarClass: 'bg-pink-500/35',
+    occlusionRevealClass: 'border-pink-500 bg-pink-500/15',
+    occlusionLabelClass: 'bg-pink-600/90 text-white',
   },
   {
     id: 'rose',
@@ -170,6 +324,19 @@ export const REM_COLOR_OPTIONS: RemColorConfig[] = [
     folderFillClass: 'fill-rose-500/20 dark:fill-rose-400/20',
     badgeBgClass: 'bg-rose-500/12 border-rose-500/25 hover:bg-rose-500/20',
     swatchClass: 'bg-rose-500',
+    pillClass:
+      'border-rose-500/30 bg-rose-500/10 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300',
+    dashedPillClass:
+      'border-rose-500/45 bg-rose-500/8 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300',
+    stepBadgeClass:
+      'bg-rose-500/12 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300',
+    leftBorderClass: 'border-rose-500/35 dark:border-rose-400/35',
+    checkedRowClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-300',
+    checkedRowBgClass: 'bg-rose-500/10',
+    checkedBoxClass: 'border-rose-500 bg-rose-500 text-white',
+    checkedBarClass: 'bg-rose-500/35',
+    occlusionRevealClass: 'border-rose-500 bg-rose-500/15',
+    occlusionLabelClass: 'bg-rose-600/90 text-white',
   },
 ]
 
@@ -665,6 +832,32 @@ export function isValidRemColor(value: unknown): value is RemColor {
 export function getRemColorConfig(color?: string | null): RemColorConfig | null {
   if (!color || typeof color !== 'string') return null
   return COLOR_MAP.get(color as RemColor) ?? null
+}
+
+/**
+ * Resolves the effective note color from a breadcrumb trail (root -> leaf),
+ * preferring the closest ancestor/note with a valid `iconColor`.
+ */
+export function resolveNoteColorFromTrail(
+  trail: ReadonlyArray<Pick<Rem, 'iconColor'>>,
+): RemColor | null {
+  for (let i = trail.length - 1; i >= 0; i--) {
+    const color = trail[i]?.iconColor
+    if (isValidRemColor(color)) return color
+  }
+  return null
+}
+
+/**
+ * Resolves the effective note color for a Rem (e.g. a card's bullet, document,
+ * or folder), inheriting from its owning document or parent folder when unset.
+ */
+export function resolveRemNoteColor(
+  allRems: Rem[],
+  remId: string | null,
+): RemColor | null {
+  if (!remId) return null
+  return resolveNoteColorFromTrail(buildBreadcrumbs(allRems, remId))
 }
 
 export function isValidRemIconId(value: unknown): value is RemIconId {

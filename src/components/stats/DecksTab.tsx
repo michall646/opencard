@@ -287,9 +287,9 @@ export function DecksTab({
                               className={cn(
                                 'text-xs tabular-nums whitespace-nowrap w-20 text-right',
                                 knownPct >= 80
-                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  ? 'text-success'
                                   : knownPct >= 50
-                                    ? 'text-amber-600 dark:text-amber-400'
+                                    ? 'text-warning'
                                     : 'text-muted-foreground',
                               )}
                               title="Composite knowledge score"

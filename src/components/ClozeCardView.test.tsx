@@ -130,4 +130,68 @@ describe('ClozeCardView (#42)', () => {
       root.unmount()
     })
   })
+
+  it('syncs hidden and revealed cloze pills to accentColor and falls back to defaults when omitted', () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const source = 'PyTorch builds its graph {{c1::on the fly}}.'
+
+    act(() => {
+      root.render(
+        <ClozeCardView
+          sourceText={source}
+          prompt="PyTorch builds its graph [...]."
+          answer="on the fly"
+          clozeIndex={1}
+          revealed={false}
+          accentColor="purple"
+        />,
+      )
+    })
+
+    const hiddenPurple = container.querySelector('[data-cloze-slot="hidden"]')
+    expect(hiddenPurple?.getAttribute('data-accent-color')).toBe('purple')
+    expect(hiddenPurple?.className).toContain('border-purple-500/45')
+    expect(hiddenPurple?.className).toContain('text-purple-700')
+
+    act(() => {
+      root.render(
+        <ClozeCardView
+          sourceText={source}
+          prompt="PyTorch builds its graph [...]."
+          answer="on the fly"
+          clozeIndex={1}
+          revealed={true}
+          accentColor="sky"
+        />,
+      )
+    })
+
+    const revealedSky = container.querySelector('[data-cloze-slot="revealed"]')
+    expect(revealedSky?.getAttribute('data-accent-color')).toBe('sky')
+    expect(revealedSky?.className).toContain('border-sky-500/30')
+    expect(revealedSky?.className).toContain('text-sky-700')
+
+    act(() => {
+      root.render(
+        <ClozeCardView
+          sourceText={source}
+          prompt="PyTorch builds its graph [...]."
+          answer="on the fly"
+          clozeIndex={1}
+          revealed={true}
+          accentColor={null}
+        />,
+      )
+    })
+
+    const revealedDefault = container.querySelector('[data-cloze-slot="revealed"]')
+    expect(revealedDefault?.getAttribute('data-accent-color')).toBeNull()
+    expect(revealedDefault?.className).toContain('cloze-slot-revealed-default')
+
+    act(() => {
+      root.unmount()
+    })
+  })
 })

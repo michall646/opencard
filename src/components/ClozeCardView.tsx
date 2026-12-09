@@ -5,7 +5,9 @@ import {
   buildClozeSegmentsFromPromptAnswer,
 } from '@/lib/cardParser'
 import { stripBlockPrefix } from '@/lib/markdownParser'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import { cn } from '@/lib/utils'
+import type { RemColor } from '@/types/domain'
 
 interface ClozeCardViewProps {
   sourceText?: string | null
@@ -14,6 +16,7 @@ interface ClozeCardViewProps {
   clozeIndex?: number | null
   revealed: boolean
   compact?: boolean
+  accentColor?: RemColor | null
   className?: string
 }
 
@@ -24,8 +27,10 @@ export function ClozeCardView({
   clozeIndex = 1,
   revealed,
   compact = false,
+  accentColor = null,
   className,
 }: ClozeCardViewProps) {
+  const colorCfg = getRemColorConfig(accentColor)
   const { segments, slotCount } = useMemo(() => {
     const targetIdx = clozeIndex ?? 1
     let resolved = sourceText
@@ -61,7 +66,11 @@ export function ClozeCardView({
               data-cloze-slot="hidden"
               data-cloze-index={seg.clozeIndex}
               data-cloze-hint={seg.hint ?? undefined}
-              className="inline-flex items-baseline gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 px-1.5 py-0.5 mx-0.5 text-[0.9em] font-normal text-primary/90 select-none align-baseline"
+              data-accent-color={colorCfg?.id}
+              className={cn(
+                'inline-flex items-baseline gap-1 rounded-md border border-dashed px-1.5 py-0.5 mx-0.5 text-[0.9em] font-normal select-none align-baseline',
+                colorCfg?.dashedPillClass ?? 'cloze-slot-hidden-default',
+              )}
             >
               {seg.hint ? (
                 <span className="italic">{seg.hint}</span>
@@ -87,8 +96,12 @@ export function ClozeCardView({
             key={`slot-${seg.slotIndex}`}
             data-cloze-slot="revealed"
             data-cloze-index={seg.clozeIndex}
+            data-accent-color={colorCfg?.id}
             title={slotCount > 1 ? `Cloze c${seg.clozeIndex}` : undefined}
-            className="inline rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 px-1.5 py-0.5 mx-0.5 font-normal text-emerald-700 dark:text-emerald-300 study-cloze-reveal"
+            className={cn(
+              'inline rounded-md border px-1.5 py-0.5 mx-0.5 font-normal study-cloze-reveal',
+              colorCfg?.pillClass ?? 'cloze-slot-revealed-default',
+            )}
           >
             <FormattedText
               text={seg.answer}

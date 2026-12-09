@@ -137,4 +137,64 @@ describe('StructuredCardList enhanced UX (#42)', () => {
       root.unmount()
     })
   })
+
+  it('syncs ordered step badge, top-level bullet dot, and self-check state to accentColor', () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(
+        <StructuredCardList
+          items={SAMPLE_ITEMS.slice(0, 4)}
+          fallbackText=""
+          variant="ordered_list"
+          revealedStepCount={1}
+          accentColor="purple"
+        />,
+      )
+    })
+
+    const stepBadge = container.querySelector('[data-revealed-step="1"] span')
+    expect(stepBadge?.className).toContain('bg-purple-500/12')
+    expect(stepBadge?.className).toContain('text-purple-700')
+
+    act(() => {
+      root.render(
+        <StructuredCardList
+          items={SAMPLE_ITEMS.slice(0, 4)}
+          fallbackText=""
+          variant="multiline"
+          accentColor="purple"
+        />,
+      )
+    })
+
+    const topBullet = container.querySelector('[data-bullet-depth="0"]')
+    expect(topBullet?.className).toContain('bg-purple-500')
+
+    act(() => {
+      root.render(
+        <StructuredCardList
+          items={SAMPLE_ITEMS.slice(0, 4)}
+          fallbackText=""
+          variant="list"
+          hiddenPreview
+          checkable
+          accentColor="sky"
+        />,
+      )
+    })
+
+    const checkBtn = container.querySelector('[data-check-item="i1"]') as HTMLButtonElement
+    act(() => {
+      checkBtn.click()
+    })
+    expect(checkBtn.className).toContain('bg-sky-500/10')
+    expect(checkBtn.className).toContain('text-sky-700')
+
+    act(() => {
+      root.unmount()
+    })
+  })
 })

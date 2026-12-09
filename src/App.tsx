@@ -40,13 +40,26 @@ import { t } from '@/lib/i18n'
 import {
   applyOutlinerIndentCssVars,
   loadAppSettings,
-  resolveIsDark,
   saveAppSettings,
   type AppSettings,
   type ReviewOrder,
 } from '@/lib/settingsStore'
 import { getTopLevelTrashedRems } from '@/lib/sidebarTree'
 import { useAutoSync } from '@/lib/sync/useAutoSync'
+import { BUILTIN_THEMES } from '@/lib/theme/presets'
+import {
+  applyThemeToDocument,
+  clearUrlSafeModeParam,
+  isUrlSafeModeActive,
+  resolveActiveTheme,
+  resolveEffectiveAppearanceLayout,
+} from '@/lib/theme/themeEngine'
+import {
+  loadAllCssSnippetRecords,
+  loadAllCustomThemeRecords,
+  subscribeThemeStoreChange,
+} from '@/lib/theme/themeStore'
+import type { ThemeDefinition } from '@/lib/theme/types'
 import { usePomodoro } from '@/lib/usePomodoro'
 import { cn } from '@/lib/utils'
 import type { Card, Exam, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
@@ -74,6 +87,18 @@ type ActiveView =
 export function App() {
   const aiConfigured = useIsAiConfigured()
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true,
+  )
+  const [customThemeRecords, setCustomThemeRecords] = useState(
+    loadAllCustomThemeRecords,
+  )
+  const [cssSnippetRecords, setCssSnippetRecords] = useState(
+    loadAllCssSnippetRecords,
+  )
+  const [urlSafeMode, setUrlSafeMode] = useState(() => isUrlSafeModeActive())
   const [teachBackScope, setTeachBackScope] = useState<TeachBackScope | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
@@ -176,6 +201,8 @@ export function App() {
     examPlans,
     reviewLogs,
     pomoLogs,
+    customThemes: customThemeRecords,
+    cssSnippets: cssSnippetRecords,
   })
 
   const activeExamPlans = useMemo(
@@ -255,15 +282,64 @@ export function App() {
     ],
   )
 
-  const isDark = resolveIsDark(settings.appearance.theme)
+  const activeCustomThemes = useMemo(
+    () => customThemeRecords.filter((t) => t.deletedAt === null),
+    [customThemeRecords],
+  )
+  const activeCssSnippets = useMemo(
+    () => cssSnippetRecords.filter((s) => s.deletedAt === null),
+    [cssSnippetRecords],
+  )
+  const allAvailableThemes = useMemo(
+    () => [...BUILTIN_THEMES, ...activeCustomThemes],
+    [activeCustomThemes],
+  )
+
+  const { theme: activeTheme, isDark } = useMemo(
+    () =>
+      resolveActiveTheme(
+        settings.appearance,
+        activeCustomThemes,
+        systemPrefersDark,
+      ),
+    [settings.appearance, activeCustomThemes, systemPrefersDark],
+  )
+  const effectiveDensity = useMemo(
+    () =>
+      resolveEffectiveAppearanceLayout(activeTheme, settings.appearance).density,
+    [activeTheme, settings.appearance],
+  )
   const isStudyMode = view.kind === 'study'
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent) => {
+      setSystemPrefersDark(e.matches)
+    }
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    return subscribeThemeStoreChange(() => {
+      setCustomThemeRecords(loadAllCustomThemeRecords())
+      setCssSnippetRecords(loadAllCssSnippetRecords())
+    })
+  }, [])
+
+  useEffect(() => {
     saveAppSettings(settings)
-    document.documentElement.classList.toggle('dark', isDark)
     document.documentElement.lang = settings.language
     applyOutlinerIndentCssVars(settings.appearance.indentWidth)
-  }, [settings, isDark])
+    applyThemeToDocument({
+      appearance: settings.appearance,
+      customThemes: customThemeRecords,
+      cssSnippets: cssSnippetRecords,
+      systemPrefersDark,
+      urlSafeMode,
+    })
+  }, [settings, customThemeRecords, cssSnippetRecords, systemPrefersDark, urlSafeMode])
 
   const handleRunSync = useCallback(
     () => runSync({ manual: true }),
@@ -433,9 +509,27 @@ export function App() {
       ...prev,
       appearance: {
         ...prev.appearance,
-        theme: resolveIsDark(prev.appearance.theme) ? 'light' : 'dark',
+        theme: isDark ? 'light' : 'dark',
       },
     }))
+  }
+
+  function handleSelectTheme(theme: ThemeDefinition) {
+    setSettings((prev) => ({
+      ...prev,
+      appearance: {
+        ...prev.appearance,
+        theme: theme.colorScheme,
+        ...(theme.colorScheme === 'dark'
+          ? { darkThemeId: theme.id }
+          : { lightThemeId: theme.id }),
+      },
+    }))
+  }
+
+  function handleExitUrlSafeMode() {
+    clearUrlSafeModeParam()
+    setUrlSafeMode(false)
   }
 
   return (
@@ -512,6 +606,31 @@ export function App() {
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
+        {urlSafeMode && (
+          <div className="bg-warning/15 border-b border-warning/30 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span className="font-medium">
+              Safe Mode active: custom CSS snippets are paused.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSettingsState({ open: true, tab: 'appearance' })
+                }
+                className="underline underline-offset-2 font-medium cursor-pointer"
+              >
+                Open Appearance
+              </button>
+              <button
+                type="button"
+                onClick={handleExitUrlSafeMode}
+                className="rounded border border-warning/40 px-2 py-0.5 font-medium hover:bg-warning/20 cursor-pointer"
+              >
+                Exit Safe Mode
+              </button>
+            </div>
+          </div>
+        )}
         <header
           className={cn(
             'h-12 border-b px-3 sm:px-4 flex items-center justify-between shrink-0',
@@ -722,6 +841,7 @@ export function App() {
             reviewLogs={reviewLogs}
             pomoLogs={pomoLogs}
             settings={settings}
+            effectiveDensity={effectiveDensity}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
             onStudyScope={(remId, cram = false, order) =>
@@ -751,6 +871,9 @@ export function App() {
         initialQuery={searchState.initialQuery}
         dark={isDark}
         onToggleTheme={toggleThemeQuick}
+        themes={allAvailableThemes}
+        activeThemeId={activeTheme.id}
+        onSelectTheme={handleSelectTheme}
         onSelectRem={handleSelectRem}
         onOpenFlashcards={() => handleOpenFlashcards('overview')}
         onOpenExams={() => handleOpenFlashcards('exams')}
@@ -789,6 +912,11 @@ export function App() {
           onRunSync={handleRunSync}
           onResetComplete={(newDocId) => handleSelectRem(newDocId)}
           onSelectRem={(id) => handleSelectRem(id)}
+          customThemes={activeCustomThemes}
+          cssSnippets={activeCssSnippets}
+          systemPrefersDark={systemPrefersDark}
+          urlSafeMode={urlSafeMode}
+          onExitUrlSafeMode={handleExitUrlSafeMode}
         />
       )}
 

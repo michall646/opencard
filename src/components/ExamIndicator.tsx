@@ -77,7 +77,7 @@ export function ExamIndicator({
         <CalendarClock
           className={cn(
             'size-3.5 shrink-0',
-            urgent ? 'text-destructive' : 'text-amber-500/90',
+            urgent ? 'text-destructive' : 'text-warning/90',
           )}
         />
         <span

@@ -2,12 +2,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Rem } from '@/types/domain'
 import {
+  REM_COLOR_OPTIONS,
   REM_ICON_OPTIONS,
   filterRemIcons,
   getRemColorConfig,
   getRemIconOption,
   isValidRemColor,
   isValidRemIconId,
+  resolveNoteColorFromTrail,
+  resolveRemNoteColor,
 } from '@/lib/remAppearance'
 import { exportWorkspaceToJson } from '@/lib/exportWorkspace'
 import { importJsonBackup } from '@/lib/importWorkspace'
@@ -212,5 +215,84 @@ describe('rem appearance (#44)', () => {
     expect(remStore.get('folder-ok')?.icon).toBeUndefined()
     expect(remStore.get('folder-bad-icon')?.icon).toBeNull()
     expect(remStore.get('folder-bad-icon')?.iconColor).toBeNull()
+  })
+
+  it('defines all practice color tokens for every REM_COLOR_OPTIONS entry', () => {
+    for (const cfg of REM_COLOR_OPTIONS) {
+      expect(cfg.pillClass.length).toBeGreaterThan(0)
+      expect(cfg.dashedPillClass.length).toBeGreaterThan(0)
+      expect(cfg.stepBadgeClass.length).toBeGreaterThan(0)
+      expect(cfg.leftBorderClass.length).toBeGreaterThan(0)
+      expect(cfg.checkedRowClass.length).toBeGreaterThan(0)
+      expect(cfg.checkedRowBgClass.length).toBeGreaterThan(0)
+      expect(cfg.checkedBoxClass.length).toBeGreaterThan(0)
+      expect(cfg.checkedBarClass.length).toBeGreaterThan(0)
+      expect(cfg.occlusionRevealClass.length).toBeGreaterThan(0)
+      expect(cfg.occlusionLabelClass.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('resolves note color preferring document color over folder color and inheriting when unset', () => {
+    const folder = makeRem({
+      id: 'folder-1',
+      type: 'folder',
+      parentId: null,
+      iconColor: 'sky',
+    })
+    const docColored = makeRem({
+      id: 'doc-1',
+      type: 'document',
+      parentId: 'folder-1',
+      iconColor: 'purple',
+    })
+    const docUncolored = makeRem({
+      id: 'doc-2',
+      type: 'document',
+      parentId: 'folder-1',
+      iconColor: null,
+    })
+    const docRootUncolored = makeRem({
+      id: 'doc-3',
+      type: 'document',
+      parentId: null,
+      iconColor: null,
+    })
+    const bulletInColoredDoc = makeRem({
+      id: 'b-1',
+      type: 'bullet',
+      parentId: 'doc-1',
+    })
+    const bulletInInheritedDoc = makeRem({
+      id: 'b-2',
+      type: 'bullet',
+      parentId: 'doc-2',
+    })
+    const bulletInPlainDoc = makeRem({
+      id: 'b-3',
+      type: 'bullet',
+      parentId: 'doc-3',
+    })
+    const allRems = [
+      folder,
+      docColored,
+      docUncolored,
+      docRootUncolored,
+      bulletInColoredDoc,
+      bulletInInheritedDoc,
+      bulletInPlainDoc,
+    ]
+
+    expect(resolveRemNoteColor(allRems, 'b-1')).toBe('purple')
+    expect(resolveRemNoteColor(allRems, 'b-2')).toBe('sky')
+    expect(resolveRemNoteColor(allRems, 'b-3')).toBeNull()
+    expect(resolveRemNoteColor(allRems, null)).toBeNull()
+    expect(
+      resolveNoteColorFromTrail([
+        { iconColor: 'amber' },
+        { iconColor: null },
+        { iconColor: 'rose' },
+      ]),
+    ).toBe('rose')
+    expect(resolveNoteColorFromTrail([{ iconColor: null }])).toBeNull()
   })
 })

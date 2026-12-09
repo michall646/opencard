@@ -65,11 +65,11 @@ const WEEKDAY_LABELS: Array<{ row: number; label: string }> = [
 ]
 
 const LEVEL_CLASSES: Record<0 | 1 | 2 | 3 | 4, string> = {
-  0: 'fill-zinc-100 dark:fill-zinc-800/80 stroke-zinc-200/70 dark:stroke-zinc-700/40',
-  1: 'fill-emerald-200 dark:fill-emerald-900/90 stroke-emerald-300/60 dark:stroke-emerald-800/60',
-  2: 'fill-emerald-400 dark:fill-emerald-700 stroke-emerald-500/40 dark:stroke-emerald-600/50',
-  3: 'fill-emerald-500 dark:fill-emerald-500 stroke-emerald-600/40 dark:stroke-emerald-400/40',
-  4: 'fill-emerald-600 dark:fill-emerald-400 stroke-emerald-700/40 dark:stroke-emerald-300/50',
+  0: 'heatmap-cell-0',
+  1: 'heatmap-cell-1',
+  2: 'heatmap-cell-2',
+  3: 'heatmap-cell-3',
+  4: 'heatmap-cell-4',
 }
 
 function parseLocalDate(dateKey: string): Date {
@@ -305,7 +305,7 @@ export function ActivityHeatmap({
               </div>
               <div className="mt-1">
                 {hovered.cell.goalMet ? (
-                  <span className="inline-flex items-center rounded-sm bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-flex items-center rounded-sm bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success">
                     Daily goal met
                   </span>
                 ) : hovered.cell.reviews > 0 || hovered.cell.minutes > 0 ? (

@@ -10,7 +10,20 @@ import {
 } from '@/lib/tableData'
 import { isValidRemColor } from '@/lib/remAppearance'
 import { extractTags } from '@/lib/referenceParser'
+import { enqueueOutboxChange } from '@/lib/sync/outbox'
 import { mergeHlcLists, unionById } from '@/lib/sync/syncMerge'
+import {
+  validateCssSnippetRecord,
+  validateCustomThemeRecord,
+} from '@/lib/theme/themeEngine'
+import {
+  loadAllCssSnippetRecords,
+  loadAllCustomThemeRecords,
+  notifyThemeStoreChange,
+  writeCssSnippetRecordsRaw,
+  writeCustomThemeRecordsRaw,
+} from '@/lib/theme/themeStore'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import { computeKeyBetween, newId, nextHlc } from '@/lib/tree'
 import type {
   Card,
@@ -28,6 +41,8 @@ export interface ParsedBackupPayload {
   reviewLogs: ReviewLog[]
   pomoLogs: PomodoroLog[]
   mediaAssets: SerializedMediaAsset[]
+  customThemes: CustomThemeRecord[]
+  cssSnippets: CssSnippetRecord[]
 }
 
 export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
@@ -57,7 +72,21 @@ export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
     reviewLogs?: ReviewLog[]
     pomoLogs?: PomodoroLog[]
     mediaAssets?: SerializedMediaAsset[]
+    customThemes?: unknown[]
+    cssSnippets?: unknown[]
   }
+
+  const customThemes = Array.isArray(obj.customThemes)
+    ? obj.customThemes
+        .map((item) => validateCustomThemeRecord(item))
+        .filter((t): t is CustomThemeRecord => t !== null)
+    : []
+
+  const cssSnippets = Array.isArray(obj.cssSnippets)
+    ? obj.cssSnippets
+        .map((item) => validateCssSnippetRecord(item))
+        .filter((s): s is CssSnippetRecord => s !== null)
+    : []
 
   return {
     rems: obj.rems,
@@ -66,6 +95,8 @@ export function parseJsonBackup(rawJson: string): ParsedBackupPayload {
     reviewLogs: Array.isArray(obj.reviewLogs) ? obj.reviewLogs : [],
     pomoLogs: Array.isArray(obj.pomoLogs) ? obj.pomoLogs : [],
     mediaAssets: Array.isArray(obj.mediaAssets) ? obj.mediaAssets : [],
+    customThemes,
+    cssSnippets,
   }
 }
 
@@ -79,6 +110,8 @@ export async function importJsonBackup(
   examPlans: number
   pomoLogs: number
   mediaAssets: number
+  customThemes: number
+  cssSnippets: number
 }> {
   const payload = parseJsonBackup(rawJson)
   const fallbackHlc = nextHlc()
@@ -177,6 +210,40 @@ export async function importJsonBackup(
 
   const importedMedia = await importSerializedMediaAssets(payload.mediaAssets)
 
+  if (mode === 'replace') {
+    writeCustomThemeRecordsRaw(payload.customThemes)
+    writeCssSnippetRecordsRaw(payload.cssSnippets)
+    for (const theme of payload.customThemes) {
+      enqueueOutboxChange('custom_themes', theme.id, 'upsert')
+    }
+    for (const snippet of payload.cssSnippets) {
+      enqueueOutboxChange('css_snippets', snippet.id, 'upsert')
+    }
+    notifyThemeStoreChange()
+  } else if (payload.customThemes.length > 0 || payload.cssSnippets.length > 0) {
+    if (payload.customThemes.length > 0) {
+      const mergedThemes = mergeHlcLists(
+        loadAllCustomThemeRecords(),
+        payload.customThemes,
+      )
+      writeCustomThemeRecordsRaw(mergedThemes)
+      for (const theme of payload.customThemes) {
+        enqueueOutboxChange('custom_themes', theme.id, 'upsert')
+      }
+    }
+    if (payload.cssSnippets.length > 0) {
+      const mergedSnippets = mergeHlcLists(
+        loadAllCssSnippetRecords(),
+        payload.cssSnippets,
+      )
+      writeCssSnippetRecordsRaw(mergedSnippets)
+      for (const snippet of payload.cssSnippets) {
+        enqueueOutboxChange('css_snippets', snippet.id, 'upsert')
+      }
+    }
+    notifyThemeStoreChange()
+  }
+
   for (const rem of normalizedRems) {
     if (rem.deletedAt === null && rem.type === 'bullet') {
       await syncRefsForRem(rem.id)
@@ -190,6 +257,8 @@ export async function importJsonBackup(
     examPlans: payload.examPlans.length,
     pomoLogs: payload.pomoLogs.length,
     mediaAssets: importedMedia,
+    customThemes: payload.customThemes.length,
+    cssSnippets: payload.cssSnippets.length,
   }
 }
 

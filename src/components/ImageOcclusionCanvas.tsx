@@ -1,13 +1,15 @@
 import { ImageOff } from 'lucide-react'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import { useResolvedImageSrc } from '@/lib/useResolvedImageSrc'
 import { cn } from '@/lib/utils'
-import type { CardOcclusionMeta } from '@/types/domain'
+import type { CardOcclusionMeta, RemColor } from '@/types/domain'
 
 interface ImageOcclusionCanvasProps {
   occlusion: CardOcclusionMeta
   revealed: boolean
   peekAll?: boolean
   compact?: boolean
+  accentColor?: RemColor | null
   className?: string
 }
 
@@ -16,8 +18,10 @@ export function ImageOcclusionCanvas({
   revealed,
   peekAll = false,
   compact = false,
+  accentColor = null,
   className,
 }: ImageOcclusionCanvasProps) {
+  const colorCfg = getRemColorConfig(accentColor)
   const { resolvedUrl, loading } = useResolvedImageSrc(occlusion.imageSrc)
 
   if (loading) {
@@ -92,16 +96,27 @@ export function ImageOcclusionCanvas({
               key={mask.id}
               data-occlusion-mask={mask.id}
               data-mask-state="revealed"
+              data-accent-color={colorCfg?.id}
               style={{
                 left: `${mask.x * 100}%`,
                 top: `${mask.y * 100}%`,
                 width: `${mask.width * 100}%`,
                 height: `${mask.height * 100}%`,
               }}
-              className="absolute rounded-xs border-2 border-emerald-500 bg-emerald-500/15 pointer-events-none flex items-end justify-start p-0.5"
+              className={cn(
+                'absolute rounded-xs border-2 pointer-events-none flex items-end justify-start p-0.5',
+                colorCfg?.occlusionRevealClass ??
+                  'border-emerald-500 bg-emerald-500/15',
+              )}
             >
               {mask.label && (
-                <span className="rounded bg-emerald-600/90 px-1 py-0.5 text-[10px] font-medium leading-none text-white shadow-xs">
+                <span
+                  className={cn(
+                    'rounded px-1 py-0.5 text-[10px] font-medium leading-none shadow-xs',
+                    colorCfg?.occlusionLabelClass ??
+                      'bg-emerald-600/90 text-white',
+                  )}
+                >
                   {mask.label}
                 </span>
               )}

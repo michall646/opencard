@@ -63,6 +63,7 @@ import {
 } from '@/lib/examEngine'
 import type { SupportedLocale } from '@/lib/settingsStore'
 import { extractAncestorContext } from '@/lib/ancestorContext'
+import { getRemColorConfig, resolveRemNoteColor } from '@/lib/remAppearance'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -248,6 +249,12 @@ export function ExamView({
         : [],
     [allRems, currentItemCard],
   )
+  const currentItemNoteColor = useMemo(
+    () =>
+      currentItemCard ? resolveRemNoteColor(allRems, currentItemCard.remId) : null,
+    [allRems, currentItemCard],
+  )
+  const currentItemColorCfg = getRemColorConfig(currentItemNoteColor)
 
   useEffect(() => {
     if (tab === 'quiz' && quizScreen === 'runner' && currentItem) {
@@ -1309,6 +1316,7 @@ export function ExamView({
                     card={currentItemCard}
                     revealed={recallRevealed || currentItem.mode !== 'recall'}
                     compact={currentItem.mode !== 'recall'}
+                    accentColor={currentItemNoteColor}
                   />
                 ) : currentItemCard?.cardType === 'image_occlusion' &&
                 currentItemCard.occlusion ? (
@@ -1316,6 +1324,7 @@ export function ExamView({
                     <ImageOcclusionCanvas
                       occlusion={currentItemCard.occlusion}
                       revealed={recallRevealed}
+                      accentColor={currentItemNoteColor}
                     />
                   </div>
                 ) : currentItemCard?.cardType === 'cloze' ? (
@@ -1331,6 +1340,7 @@ export function ExamView({
                     revealed={
                       recallRevealed || Boolean(aiGradesByItemId[currentItem.id])
                     }
+                    accentColor={currentItemNoteColor}
                   />
                 ) : currentItemCard &&
                   isChildCardType(currentItemCard.cardType) &&
@@ -1344,6 +1354,7 @@ export function ExamView({
                         items={currentItemCard.items}
                         fallbackText={currentItem.prompt}
                         variant={currentItemCard.cardType}
+                        accentColor={currentItemNoteColor}
                       />
                     </div>
                   </div>
@@ -1369,7 +1380,9 @@ export function ExamView({
                         className={cn(
                           'w-full flex items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-colors cursor-pointer',
                           selected
-                            ? 'border-primary bg-primary/10 font-medium'
+                            ? currentItemColorCfg
+                              ? cn(currentItemColorCfg.badgeBgClass, 'font-medium')
+                              : 'border-primary bg-primary/10 font-medium'
                             : 'bg-background hover:bg-accent',
                         )}
                       >
@@ -1529,35 +1542,53 @@ export function ExamView({
                 return (
                   <div className="space-y-4">
                     {hasStepReveal && !recallRevealed && (
-                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
+                      <div
+                        className={cn(
+                          'border-l-2 pl-3.5 pt-0.5 text-base text-foreground/90',
+                          currentItemColorCfg?.leftBorderClass ?? 'border-primary/20',
+                        )}
+                      >
                         <StructuredCardList
                           items={currentItemCard?.items}
                           fallbackText={currentItem.expectedAnswer}
                           variant="ordered_list"
                           revealedStepCount={orderedRevealCount}
+                          accentColor={currentItemNoteColor}
                         />
                       </div>
                     )}
 
                     {isForwardMultiline && !recallRevealed && (
-                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
+                      <div
+                        className={cn(
+                          'border-l-2 pl-3.5 pt-0.5 text-base text-foreground/90',
+                          currentItemColorCfg?.leftBorderClass ?? 'border-primary/20',
+                        )}
+                      >
                         <StructuredCardList
                           items={currentItemCard?.items}
                           fallbackText={currentItem.expectedAnswer}
                           variant="multiline"
                           hiddenPreview
+                          accentColor={currentItemNoteColor}
                         />
                       </div>
                     )}
 
                     {isForwardList && !recallRevealed && (
-                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
+                      <div
+                        className={cn(
+                          'border-l-2 pl-3.5 pt-0.5 text-base text-foreground/90',
+                          currentItemColorCfg?.leftBorderClass ?? 'border-primary/20',
+                        )}
+                      >
                         <StructuredCardList
                           items={currentItemCard?.items}
                           fallbackText={currentItem.expectedAnswer}
                           variant="list"
                           hiddenPreview
                           checkable
+                          accentColor={currentItemNoteColor}
                         />
                       </div>
                     )}
@@ -1607,12 +1638,19 @@ export function ExamView({
                           currentItemCard &&
                           isChildCardType(currentItemCard.cardType) &&
                           currentItemCard.direction === 'forward' ? (
-                            <div className="border-l-2 border-primary/25 pl-3.5 text-base text-foreground/90 study-reveal-enter">
+                            <div
+                              className={cn(
+                                'border-l-2 pl-3.5 text-base text-foreground/90 study-reveal-enter',
+                                currentItemColorCfg?.leftBorderClass ??
+                                  'border-primary/25',
+                              )}
+                            >
                               <StructuredCardList
                                 items={currentItemCard.items}
                                 fallbackText={currentItem.expectedAnswer}
                                 variant={currentItemCard.cardType}
                                 checkable={currentItemCard.cardType === 'list'}
+                                accentColor={currentItemNoteColor}
                               />
                             </div>
                           ) : (
@@ -1777,6 +1815,9 @@ export function ExamView({
             <div className="rounded-xl border bg-card divide-y">
               {items.map((item, idx) => {
                 const itemCard = cardById.get(item.cardId)
+                const itemNoteColor = itemCard
+                  ? resolveRemNoteColor(allRems, itemCard.remId)
+                  : null
                 const semanticGrade = aiGradesByItemId[item.id]
                 const isPartial = semanticGrade?.verdict === 'partial'
                 return (
@@ -1802,6 +1843,7 @@ export function ExamView({
                           occlusion={itemCard.occlusion}
                           revealed
                           compact
+                          accentColor={itemNoteColor}
                         />
                       )}
                     {itemCard?.cardType === 'table' && itemCard.tableMeta && (
@@ -1809,6 +1851,7 @@ export function ExamView({
                         card={itemCard}
                         revealed
                         compact
+                        accentColor={itemNoteColor}
                       />
                     )}
                     <div className="text-xs text-muted-foreground space-y-1">
@@ -1822,6 +1865,7 @@ export function ExamView({
                             fallbackText={item.expectedAnswer}
                             variant={itemCard.cardType}
                             compact
+                            accentColor={itemNoteColor}
                           />
                         </div>
                       ) : (

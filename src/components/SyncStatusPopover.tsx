@@ -139,17 +139,17 @@ export function SyncStatusPopover({
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-1.5">
                 {status === 'syncing' ? (
-                  <RefreshCw className="size-3.5 animate-spin text-sky-500 shrink-0" />
+                  <RefreshCw className="size-3.5 animate-spin text-info shrink-0" />
                 ) : status === 'error' ? (
                   <CloudAlert className="size-3.5 text-destructive shrink-0" />
                 ) : status === 'unlinked' ? (
-                  <Link2Off className="size-3.5 text-amber-500 shrink-0" />
+                  <Link2Off className="size-3.5 text-warning shrink-0" />
                 ) : status === 'offline' ? (
-                  <CloudOff className="size-3.5 text-amber-500 shrink-0" />
+                  <CloudOff className="size-3.5 text-warning shrink-0" />
                 ) : status === 'pending' ? (
-                  <CloudUpload className="size-3.5 text-amber-500 shrink-0" />
+                  <CloudUpload className="size-3.5 text-warning shrink-0" />
                 ) : status === 'synced' ? (
-                  <Cloud className="size-3.5 text-emerald-500 shrink-0" />
+                  <Cloud className="size-3.5 text-success shrink-0" />
                 ) : (
                   <Cloud className="size-3.5 text-muted-foreground shrink-0" />
                 )}
@@ -181,14 +181,14 @@ export function SyncStatusPopover({
             </div>
           )}
           {!syncError && status === 'unlinked' && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300">
+            <div className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs text-warning">
               {providerId === 'local-file'
                 ? 'File handle needs relinking after reload in Sync Settings.'
                 : 'Sync provider needs configuration before autosync can run.'}
             </div>
           )}
           {!syncError && status === 'offline' && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300">
+            <div className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs text-warning">
               {hasPendingChanges
                 ? 'Offline with local changes queued — will sync once online.'
                 : 'Offline — waiting for network connection.'}
@@ -228,7 +228,7 @@ export function SyncStatusPopover({
               <div
                 className={cn(
                   'text-sm font-semibold tabular-nums',
-                  hasPending && 'text-amber-600 dark:text-amber-400',
+                  hasPending && 'text-warning',
                 )}
               >
                 {pendingDisplay}

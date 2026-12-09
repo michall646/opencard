@@ -1,5 +1,10 @@
 import { exportReferencedMediaAssets } from '@/db/mediaRepository'
 import { tableToMarkdown } from '@/lib/tableData'
+import {
+  loadActiveCssSnippets,
+  loadActiveCustomThemes,
+} from '@/lib/theme/themeStore'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import { getActiveChildren } from '@/lib/tree'
 import type {
   Card,
@@ -58,9 +63,17 @@ export function exportWorkspaceToJson(params: {
   reviewLogs?: ReviewLog[]
   pomoLogs?: PomodoroLog[]
   mediaAssets?: SerializedMediaAsset[]
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
 }): string {
   const activeRems = params.rems.filter((r) => r.deletedAt === null)
   const activeCards = params.cards.filter((c) => c.deletedAt === null)
+  const activeThemes = (params.customThemes ?? []).filter(
+    (t) => t.deletedAt === null,
+  )
+  const activeSnippets = (params.cssSnippets ?? []).filter(
+    (s) => s.deletedAt === null,
+  )
   return JSON.stringify(
     {
       app: 'openCard',
@@ -74,6 +87,8 @@ export function exportWorkspaceToJson(params: {
       ...(params.mediaAssets && params.mediaAssets.length > 0
         ? { mediaAssets: params.mediaAssets }
         : {}),
+      ...(activeThemes.length > 0 ? { customThemes: activeThemes } : {}),
+      ...(activeSnippets.length > 0 ? { cssSnippets: activeSnippets } : {}),
     },
     null,
     2,
@@ -86,6 +101,8 @@ export async function exportWorkspaceWithMediaToJson(params: {
   examPlans: ExamPlan[]
   reviewLogs?: ReviewLog[]
   pomoLogs?: PomodoroLog[]
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
 }): Promise<string> {
   const activeRems = params.rems.filter((r) => r.deletedAt === null)
   const activeCards = params.cards.filter((c) => c.deletedAt === null)
@@ -93,6 +110,8 @@ export async function exportWorkspaceWithMediaToJson(params: {
   return exportWorkspaceToJson({
     ...params,
     mediaAssets,
+    customThemes: params.customThemes ?? loadActiveCustomThemes(),
+    cssSnippets: params.cssSnippets ?? loadActiveCssSnippets(),
   })
 }
 

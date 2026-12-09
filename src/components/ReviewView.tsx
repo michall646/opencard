@@ -69,6 +69,11 @@ import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
 import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
+import {
+  getRemColorConfig,
+  resolveNoteColorFromTrail,
+  resolveRemNoteColor,
+} from '@/lib/remAppearance'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
   collectEditableChildBullets,
@@ -99,23 +104,23 @@ const RATING_STYLES: Record<
 > = {
   1: {
     labelKey: 'review.forgot',
-    buttonClass: 'border-red-500/50 hover:border-red-500/80',
-    labelClass: 'text-red-600 dark:text-red-400',
+    buttonClass: 'rating-btn-forgot',
+    labelClass: 'rating-label-forgot',
   },
   2: {
     labelKey: 'review.hard',
-    buttonClass: 'border-amber-500/50 hover:border-amber-500/80',
-    labelClass: 'text-amber-600 dark:text-amber-400',
+    buttonClass: 'rating-btn-hard',
+    labelClass: 'rating-label-hard',
   },
   3: {
     labelKey: 'review.good',
-    buttonClass: 'border-emerald-500/50 hover:border-emerald-500/80',
-    labelClass: 'text-emerald-600 dark:text-emerald-400',
+    buttonClass: 'rating-btn-good',
+    labelClass: 'rating-label-good',
   },
   4: {
     labelKey: 'review.easy',
-    buttonClass: 'border-sky-500/50 hover:border-sky-500/80',
-    labelClass: 'text-sky-600 dark:text-sky-400',
+    buttonClass: 'rating-btn-easy',
+    labelClass: 'rating-label-easy',
   },
 }
 
@@ -515,6 +520,25 @@ export function ReviewView({
     () => (currentCard ? buildBreadcrumbs(allRems, currentCard.remId) : []),
     [allRems, currentCard],
   )
+
+  const currentNoteColor = useMemo(
+    () => resolveNoteColorFromTrail(breadcrumbs),
+    [breadcrumbs],
+  )
+
+  const scopeRem = useMemo(
+    () => (scopeRemId ? allRems.find((r) => r.id === scopeRemId) ?? null : null),
+    [allRems, scopeRemId],
+  )
+
+  const scopeNoteColor = useMemo(
+    () => resolveRemNoteColor(allRems, scopeRemId),
+    [allRems, scopeRemId],
+  )
+
+  const activeNoteColor = currentNoteColor ?? scopeNoteColor
+  const activeColorCfg = getRemColorConfig(activeNoteColor)
+  const cardColorCfg = getRemColorConfig(currentNoteColor)
 
   const ancestorContext = useMemo(
     () => (currentCard ? extractAncestorContext(allRems, currentCard.remId) : []),
@@ -1346,6 +1370,10 @@ export function ReviewView({
                 {t(settings.language, 'review.undo')}
               </span>
             </Button>
+            {scopeRem &&
+              (scopeRem.type === 'document' || scopeRem.type === 'folder') && (
+                <RemIcon rem={scopeRem} className="size-4 shrink-0" />
+              )}
             <span className="text-sm font-medium truncate">{scopeTitle}</span>
             {cramMode && (
               <button
@@ -1391,7 +1419,8 @@ export function ReviewView({
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer shrink-0',
                 sessionOrder === 'document_order'
-                  ? 'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15'
+                  ? (activeColorCfg?.pillClass ??
+                      'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15')
                   : 'bg-card/80 text-muted-foreground hover:text-foreground hover:bg-accent',
               )}
             >
@@ -1438,7 +1467,11 @@ export function ReviewView({
           aria-label="Session progress"
         >
           <div
-            className="h-full bg-primary transition-[width] duration-300 ease-out"
+            data-testid="review-progress-fill"
+            className={cn(
+              'h-full transition-[width,background-color] duration-300 ease-out',
+              activeColorCfg?.swatchClass ?? 'bg-primary',
+            )}
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -1607,7 +1640,13 @@ export function ReviewView({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5">
+                    <span
+                      data-testid="review-card-type-badge"
+                      className={cn(
+                        'uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5',
+                        cardColorCfg?.pillClass,
+                      )}
+                    >
                       {formatCardTypeLabel(currentCard)}
                     </span>
                     {!aiConfigured &&
@@ -1818,6 +1857,7 @@ export function ReviewView({
                       <TableFlashcardView
                         card={currentCard}
                         revealed={revealed}
+                        accentColor={currentNoteColor}
                       />
                     ) : currentCard.cardType === 'image_occlusion' &&
                     currentCard.occlusion ? (
@@ -1827,6 +1867,7 @@ export function ReviewView({
                             occlusion={currentCard.occlusion}
                             revealed={revealed}
                             peekAll={peekAllMasks}
+                            accentColor={currentNoteColor}
                           />
                         </div>
 
@@ -1870,6 +1911,7 @@ export function ReviewView({
                           answer={currentCard.answer}
                           clozeIndex={currentCard.clozeIndex}
                           revealed={revealed}
+                          accentColor={currentNoteColor}
                         />
                       </div>
                     ) : (
@@ -1885,6 +1927,7 @@ export function ReviewView({
                                 items={currentCard.items}
                                 fallbackText={currentCard.prompt}
                                 variant={currentCard.cardType}
+                                accentColor={currentNoteColor}
                               />
                             </div>
                           </div>
@@ -1913,12 +1956,18 @@ export function ReviewView({
                         )}
 
                         {supportsStepReveal && !revealed && (
-                          <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                          <div
+                            className={cn(
+                              'border-l-2 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed',
+                              cardColorCfg?.leftBorderClass ?? 'border-primary/20',
+                            )}
+                          >
                             <StructuredCardList
                               items={currentCard.items}
                               fallbackText={currentCard.answer}
                               variant="ordered_list"
                               revealedStepCount={orderedRevealCount}
+                              accentColor={currentNoteColor}
                             />
                             <div className="mt-2.5 hidden sm:flex items-center gap-2 text-[11px] text-muted-foreground">
                               <span>
@@ -1936,13 +1985,19 @@ export function ReviewView({
                           currentCard.direction === 'forward' &&
                           !revealed &&
                           structuredItemCount > 0 && (
-                            <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                            <div
+                              className={cn(
+                                'border-l-2 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed',
+                                cardColorCfg?.leftBorderClass ?? 'border-primary/20',
+                              )}
+                            >
                               <StructuredCardList
                                 items={currentCard.items}
                                 fallbackText={currentCard.answer}
                                 variant="multiline"
                                 hiddenPreview
                                 revealedGroupCount={multilineRevealCount}
+                                accentColor={currentNoteColor}
                                 onRevealNextGroup={
                                   supportsMultilineStepReveal
                                     ? revealNextMultilineGroup
@@ -1956,13 +2011,19 @@ export function ReviewView({
                           currentCard.direction === 'forward' &&
                           !revealed &&
                           structuredItemCount > 0 && (
-                            <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                            <div
+                              className={cn(
+                                'border-l-2 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed',
+                                cardColorCfg?.leftBorderClass ?? 'border-primary/20',
+                              )}
+                            >
                               <StructuredCardList
                                 items={currentCard.items}
                                 fallbackText={currentCard.answer}
                                 variant="list"
                                 hiddenPreview
                                 checkable
+                                accentColor={currentNoteColor}
                               />
                             </div>
                           )}
@@ -1972,13 +2033,17 @@ export function ReviewView({
                           currentCard.direction === 'forward' ? (
                             <div
                               ref={answerSectionRef}
-                              className="border-l-2 border-primary/25 pl-3.5 text-base sm:text-lg text-foreground/90 leading-relaxed study-reveal-enter"
+                              className={cn(
+                                'border-l-2 pl-3.5 text-base sm:text-lg text-foreground/90 leading-relaxed study-reveal-enter',
+                                cardColorCfg?.leftBorderClass ?? 'border-primary/25',
+                              )}
                             >
                               <StructuredCardList
                                 items={currentCard.items}
                                 fallbackText={currentCard.answer}
                                 variant={currentCard.cardType}
                                 checkable={currentCard.cardType === 'list'}
+                                accentColor={currentNoteColor}
                               />
                             </div>
                           ) : (

@@ -71,6 +71,14 @@ export function mergeSnapshots(
     local.mediaAssets?.length || remote.mediaAssets?.length
       ? unionById(local.mediaAssets ?? [], remote.mediaAssets ?? [])
       : undefined
+  const mergedThemes =
+    local.customThemes?.length || remote.customThemes?.length
+      ? mergeHlcLists(local.customThemes ?? [], remote.customThemes ?? [])
+      : undefined
+  const mergedSnippets =
+    local.cssSnippets?.length || remote.cssSnippets?.length
+      ? mergeHlcLists(local.cssSnippets ?? [], remote.cssSnippets ?? [])
+      : undefined
   return {
     app: 'openCard',
     version: 1,
@@ -84,6 +92,12 @@ export function mergeSnapshots(
     ...(mergedMedia && mergedMedia.length > 0
       ? { mediaAssets: mergedMedia }
       : {}),
+    ...(mergedThemes && mergedThemes.length > 0
+      ? { customThemes: mergedThemes }
+      : {}),
+    ...(mergedSnippets && mergedSnippets.length > 0
+      ? { cssSnippets: mergedSnippets }
+      : {}),
   }
 }
 
@@ -96,7 +110,9 @@ export function isDeltaEmpty(delta: WorkspaceDelta): boolean {
     delta.pomoLogs.length === 0 &&
     (delta.deletedExamPlanIds?.length ?? 0) === 0 &&
     (delta.deletedReviewLogIds?.length ?? 0) === 0 &&
-    (delta.deletedPomoLogIds?.length ?? 0) === 0
+    (delta.deletedPomoLogIds?.length ?? 0) === 0 &&
+    (delta.customThemes?.length ?? 0) === 0 &&
+    (delta.cssSnippets?.length ?? 0) === 0
   )
 }
 
@@ -135,6 +151,15 @@ export function applyDeltaToSnapshot(
     pomoLogsMap.set(log.id, log)
   }
 
+  const mergedThemes =
+    base.customThemes?.length || delta.customThemes?.length
+      ? mergeHlcLists(base.customThemes ?? [], delta.customThemes ?? [])
+      : undefined
+  const mergedSnippets =
+    base.cssSnippets?.length || delta.cssSnippets?.length
+      ? mergeHlcLists(base.cssSnippets ?? [], delta.cssSnippets ?? [])
+      : undefined
+
   return {
     app: 'openCard',
     version: 1,
@@ -145,6 +170,12 @@ export function applyDeltaToSnapshot(
     reviewLogs: [...reviewLogsMap.values()],
     examPlans: [...examPlansMap.values()],
     pomoLogs: [...pomoLogsMap.values()],
+    ...(mergedThemes && mergedThemes.length > 0
+      ? { customThemes: mergedThemes }
+      : {}),
+    ...(mergedSnippets && mergedSnippets.length > 0
+      ? { cssSnippets: mergedSnippets }
+      : {}),
   }
 }
 
@@ -163,6 +194,12 @@ export function buildDeltaFromSnapshots(
   const remoteReviewIds = new Set(remote.reviewLogs.map((l) => l.id))
   const remoteExamPlanIds = new Set(remote.examPlans.map((p) => lId(p)))
   const remotePomoIds = new Set(remote.pomoLogs.map((l) => l.id))
+  const remoteThemeById = new Map(
+    (remote.customThemes ?? []).map((t) => [t.id, t]),
+  )
+  const remoteSnippetById = new Map(
+    (remote.cssSnippets ?? []).map((s) => [s.id, s]),
+  )
 
   const rems = local.rems.filter((r) =>
     shouldAcceptRemoteRecord(remoteRemById.get(r.id), r),
@@ -173,6 +210,12 @@ export function buildDeltaFromSnapshots(
   const reviewLogs = local.reviewLogs.filter((l) => !remoteReviewIds.has(l.id))
   const examPlans = local.examPlans.filter((p) => !remoteExamPlanIds.has(p.id))
   const pomoLogs = local.pomoLogs.filter((l) => !remotePomoIds.has(l.id))
+  const customThemes = (local.customThemes ?? []).filter((t) =>
+    shouldAcceptRemoteRecord(remoteThemeById.get(t.id), t),
+  )
+  const cssSnippets = (local.cssSnippets ?? []).filter((s) =>
+    shouldAcceptRemoteRecord(remoteSnippetById.get(s.id), s),
+  )
 
   return {
     app: 'openCard',
@@ -186,6 +229,8 @@ export function buildDeltaFromSnapshots(
     reviewLogs,
     examPlans,
     pomoLogs,
+    ...(customThemes.length > 0 ? { customThemes } : {}),
+    ...(cssSnippets.length > 0 ? { cssSnippets } : {}),
   }
 }
 
@@ -195,16 +240,38 @@ function lId(item: { id: string }): string {
 
 export type SnapshotData = Pick<
   WorkspaceSnapshot,
-  'rems' | 'cards' | 'reviewLogs' | 'examPlans' | 'pomoLogs'
+  | 'rems'
+  | 'cards'
+  | 'reviewLogs'
+  | 'examPlans'
+  | 'pomoLogs'
+  | 'customThemes'
+  | 'cssSnippets'
 >
 
 export function snapshotSignature(snapshot: SnapshotData): string {
+  const customThemes = snapshot.customThemes ?? []
+  const cssSnippets = snapshot.cssSnippets ?? []
   return JSON.stringify({
     rems: [...snapshot.rems].sort((a, b) => a.id.localeCompare(b.id)),
     cards: [...snapshot.cards].sort((a, b) => a.id.localeCompare(b.id)),
     reviewLogs: [...snapshot.reviewLogs].sort((a, b) => a.id.localeCompare(b.id)),
     examPlans: [...snapshot.examPlans].sort((a, b) => a.id.localeCompare(b.id)),
     pomoLogs: [...snapshot.pomoLogs].sort((a, b) => a.id.localeCompare(b.id)),
+    ...(customThemes.length > 0
+      ? {
+          customThemes: [...customThemes].sort((a, b) =>
+            a.id.localeCompare(b.id),
+          ),
+        }
+      : {}),
+    ...(cssSnippets.length > 0
+      ? {
+          cssSnippets: [...cssSnippets].sort((a, b) =>
+            a.id.localeCompare(b.id),
+          ),
+        }
+      : {}),
   })
 }
 

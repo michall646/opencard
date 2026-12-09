@@ -679,4 +679,100 @@ describe('settings, i18n & precision scheduler', () => {
       }
     }
   })
+
+  it('migrates legacy appearance.font and normalizes new theme/typography settings safely', () => {
+    const originalStorage = (globalThis as { localStorage?: Storage })
+      .localStorage
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, val: string) => {
+          store.set(key, val)
+        },
+        removeItem: (key: string) => {
+          store.delete(key)
+        },
+        clear: () => {
+          store.clear()
+        },
+        key: () => null,
+        length: 0,
+      } as Storage,
+      configurable: true,
+    })
+
+    try {
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: {
+            theme: 'light',
+            font: 'serif',
+            density: 'large',
+          },
+        }),
+      )
+      const migrated = loadAppSettings()
+      expect(migrated.appearance.editorFont).toBe('classic-serif')
+      expect(migrated.appearance.lightThemeId).toBe('default-light')
+      expect(migrated.appearance.darkThemeId).toBe('default-dark')
+      expect(migrated.appearance.allowOnlineFonts).toBe(false)
+      expect(migrated.appearance.editorMaxWidthPx).toBe(768)
+      expect(migrated.appearance.snippetsSafeMode).toBe(false)
+
+      // Out-of-bounds typography values are clamped safely
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: {
+            baseFontSizePx: 99,
+            lineHeight: 5,
+            editorMaxWidthPx: 200,
+          },
+        }),
+      )
+      const clamped = loadAppSettings()
+      expect(clamped.appearance.baseFontSizePx).toBe(22)
+      expect(clamped.appearance.lineHeight).toBe(2.2)
+      expect(clamped.appearance.editorMaxWidthPx).toBe(520)
+
+      // Normalizes valid vs invalid themeOptionsById entries
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: {
+            themeOptionsById: {
+              'catppuccin-mocha': {
+                accentColor: '#89b4fa',
+                radius: '0.75rem',
+                sidebarStyle: 'tinted',
+              },
+              broken: {
+                accentColor: 'javascript:bad',
+                radius: '99px; color: red',
+                sidebarStyle: 'glass',
+              },
+            },
+          },
+        }),
+      )
+      const withOpts = loadAppSettings()
+      expect(withOpts.appearance.themeOptionsById['catppuccin-mocha']).toEqual({
+        accentColor: '#89b4fa',
+        radius: '0.75rem',
+        sidebarStyle: 'tinted',
+      })
+      expect(withOpts.appearance.themeOptionsById.broken).toBeUndefined()
+    } finally {
+      if (originalStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        })
+      }
+    }
+  })
 })

@@ -14,6 +14,7 @@ import {
   shouldScheduleAutoSync,
 } from '@/lib/sync/syncStatus'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
 const LAST_SYNCED_KEY = 'opencard-last-synced'
@@ -28,6 +29,8 @@ export interface UseAutoSyncParams {
   examPlans: ExamPlan[]
   reviewLogs: ReviewLog[]
   pomoLogs: PomodoroLog[]
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
   debounceMs?: number
 }
 
@@ -58,6 +61,8 @@ export function useAutoSync({
   examPlans,
   reviewLogs,
   pomoLogs,
+  customThemes = [],
+  cssSnippets = [],
   debounceMs,
 }: UseAutoSyncParams): UseAutoSyncReturn {
   const [providerId, setProviderId] = useState<SyncProviderId | null>(
@@ -85,8 +90,25 @@ export function useAutoSync({
 
   const currentHash = useMemo(() => {
     if (!dataLoaded) return null
-    return hashSnapshot({ rems, cards, reviewLogs, examPlans, pomoLogs })
-  }, [dataLoaded, rems, cards, reviewLogs, examPlans, pomoLogs])
+    return hashSnapshot({
+      rems,
+      cards,
+      reviewLogs,
+      examPlans,
+      pomoLogs,
+      customThemes,
+      cssSnippets,
+    })
+  }, [
+    dataLoaded,
+    rems,
+    cards,
+    reviewLogs,
+    examPlans,
+    pomoLogs,
+    customThemes,
+    cssSnippets,
+  ])
 
   const currentHashRef = useRef<string | null>(null)
   useEffect(() => {

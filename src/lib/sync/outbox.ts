@@ -53,7 +53,7 @@ export function enqueueOutboxChange(
     flushScheduled = true
     queueMicrotask(() => {
       flushScheduled = false
-      void flushPendingOutboxWrites()
+      void flushPendingOutboxWrites().catch(() => undefined)
     })
   }
 }
