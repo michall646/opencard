@@ -43,6 +43,7 @@ import {
   resolveIsDark,
   saveAppSettings,
   type AppSettings,
+  type ReviewOrder,
 } from '@/lib/settingsStore'
 import { getTopLevelTrashedRems } from '@/lib/sidebarTree'
 import { useAutoSync } from '@/lib/sync/useAutoSync'
@@ -61,6 +62,7 @@ type ActiveView =
       scopeTag?: string | null
       examPlan?: ExamPlan | null
       initialCram?: boolean
+      initialOrder?: ReviewOrder
       returnTo?: 'editor' | 'flashcards' | 'exam'
     }
   | {
@@ -346,6 +348,7 @@ export function App() {
     scopeRemId: string | null,
     initialCram = false,
     returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
+    initialOrder?: ReviewOrder,
   ) {
     setView({
       kind: 'study',
@@ -353,6 +356,7 @@ export function App() {
       scopeTag: null,
       examPlan: null,
       initialCram,
+      initialOrder,
       returnTo,
     })
   }
@@ -616,6 +620,7 @@ export function App() {
             scopeTag={view.scopeTag ?? null}
             focusedExamPlan={view.examPlan ?? null}
             initialCram={view.initialCram ?? false}
+            initialOrder={view.initialOrder}
             onOpenRem={handleSelectRem}
             pomodoro={{
               running: pomodoro.running,
@@ -645,8 +650,8 @@ export function App() {
             settings={settings}
             activeTab={view.tab}
             onTabChange={(tab) => setView({ kind: 'flashcards', tab })}
-            onStartStudy={(scopeRemId, cram = false) =>
-              handleOpenStudy(scopeRemId, cram, 'flashcards')
+            onStartStudy={(scopeRemId, cram = false, order) =>
+              handleOpenStudy(scopeRemId, cram, 'flashcards', order)
             }
             onStudyExamPlan={(plan) =>
               setView({
@@ -700,7 +705,9 @@ export function App() {
             reviewLogs={reviewLogs}
             settings={settings}
             onSelectRem={handleSelectRem}
-            onStudyScope={handleOpenStudy}
+            onStudyScope={(remId, cram = false, order) =>
+              handleOpenStudy(remId, cram, 'editor', order)
+            }
             onStudyExamPlan={handleStudyExamPlan}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenExam={() =>
@@ -717,7 +724,9 @@ export function App() {
             settings={settings}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
-            onStudyScope={handleOpenStudy}
+            onStudyScope={(remId, cram = false, order) =>
+              handleOpenStudy(remId, cram, 'editor', order)
+            }
             onStudyExamPlan={handleStudyExamPlan}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenExam={() =>

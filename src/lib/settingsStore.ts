@@ -3,7 +3,11 @@ export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
 export type OutlinerIndent = 'compact' | 'standard' | 'wide'
 export type SupportedLocale = 'en' | 'pl' | 'de' | 'es' | 'fr'
-export type ReviewOrder = 'due_oldest' | 'shortest_interval' | 'random'
+export type ReviewOrder =
+  | 'random'
+  | 'document_order'
+  | 'due_oldest'
+  | 'shortest_interval'
 export type NewReviewMix = 'reviews_first' | 'new_first' | 'interleave'
 export type LeechAction = 'suspend' | 'warn'
 
@@ -115,7 +119,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     burySiblings: true,
     dailyNewLimit: 0,
     dailyReviewLimit: 0,
-    reviewOrder: 'due_oldest',
+    reviewOrder: 'random',
     newReviewMix: 'reviews_first',
     dayStartHour: 4,
     leechThreshold: 8,
@@ -283,6 +287,17 @@ function normalizeOutlinerIndent(value: unknown): OutlinerIndent {
   return DEFAULT_SETTINGS.appearance.indentWidth
 }
 
+function normalizeReviewOrder(value: unknown): ReviewOrder {
+  if (
+    value === 'random' ||
+    value === 'due_oldest' ||
+    value === 'shortest_interval'
+  ) {
+    return value
+  }
+  return DEFAULT_SETTINGS.scheduler.reviewOrder
+}
+
 export function applyOutlinerIndentCssVars(
   indentWidth: OutlinerIndent,
   root: HTMLElement | null =
@@ -309,7 +324,11 @@ export function loadAppSettings(): AppSettings {
         ...parsed.appearance,
         indentWidth: normalizeOutlinerIndent(parsed.appearance?.indentWidth),
       },
-      scheduler: { ...DEFAULT_SETTINGS.scheduler, ...parsed.scheduler },
+      scheduler: {
+        ...DEFAULT_SETTINGS.scheduler,
+        ...parsed.scheduler,
+        reviewOrder: normalizeReviewOrder(parsed.scheduler?.reviewOrder),
+      },
       stats: { ...DEFAULT_SETTINGS.stats, ...parsed.stats },
       language: parsed.language ?? DEFAULT_SETTINGS.language,
     }

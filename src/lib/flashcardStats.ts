@@ -1,11 +1,13 @@
 import { buildStudyQueue, getLogicalDayStartMs } from '@/db/cardRepository'
 import type { SchedulerSettings } from '@/lib/settingsStore'
 import { collectSubtreeIds } from '@/lib/tree'
-import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
+import type { Card, ExamPlan, Rem, RemColor, ReviewLog } from '@/types/domain'
 
 export interface DeckStat {
   remId: string
   title: string
+  icon?: string | null
+  iconColor?: RemColor | null
   totalCards: number
   dueCount: number
   dueNewCount: number
@@ -173,6 +175,8 @@ export function computeFlashcardStats(params: {
     decks.push({
       remId: doc.id,
       title: doc.content.trim() || 'Untitled',
+      icon: doc.icon ?? null,
+      iconColor: doc.iconColor ?? null,
       totalCards: docCards.length,
       dueCount: docQueue.length,
       dueNewCount: docDueNew,

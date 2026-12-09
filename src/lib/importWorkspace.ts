@@ -8,6 +8,7 @@ import {
   getTableContentSummary,
   parseMarkdownTable,
 } from '@/lib/tableData'
+import { isValidRemColor } from '@/lib/remAppearance'
 import { extractTags } from '@/lib/referenceParser'
 import { mergeHlcLists, unionById } from '@/lib/sync/syncMerge'
 import { computeKeyBetween, newId, nextHlc } from '@/lib/tree'
@@ -84,6 +85,19 @@ export async function importJsonBackup(
 
   const normalizedRems: Rem[] = payload.rems.map((r) => ({
     ...r,
+    ...(r.icon !== undefined
+      ? {
+          icon:
+            r.type === 'document' && typeof r.icon === 'string' && r.icon.trim()
+              ? r.icon.trim()
+              : null,
+        }
+      : {}),
+    ...(r.iconColor !== undefined
+      ? {
+          iconColor: isValidRemColor(r.iconColor) ? r.iconColor : null,
+        }
+      : {}),
     updatedHlc: typeof r.updatedHlc === 'string' && r.updatedHlc ? r.updatedHlc : fallbackHlc,
     deletedAt: r.deletedAt === undefined ? null : r.deletedAt,
     tags: Array.isArray(r.tags) ? r.tags : extractTags(r.content ?? ''),

@@ -5,8 +5,6 @@ import {
   CalendarClock,
   CalendarDays,
   Cloud,
-  FileText,
-  Folder,
   GraduationCap,
   Hash,
   Layers,
@@ -19,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { RemIcon } from '@/components/RemIcon'
 import { getCardsForTag } from '@/db/cardRepository'
 import {
   createRem,
@@ -485,11 +484,7 @@ function CommandPaletteDialog({
                     }}
                     className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                   >
-                    {item.type === 'folder' ? (
-                      <Folder className="size-4 text-muted-foreground shrink-0" />
-                    ) : (
-                      <FileText className="size-4 text-muted-foreground shrink-0" />
-                    )}
+                    <RemIcon rem={item} className="size-4 shrink-0" />
                     <span className="truncate">
                       {item.content || 'Untitled'}
                     </span>
