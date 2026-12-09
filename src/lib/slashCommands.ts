@@ -99,6 +99,13 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
     keywords: ['card', 'flashcard', 'forward', '::'],
   },
   {
+    id: 'card-reverse',
+    label: 'Flashcard (Reverse)',
+    description: 'Insert << reverse delimiter',
+    category: 'Cards & Links',
+    keywords: ['card', 'flashcard', 'reverse', 'back', '<<'],
+  },
+  {
     id: 'card-bidi',
     label: 'Flashcard (Both Ways)',
     description: 'Insert <> bidirectional delimiter',

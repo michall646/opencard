@@ -26,6 +26,9 @@ describe('slashCommands', () => {
 
     const all = filterSlashCommands('')
     expect(all.length).toBeGreaterThan(15)
+    expect(filterSlashCommands('reverse').some((c) => c.id === 'card-reverse')).toBe(
+      true,
+    )
   })
 
   it('hides /ai-cards when AI is not configured and exposes it when configured', () => {

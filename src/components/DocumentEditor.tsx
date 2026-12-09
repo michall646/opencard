@@ -197,6 +197,7 @@ export function DocumentEditor({
     messages: [],
   })
   const [aiToast, setAiToast] = useState<string | null>(null)
+  const [toolbarHostEl, setToolbarHostEl] = useState<HTMLDivElement | null>(null)
 
   const askAiScope = useMemo(
     () =>
@@ -841,10 +842,11 @@ export function DocumentEditor({
       data-editor-density={settings.appearance.density}
       className={cn('flex-1 flex min-h-0 overflow-hidden', fontClass, densityClass)}
     >
-      <div
-        ref={editorAreaRef}
-        className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 py-6 pb-28 relative"
-      >
+      <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
+        <div
+          ref={editorAreaRef}
+          className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 py-6 pb-36 relative"
+        >
         {isFindOpen && (
           <div className="sticky top-2 z-30 ml-auto mb-2 w-fit max-w-full flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg">
             <Search className="size-3.5 text-muted-foreground shrink-0" />
@@ -1301,6 +1303,7 @@ export function DocumentEditor({
             allRems={allRems}
             cardsByRem={cardsByRem}
             bulletDots={settings.appearance.bulletDots}
+            toolbarPortalTarget={toolbarHostEl}
             onZoomRem={onSelectRem}
             onOpenReference={(title) => void handleOpenReference(title)}
             onOpenCardConfig={(remId, rect) =>
@@ -1364,6 +1367,11 @@ export function DocumentEditor({
             </div>
           )}
         </div>
+        </div>
+        <div
+          ref={setToolbarHostEl}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center md:pb-3.5"
+        />
       </div>
 
       {configPopover && configRem && (
