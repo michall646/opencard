@@ -188,13 +188,19 @@ describe('fsrsEngine & studyQueue', () => {
     const c1 = makeCard({ id: 'c1', remId: 'rem-1', direction: 'forward', dueAt: now - 10 })
     const c2 = makeCard({ id: 'c2', remId: 'rem-1', direction: 'reverse', dueAt: now - 5 })
 
-    const normalQueue = buildStudyQueue({ allRems: rems, allCards: [c1, c2], now })
+    const normalQueue = buildStudyQueue({
+      allRems: rems,
+      allCards: [c1, c2],
+      reviewOrder: 'due_oldest',
+      now,
+    })
     expect(normalQueue.map((c) => c.id)).toEqual(['c1'])
 
     const cramQueue = buildStudyQueue({
       allRems: rems,
       allCards: [c1, c2],
       cramMode: true,
+      reviewOrder: 'due_oldest',
       now,
     })
     expect(cramQueue.map((c) => c.id)).toEqual(['c1', 'c2'])

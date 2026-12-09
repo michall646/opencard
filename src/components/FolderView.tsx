@@ -3,19 +3,25 @@ import {
   BookOpen,
   ChevronRight,
   FilePlus,
-  FileText,
   Folder,
   FolderPlus,
   GraduationCap,
 } from 'lucide-react'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { RemAppearancePicker } from '@/components/RemAppearancePicker'
+import { RemIcon } from '@/components/RemIcon'
 import { Button } from '@/components/ui/button'
 import { useIsAiConfigured } from '@/lib/ai/config'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
-import { createRem, updateRemContent } from '@/db/remRepository'
+import {
+  createRem,
+  updateRemAppearance,
+  updateRemContent,
+} from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import { t } from '@/lib/i18n'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import type { AppSettings } from '@/lib/settingsStore'
 import {
   buildBreadcrumbs,
@@ -115,6 +121,10 @@ export function FolderView({
   const [now, setNow] = useState(() => Date.now())
   const [creatingSubfolder, setCreatingSubfolder] = useState(false)
   const [subfolderTitle, setSubfolderTitle] = useState('')
+  const [appearancePicker, setAppearancePicker] = useState<{
+    remId: string
+    anchorEl: HTMLElement
+  } | null>(null)
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -316,13 +326,16 @@ export function FolderView({
                     disabled={isLast}
                     onClick={() => onSelectRem(crumb.id)}
                     className={cn(
-                      'rounded px-1 py-0.5 transition-colors',
+                      'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors',
                       isLast
                         ? 'text-foreground font-medium'
                         : 'hover:bg-accent hover:text-foreground cursor-pointer',
                     )}
                   >
-                    {crumb.content || 'Untitled'}
+                    {(crumb.type === 'folder' || crumb.type === 'document') && (
+                      <RemIcon rem={crumb} className="size-3.5 shrink-0" />
+                    )}
+                    <span>{crumb.content || 'Untitled'}</span>
                   </button>
                 </span>
               )
@@ -333,7 +346,27 @@ export function FolderView({
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <Folder className="size-6 text-muted-foreground shrink-0" />
+            <button
+              type="button"
+              data-testid="folder-appearance-trigger"
+              title="Change folder color"
+              aria-label="Change folder color"
+              onClick={(e) => {
+                const el = e.currentTarget
+                setAppearancePicker((cur) =>
+                  cur?.remId === folder.id
+                    ? null
+                    : { remId: folder.id, anchorEl: el },
+                )
+              }}
+              className={cn(
+                'size-9 sm:size-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                getRemColorConfig(folder.iconColor)?.badgeBgClass ??
+                  'border-transparent hover:border-border hover:bg-accent',
+              )}
+            >
+              <RemIcon rem={folder} className="size-5 sm:size-6" />
+            </button>
             <FolderTitleInput
               key={folder.id}
               remId={folder.id}
@@ -553,11 +586,7 @@ export function FolderView({
                     className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {isChildFolder ? (
-                        <Folder className="size-4 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
-                      )}
+                      <RemIcon rem={child} className="size-4 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium truncate">
                           {child.content || 'Untitled'}
@@ -601,6 +630,16 @@ export function FolderView({
           )}
         </section>
       </div>
+
+      {appearancePicker && appearancePicker.remId === folder.id && (
+        <RemAppearancePicker
+          open
+          anchorEl={appearancePicker.anchorEl}
+          rem={folder}
+          onSelect={(patch) => void updateRemAppearance(folder.id, patch)}
+          onClose={() => setAppearancePicker(null)}
+        />
+      )}
     </main>
   )
 }

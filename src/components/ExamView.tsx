@@ -18,6 +18,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { AncestorContextBanner } from '@/components/AncestorContextBanner'
+import { ClozeCardView } from '@/components/ClozeCardView'
 import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { StructuredCardList } from '@/components/StructuredCardList'
@@ -60,6 +62,7 @@ import {
   type ExamModeOption,
 } from '@/lib/examEngine'
 import type { SupportedLocale } from '@/lib/settingsStore'
+import { extractAncestorContext } from '@/lib/ancestorContext'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -228,6 +231,22 @@ export function ExamView({
   const cardById = useMemo(
     () => new Map(allCards.map((c) => [c.id, c])),
     [allCards],
+  )
+  const remMap = useMemo(
+    () => new Map(allRems.map((r) => [r.id, r])),
+    [allRems],
+  )
+  const currentItemRem = useMemo(
+    () =>
+      currentItemCard ? remMap.get(currentItemCard.remId) ?? null : null,
+    [currentItemCard, remMap],
+  )
+  const currentItemAncestors = useMemo(
+    () =>
+      currentItemCard
+        ? extractAncestorContext(allRems, currentItemCard.remId)
+        : [],
+    [allRems, currentItemCard],
   )
 
   useEffect(() => {
@@ -1257,7 +1276,17 @@ export function ExamView({
                 </button>
               </div>
 
-              <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
+              <AncestorContextBanner ancestors={currentItemAncestors} />
+
+              <div
+                className={cn(
+                  'text-lg sm:text-xl font-medium leading-relaxed',
+                  currentItemCard?.cardType !== 'cloze' &&
+                    (!currentItemCard ||
+                      !isChildCardType(currentItemCard.cardType)) &&
+                    'whitespace-pre-wrap',
+                )}
+              >
                 {currentItemCard?.cardType === 'table' &&
                 currentItemCard.tableMeta ? (
                   <TableFlashcardView
@@ -1273,14 +1302,35 @@ export function ExamView({
                       revealed={recallRevealed}
                     />
                   </div>
+                ) : currentItemCard?.cardType === 'cloze' ? (
+                  <ClozeCardView
+                    sourceText={
+                      currentItem.prompt === currentItemCard.prompt
+                        ? currentItemRem?.content
+                        : undefined
+                    }
+                    prompt={currentItem.prompt}
+                    answer={currentItem.expectedAnswer}
+                    clozeIndex={currentItemCard.clozeIndex}
+                    revealed={
+                      recallRevealed || Boolean(aiGradesByItemId[currentItem.id])
+                    }
+                  />
                 ) : currentItemCard &&
                   isChildCardType(currentItemCard.cardType) &&
                   currentItemCard.direction === 'reverse' ? (
-                  <StructuredCardList
-                    items={currentItemCard.items}
-                    fallbackText={currentItem.prompt}
-                    variant={currentItemCard.cardType}
-                  />
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-medium text-muted-foreground">
+                      Recall the parent concept for these items:
+                    </div>
+                    <div className="rounded-lg border bg-muted/25 px-4 py-3 text-base sm:text-lg font-medium leading-relaxed">
+                      <StructuredCardList
+                        items={currentItemCard.items}
+                        fallbackText={currentItem.prompt}
+                        variant={currentItemCard.cardType}
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <FormattedText text={currentItem.prompt} interactive={false} />
                 )}
@@ -1453,15 +1503,45 @@ export function ExamView({
                   : 0
                 const hasStepReveal = isForwardOrdered && totalSteps > 1
 
+                const isForwardMultiline =
+                  currentItemCard?.cardType === 'multiline' &&
+                  currentItemCard.direction === 'forward'
+                const isForwardList =
+                  currentItemCard?.cardType === 'list' &&
+                  currentItemCard.direction === 'forward'
+
                 return (
                   <div className="space-y-4">
                     {hasStepReveal && !recallRevealed && (
-                      <div className="border-t pt-4 text-base text-foreground/90">
+                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
                         <StructuredCardList
                           items={currentItemCard?.items}
                           fallbackText={currentItem.expectedAnswer}
                           variant="ordered_list"
                           revealedStepCount={orderedRevealCount}
+                        />
+                      </div>
+                    )}
+
+                    {isForwardMultiline && !recallRevealed && (
+                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
+                        <StructuredCardList
+                          items={currentItemCard?.items}
+                          fallbackText={currentItem.expectedAnswer}
+                          variant="multiline"
+                          hiddenPreview
+                        />
+                      </div>
+                    )}
+
+                    {isForwardList && !recallRevealed && (
+                      <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base text-foreground/90">
+                        <StructuredCardList
+                          items={currentItemCard?.items}
+                          fallbackText={currentItem.expectedAnswer}
+                          variant="list"
+                          hiddenPreview
+                          checkable
                         />
                       </div>
                     )}
@@ -1504,25 +1584,29 @@ export function ExamView({
                     ) : (
                       <>
                         {!(
-                          currentItemCard?.cardType === 'table' &&
-                          currentItemCard.tableMeta
+                          (currentItemCard?.cardType === 'table' &&
+                            currentItemCard.tableMeta) ||
+                          currentItemCard?.cardType === 'cloze'
                         ) && (
-                          <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90">
-                            {currentItemCard &&
-                            isChildCardType(currentItemCard.cardType) &&
-                            currentItemCard.direction === 'forward' ? (
+                          currentItemCard &&
+                          isChildCardType(currentItemCard.cardType) &&
+                          currentItemCard.direction === 'forward' ? (
+                            <div className="border-l-2 border-primary/25 pl-3.5 text-base text-foreground/90 study-reveal-enter">
                               <StructuredCardList
                                 items={currentItemCard.items}
                                 fallbackText={currentItem.expectedAnswer}
                                 variant={currentItemCard.cardType}
+                                checkable={currentItemCard.cardType === 'list'}
                               />
-                            ) : (
+                            </div>
+                          ) : (
+                            <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90 study-reveal-enter">
                               <FormattedText
                                 text={currentItem.expectedAnswer}
                                 interactive={false}
                               />
-                            )}
-                          </div>
+                            </div>
+                          )
                         )}
                         <div className="grid grid-cols-2 gap-2">
                           <Button

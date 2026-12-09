@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Check, FileText, Folder, Search, X } from 'lucide-react'
+import { Check, Search, X } from 'lucide-react'
+import { RemIcon } from '@/components/RemIcon'
 import { buildBreadcrumbs, collectSubtreeIds } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, Rem } from '@/types/domain'
@@ -133,11 +134,7 @@ export function ScopePicker({
                 key={id}
                 className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground"
               >
-                {item.rem.type === 'folder' ? (
-                  <Folder className="size-3 shrink-0" />
-                ) : (
-                  <FileText className="size-3 shrink-0" />
-                )}
+                <RemIcon rem={item.rem} className="size-3 shrink-0" />
                 <span className="truncate max-w-44">{item.title}</span>
                 <button
                   type="button"
@@ -246,11 +243,7 @@ export function ScopePicker({
                 )}
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  {rem.type === 'folder' ? (
-                    <Folder className="size-4 mt-0.5 text-muted-foreground shrink-0" />
-                  ) : (
-                    <FileText className="size-4 mt-0.5 text-muted-foreground shrink-0" />
-                  )}
+                  <RemIcon rem={rem} className="size-4 mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div
                       className={cn(

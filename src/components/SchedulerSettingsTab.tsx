@@ -82,15 +82,24 @@ function SegmentedOptionRow<T extends string>({
   options,
   value,
   onSelect,
+  gridClassName,
 }: {
   options: Array<[T, string]>
   value: T
   onSelect: (val: T) => void
+  gridClassName?: string
 }) {
   return (
     <div
-      className="grid gap-1 rounded-lg border bg-muted/35 p-1"
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      className={cn(
+        'grid gap-1 rounded-lg border bg-muted/35 p-1',
+        gridClassName,
+      )}
+      style={
+        gridClassName
+          ? undefined
+          : { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }
+      }
     >
       {options.map(([val, label]) => {
         const active = value === val
@@ -256,19 +265,47 @@ export function SchedulerSettingsTab({
       </div>
 
       {/* Queue Order */}
-      <div className="space-y-1.5">
-        <span className="block text-xs font-medium text-foreground">
-          Study Order
-        </span>
-        <SegmentedOptionRow<NewReviewMix>
-          value={scheduler.newReviewMix}
-          onSelect={(val) => update({ newReviewMix: val })}
-          options={[
-            ['reviews_first', 'Reviews First'],
-            ['interleave', 'Mixed'],
-            ['new_first', 'New First'],
-          ]}
-        />
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-foreground">
+            Queue Order
+          </span>
+          <SegmentedOptionRow<ReviewOrder>
+            value={scheduler.reviewOrder}
+            onSelect={(val) => update({ reviewOrder: val })}
+            gridClassName="grid-cols-2 sm:grid-cols-4"
+            options={[
+              ['random', 'Random'],
+              ['document_order', 'In Order'],
+              ['due_oldest', 'Most Overdue'],
+              ['shortest_interval', 'Shortest Interval'],
+            ]}
+          />
+          <span className="block text-[11px] text-muted-foreground">
+            {scheduler.reviewOrder === 'document_order'
+              ? 'Studies cards sequentially following your folder, document, and bullet outline.'
+              : scheduler.reviewOrder === 'random'
+                ? 'Shuffles cards per study session so review order stays unpredictable.'
+                : scheduler.reviewOrder === 'due_oldest'
+                  ? 'Prioritizes cards that have been overdue the longest.'
+                  : 'Starts with shorter-interval cards first.'}
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-foreground">
+            New vs Review Mix
+          </span>
+          <SegmentedOptionRow<NewReviewMix>
+            value={scheduler.newReviewMix}
+            onSelect={(val) => update({ newReviewMix: val })}
+            options={[
+              ['reviews_first', 'Reviews First'],
+              ['interleave', 'Mixed'],
+              ['new_first', 'New First'],
+            ]}
+          />
+        </div>
       </div>
 
       {/* Learning Steps */}
@@ -400,21 +437,6 @@ export function SchedulerSettingsTab({
                   className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Due card sorting
-              </span>
-              <SegmentedOptionRow<ReviewOrder>
-                value={scheduler.reviewOrder}
-                onSelect={(val) => update({ reviewOrder: val })}
-                options={[
-                  ['due_oldest', 'Most Overdue'],
-                  ['shortest_interval', 'Shortest Interval'],
-                  ['random', 'Random'],
-                ]}
-              />
             </div>
 
             <div className="grid grid-cols-2 gap-3 items-end">

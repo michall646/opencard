@@ -12,7 +12,6 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  FileText,
   GraduationCap,
   Hash,
   MessageSquare,
@@ -26,6 +25,8 @@ import {
 } from '@/components/AiCardPreviewModal'
 import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { RemAppearancePicker } from '@/components/RemAppearancePicker'
+import { RemIcon } from '@/components/RemIcon'
 import { TutorDrawer, type TutorScopeOption } from '@/components/TutorDrawer'
 import { ImageOcclusionModal } from '@/components/editor/ImageOcclusionModal'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
@@ -36,6 +37,7 @@ import {
   createRem,
   insertGeneratedCardRems,
   openOrCreateDocumentByTitle,
+  updateRemAppearance,
   updateRemContent,
   type GeneratedCardInsertSpec,
 } from '@/db/remRepository'
@@ -60,6 +62,7 @@ import {
 } from '@/lib/exportWorkspace'
 import { t } from '@/lib/i18n'
 import { findBacklinks } from '@/lib/referenceParser'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import type { AppSettings } from '@/lib/settingsStore'
 import {
   buildBreadcrumbs,
@@ -232,6 +235,10 @@ export function DocumentEditor({
   const [configPopover, setConfigPopover] = useState<{
     remId: string
     rect: DOMRect
+  } | null>(null)
+  const [appearancePicker, setAppearancePicker] = useState<{
+    remId: string
+    anchorEl: HTMLElement
   } | null>(null)
   const [portalPickerOpen, setPortalPickerOpen] = useState(false)
   const [portalSearch, setPortalSearch] = useState('')
@@ -837,13 +844,16 @@ export function DocumentEditor({
                       disabled={isLast}
                       onClick={() => onSelectRem(crumb.id)}
                       className={cn(
-                        'rounded px-1 py-0.5 transition-colors',
+                        'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors',
                         isLast
                           ? 'text-foreground font-medium'
                           : 'hover:bg-accent hover:text-foreground cursor-pointer',
                       )}
                     >
-                      {crumb.content || 'Untitled'}
+                      {(crumb.type === 'folder' || crumb.type === 'document') && (
+                        <RemIcon rem={crumb} className="size-3.5 shrink-0" />
+                      )}
+                      <span>{crumb.content || 'Untitled'}</span>
                     </button>
                   </span>
                 )
@@ -852,11 +862,36 @@ export function DocumentEditor({
           )}
 
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <DocumentTitleInput
-              key={activeRem.id}
-              remId={activeRem.id}
-              content={activeRem.content}
-            />
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              {activeRem.type === 'document' && (
+                <button
+                  type="button"
+                  data-testid="doc-appearance-trigger"
+                  title="Change icon & color"
+                  aria-label="Change document icon and color"
+                  onClick={(e) => {
+                    const el = e.currentTarget
+                    setAppearancePicker((cur) =>
+                      cur?.remId === activeRem.id
+                        ? null
+                        : { remId: activeRem.id, anchorEl: el },
+                    )
+                  }}
+                  className={cn(
+                    'size-9 sm:size-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                    getRemColorConfig(activeRem.iconColor)?.badgeBgClass ??
+                      'border-transparent hover:border-border hover:bg-accent',
+                  )}
+                >
+                  <RemIcon rem={activeRem} className="size-5 sm:size-6" />
+                </button>
+              )}
+              <DocumentTitleInput
+                key={activeRem.id}
+                remId={activeRem.id}
+                content={activeRem.content}
+              />
+            </div>
             <div className="flex items-center gap-1.5 shrink-0 relative">
               <ExamIndicator
                 exams={upcomingExams}
@@ -1042,7 +1077,7 @@ export function DocumentEditor({
                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
                         >
                           {cand.type === 'document' ? (
-                            <FileText className="size-3.5 text-muted-foreground shrink-0" />
+                            <RemIcon rem={cand} className="size-3.5 shrink-0" />
                           ) : (
                             <Hash className="size-3.5 text-muted-foreground shrink-0" />
                           )}
@@ -1321,6 +1356,17 @@ export function DocumentEditor({
           }}
         />
       )}
+      {appearancePicker &&
+        activeRem.type === 'document' &&
+        appearancePicker.remId === activeRem.id && (
+          <RemAppearancePicker
+            open
+            anchorEl={appearancePicker.anchorEl}
+            rem={activeRem}
+            onSelect={(patch) => void updateRemAppearance(activeRem.id, patch)}
+            onClose={() => setAppearancePicker(null)}
+          />
+        )}
     </div>
   )
 }

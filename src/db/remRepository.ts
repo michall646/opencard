@@ -8,6 +8,7 @@ import {
   swapCardSides,
 } from '@/lib/cardParser'
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
+import { isValidRemColor } from '@/lib/remAppearance'
 import { normalizeOcclusionData } from '@/lib/imageOcclusion'
 import {
   TABLE_ROW_LABEL_COL_ID,
@@ -41,6 +42,7 @@ import type {
   HighlightColor,
   ImageOcclusionData,
   Rem,
+  RemColor,
   RemReference,
   RemTableData,
   RemType,
@@ -529,6 +531,36 @@ export async function toggleRemPinned(id: string): Promise<void> {
   if (!rem) return
   await db.rems.update(id, {
     isPinned: !rem.isPinned,
+    updatedHlc: nextHlc(),
+  })
+}
+
+export async function updateRemAppearance(
+  id: string,
+  patch: { icon?: string | null; iconColor?: RemColor | null },
+): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (!rem || rem.deletedAt !== null) return
+
+  const nextIcon =
+    rem.type === 'document'
+      ? patch.icon === undefined
+        ? (rem.icon ?? null)
+        : typeof patch.icon === 'string' && patch.icon.trim()
+          ? patch.icon.trim()
+          : null
+      : null
+
+  const nextColor =
+    patch.iconColor === undefined
+      ? (rem.iconColor ?? null)
+      : patch.iconColor && isValidRemColor(patch.iconColor)
+        ? patch.iconColor
+        : null
+
+  await db.rems.update(id, {
+    icon: nextIcon,
+    iconColor: nextColor,
     updatedHlc: nextHlc(),
   })
 }

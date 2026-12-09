@@ -380,6 +380,7 @@ describe('settings, i18n & precision scheduler', () => {
       allCards: cards,
       dailyNewLimit: 3,
       dailyReviewLimit: 5,
+      reviewOrder: 'due_oldest',
       newReviewMix: 'reviews_first',
       todayReviewLogs: todayLogs,
       now,
@@ -472,6 +473,66 @@ describe('settings, i18n & precision scheduler', () => {
       expect(props.get('--rem-portal-indent-pl')).toBe(
         OUTLINER_INDENT_VARS.wide.portalPl,
       )
+    } finally {
+      if (originalStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        })
+      }
+    }
+  })
+
+  it('defaults reviewOrder to random and normalizes document_order and invalid values in loadAppSettings', () => {
+    expect(DEFAULT_SETTINGS.scheduler.reviewOrder).toBe('random')
+
+    const originalStorage = (globalThis as { localStorage?: Storage })
+      .localStorage
+    const store = new Map<string, string>()
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      },
+      key: () => null,
+      length: 0,
+    } as Storage
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: mockStorage,
+      configurable: true,
+    })
+
+    try {
+      for (const mode of [
+        'document_order',
+        'random',
+        'due_oldest',
+        'shortest_interval',
+      ] as const) {
+        store.set(
+          'opencard-settings-v1',
+          JSON.stringify({ scheduler: { reviewOrder: mode } }),
+        )
+        expect(loadAppSettings().scheduler.reviewOrder).toBe(mode)
+      }
+
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({ scheduler: { reviewOrder: 'unknown_order' } }),
+      )
+      expect(loadAppSettings().scheduler.reviewOrder).toBe('random')
+
+      store.set('opencard-settings-v1', JSON.stringify({ scheduler: {} }))
+      expect(loadAppSettings().scheduler.reviewOrder).toBe('random')
     } finally {
       if (originalStorage === undefined) {
         delete (globalThis as { localStorage?: Storage }).localStorage

@@ -10,6 +10,7 @@ import type {
   FsrsCardState,
   PomodoroLog,
   Rem,
+  RemColor,
   ReviewLog,
 } from '@/types/domain'
 
@@ -119,6 +120,9 @@ export interface DeckKnowledgeStat {
   remId: string
   title: string
   folderPath: string[]
+  icon?: string | null
+  iconColor?: RemColor | null
+  folderColor?: RemColor | null
   totalCards: number
   activeCards: number
   newCount: number
@@ -848,9 +852,11 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       cardDeckLookup.set(c.id, { remId: doc.id, title: docTitle })
     }
 
-    const folderPath = buildBreadcrumbs(allRems, doc.parentId).map(
+    const folderCrumbs = buildBreadcrumbs(allRems, doc.parentId)
+    const folderPath = folderCrumbs.map(
       (anc) => anc.content.trim() || 'Untitled',
     )
+    const folderColor = folderCrumbs.at(-1)?.iconColor ?? null
 
     let suspendedCount = 0
     let newCount = 0
@@ -966,6 +972,9 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       remId: doc.id,
       title: docTitle,
       folderPath,
+      icon: doc.icon ?? null,
+      iconColor: doc.iconColor ?? null,
+      folderColor,
       totalCards: docCards.length,
       activeCards: docActiveCards,
       newCount,

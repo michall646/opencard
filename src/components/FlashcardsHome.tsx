@@ -4,7 +4,6 @@ import {
   BookOpen,
   CalendarClock,
   ChevronRight,
-  FileText,
   Flame,
   FolderKanban,
   Layers,
@@ -14,6 +13,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
+import { RemIcon } from '@/components/RemIcon'
 import { CardsTab } from '@/components/stats/CardsTab'
 import { DecksTab } from '@/components/stats/DecksTab'
 import { ExamsTab } from '@/components/stats/ExamsTab'
@@ -426,7 +426,14 @@ export function FlashcardsHome({
                         className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <FileText className="size-4 shrink-0 text-muted-foreground" />
+                          <RemIcon
+                            rem={{
+                              type: 'document',
+                              icon: deck.icon ?? null,
+                              iconColor: deck.iconColor ?? null,
+                            }}
+                            className="size-4 shrink-0"
+                          />
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">
                               {deck.title}

@@ -5,11 +5,11 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
-  FileText,
   Folder,
   Play,
   Search,
 } from 'lucide-react'
+import { RemIcon } from '@/components/RemIcon'
 import { Button } from '@/components/ui/button'
 import type { DeckKnowledgeStat } from '@/lib/detailedStats'
 import { cn } from '@/lib/utils'
@@ -224,7 +224,14 @@ export function DecksTab({
                     ) : (
                       <ChevronDown className="size-3.5" />
                     )}
-                    <Folder className="size-3.5" />
+                    <RemIcon
+                      rem={{
+                        type: 'folder',
+                        icon: null,
+                        iconColor: groupDecks[0]?.folderColor ?? null,
+                      }}
+                      className="size-3.5 shrink-0"
+                    />
                     <span>{groupName}</span>
                     <span className="text-[11px] opacity-70 tabular-nums">
                       ({groupDecks.length}
@@ -245,7 +252,14 @@ export function DecksTab({
                           className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/35 transition-colors"
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <FileText className="size-4 shrink-0 text-muted-foreground" />
+                            <RemIcon
+                              rem={{
+                                type: 'document',
+                                icon: deck.icon ?? null,
+                                iconColor: deck.iconColor ?? null,
+                              }}
+                              className="size-4 shrink-0"
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-medium truncate">
                                 {deck.title}

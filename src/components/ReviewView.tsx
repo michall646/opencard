@@ -1,26 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
   EyeOff,
+  Keyboard,
   Lightbulb,
+  ListOrdered,
   Loader2,
   Pencil,
   Plus,
   Scale,
+  Shuffle,
   Sparkles,
   Stethoscope,
   Undo2,
   X,
   XCircle,
 } from 'lucide-react'
+import { AncestorContextBanner } from '@/components/AncestorContextBanner'
+import { AnswerDiffView } from '@/components/AnswerDiffView'
 import { CardDoctorModal } from '@/components/CardDoctorModal'
+import { ClozeCardView } from '@/components/ClozeCardView'
 import { FormattedText } from '@/components/FormattedText'
 import { ImageOcclusionCanvas } from '@/components/ImageOcclusionCanvas'
 import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
+import { RemIcon } from '@/components/RemIcon'
 import { StructuredCardList } from '@/components/StructuredCardList'
 import { TableFlashcardView } from '@/components/TableFlashcardView'
 import { TutorDrawer } from '@/components/TutorDrawer'
@@ -56,12 +63,13 @@ import {
   type TutorMessage,
   type TutorQuickActionChip,
 } from '@/lib/ai/prompts'
+import { extractAncestorContext } from '@/lib/ancestorContext'
 import { isTypeInAnswerCorrect } from '@/lib/examEngine'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
 import { t } from '@/lib/i18n'
 import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
-import type { AppSettings } from '@/lib/settingsStore'
+import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
   collectEditableChildBullets,
   countTopLevelSteps,
@@ -69,7 +77,7 @@ import {
   parseStructuredItems,
 } from '@/lib/structuredCard'
 import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
-import { buildBreadcrumbs, getActiveChildren } from '@/lib/tree'
+import { buildBreadcrumbs, getActiveChildren, newId } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -256,6 +264,11 @@ export function ReviewView({
   const aiConfigured = useIsAiConfigured()
   const aiConfig = useAiConfig()
   const [cramMode, setCramMode] = useState(initialCram)
+  const [sessionOrder, setSessionOrder] = useState<ReviewOrder>(
+    () => settings.scheduler.reviewOrder,
+  )
+  const [sessionSeed, setSessionSeed] = useState<string>(() => newId())
+  const [lockedCardId, setLockedCardId] = useState<string | null>(null)
   const [extraNewLimit, setExtraNewLimit] = useState(0)
   const [buriedIds, setBuriedIds] = useState<Set<string>>(() => new Set())
   const [cramDoneIds, setCramDoneIds] = useState<Set<string>>(() => new Set())
@@ -263,6 +276,7 @@ export function ReviewView({
   const [stepCount, setStepCount] = useState(0)
   const [revealed, setRevealed] = useState(false)
   const [orderedRevealCount, setOrderedRevealCount] = useState(0)
+  const [multilineRevealCount, setMultilineRevealCount] = useState(0)
   const [peekAllMasks, setPeekAllMasks] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
@@ -291,6 +305,7 @@ export function ReviewView({
     action: TutorQuickActionChip
   } | null>(null)
   const [typeAnswerMode, setTypeAnswerMode] = useState<boolean>(loadTypeAnswerMode)
+  const [localTypeMode, setLocalTypeMode] = useState(false)
   const [typedAnswer, setTypedAnswer] = useState('')
   const [submittedAnswer, setSubmittedAnswer] = useState<string | null>(null)
   const [judgingAnswer, setJudgingAnswer] = useState(false)
@@ -410,13 +425,14 @@ export function ReviewView({
       burySiblings: settings.scheduler.burySiblings,
       dailyNewLimit: settings.scheduler.dailyNewLimit,
       dailyReviewLimit: settings.scheduler.dailyReviewLimit,
-      reviewOrder: settings.scheduler.reviewOrder,
+      reviewOrder: sessionOrder,
       newReviewMix: settings.scheduler.newReviewMix,
       dayStartHour: settings.scheduler.dayStartHour,
       todayReviewLogs: reviewLogs,
       extraNewLimit,
       buriedCardIds: buriedIds,
       excludeCardIds: requeueIdSet,
+      shuffleSeed: sessionSeed,
     })
     return cramMode ? base.filter((c) => !cramDoneIds.has(c.id)) : base
   }, [
@@ -431,7 +447,8 @@ export function ReviewView({
     settings.scheduler.burySiblings,
     settings.scheduler.dailyNewLimit,
     settings.scheduler.dailyReviewLimit,
-    settings.scheduler.reviewOrder,
+    sessionOrder,
+    sessionSeed,
     settings.scheduler.newReviewMix,
     settings.scheduler.dayStartHour,
     extraNewLimit,
@@ -448,6 +465,18 @@ export function ReviewView({
   const currentCard = useMemo(() => {
     if (pinnedCard) {
       return cardById.get(pinnedCard.id) ?? pinnedCard
+    }
+
+    if (lockedCardId) {
+      const stillInSession =
+        queue.some((c) => c.id === lockedCardId) ||
+        sessionRequeue.some((r) => r.cardId === lockedCardId)
+      if (stillInSession) {
+        const locked = cardById.get(lockedCardId)
+        if (locked && locked.deletedAt === null && !locked.suspended) {
+          return locked
+        }
+      }
     }
 
     const readyRequeue = sessionRequeue.find(
@@ -468,7 +497,12 @@ export function ReviewView({
     }
 
     return null
-  }, [pinnedCard, cardById, sessionRequeue, stepCount, queue])
+  }, [pinnedCard, lockedCardId, cardById, sessionRequeue, stepCount, queue])
+
+  const nextLockedCardId = pinnedCard ? lockedCardId : (currentCard?.id ?? null)
+  if (nextLockedCardId !== lockedCardId) {
+    setLockedCardId(nextLockedCardId)
+  }
 
   const currentRem = useMemo(
     () => (currentCard ? allRems.find((r) => r.id === currentCard.remId) ?? null : null),
@@ -477,6 +511,11 @@ export function ReviewView({
 
   const breadcrumbs = useMemo(
     () => (currentCard ? buildBreadcrumbs(allRems, currentCard.remId) : []),
+    [allRems, currentCard],
+  )
+
+  const ancestorContext = useMemo(
+    () => (currentCard ? extractAncestorContext(allRems, currentCard.remId) : []),
     [allRems, currentCard],
   )
 
@@ -577,6 +616,17 @@ export function ReviewView({
     return countTopLevelSteps(currentCard.items, currentCard.answer)
   }, [currentCard])
 
+  const multilineTotalGroups = useMemo(() => {
+    if (
+      !currentCard ||
+      currentCard.cardType !== 'multiline' ||
+      currentCard.direction !== 'forward'
+    ) {
+      return 0
+    }
+    return countTopLevelSteps(currentCard.items, currentCard.answer)
+  }, [currentCard])
+
   const structuredItemCount = useMemo(() => {
     if (!currentCard || !isChildCardType(currentCard.cardType)) return 0
     const text =
@@ -591,12 +641,19 @@ export function ReviewView({
     currentCard.direction === 'forward' &&
     orderedTotalSteps > 1
 
+  const supportsMultilineStepReveal =
+    currentCard?.cardType === 'multiline' &&
+    currentCard.direction === 'forward' &&
+    multilineTotalGroups >= 3
+
   const advance = useCallback(() => {
     judgeAbortRef.current?.abort()
     judgeAbortRef.current = null
     setPinnedCard(null)
+    setLockedCardId(null)
     setRevealed(false)
     setOrderedRevealCount(0)
+    setMultilineRevealCount(0)
     setPeekAllMasks(false)
     setEditing(false)
     setChildDrafts([])
@@ -619,9 +676,49 @@ export function ReviewView({
     if (orderedTotalSteps > 0) {
       setOrderedRevealCount(orderedTotalSteps)
     }
+    if (multilineTotalGroups > 0) {
+      setMultilineRevealCount(multilineTotalGroups)
+    }
     setRevealed(true)
     setLiveAnnouncement('Answer revealed')
-  }, [orderedTotalSteps])
+  }, [orderedTotalSteps, multilineTotalGroups])
+
+  const handleToggleSessionOrder = useCallback(() => {
+    const nextOrder: ReviewOrder =
+      sessionOrder === 'document_order' ? 'random' : 'document_order'
+    judgeAbortRef.current?.abort()
+    judgeAbortRef.current = null
+    setSessionOrder(nextOrder)
+    if (nextOrder === 'random') {
+      setSessionSeed(newId())
+    }
+    setPinnedCard(null)
+    setLockedCardId(null)
+    setRevealed(false)
+    setOrderedRevealCount(0)
+    setMultilineRevealCount(0)
+    setPeekAllMasks(false)
+    setEditing(false)
+    setTypedAnswer('')
+    setSubmittedAnswer(null)
+    setJudgingAnswer(false)
+    setJudgeResult(null)
+    setCardStepKey((k) => k + 1)
+    showToast(
+      nextOrder === 'document_order'
+        ? 'Queue order: In order'
+        : 'Queue order: Random',
+    )
+  }, [sessionOrder, showToast])
+
+  const handleCheckLocalTypedAnswer = useCallback(() => {
+    if (!currentCard) return
+    const trimmed = typedAnswer.trim()
+    if (!trimmed) return
+    setSubmittedAnswer(trimmed)
+    setJudgeResult(null)
+    revealAnswer()
+  }, [currentCard, typedAnswer, revealAnswer])
 
   const handleCheckTypedAnswer = useCallback(async () => {
     if (!currentCard || !aiConfigured || judgingAnswer) return
@@ -697,6 +794,29 @@ export function ReviewView({
       setLiveAnnouncement(`Step ${nextCount} of ${orderedTotalSteps} revealed`)
     }
   }, [supportsStepReveal, orderedRevealCount, orderedTotalSteps, revealAnswer])
+
+  const revealNextMultilineGroup = useCallback(() => {
+    if (!supportsMultilineStepReveal) {
+      revealAnswer()
+      return
+    }
+    const nextCount = multilineRevealCount + 1
+    if (nextCount >= multilineTotalGroups) {
+      setMultilineRevealCount(multilineTotalGroups)
+      setRevealed(true)
+      setLiveAnnouncement('All points revealed')
+    } else {
+      setMultilineRevealCount(nextCount)
+      setLiveAnnouncement(
+        `Point ${nextCount} of ${multilineTotalGroups} revealed`,
+      )
+    }
+  }, [
+    supportsMultilineStepReveal,
+    multilineRevealCount,
+    multilineTotalGroups,
+    revealAnswer,
+  ])
 
   useEffect(() => {
     if (revealed && answerSectionRef.current) {
@@ -876,8 +996,10 @@ export function ReviewView({
     judgeAbortRef.current?.abort()
     judgeAbortRef.current = null
     setPinnedCard(last.card)
+    setLockedCardId(null)
     setRevealed(false)
     setOrderedRevealCount(0)
+    setMultilineRevealCount(0)
     setPeekAllMasks(false)
     setEditing(false)
     setChildDrafts([])
@@ -1255,6 +1377,40 @@ export function ReviewView({
                 <span>{pomodoro.formattedTime}</span>
               </button>
             )}
+            <button
+              type="button"
+              data-testid="review-order-toggle"
+              onClick={handleToggleSessionOrder}
+              title={
+                sessionOrder === 'document_order'
+                  ? 'Studying in document order — click to switch to random'
+                  : 'Click to study in document order'
+              }
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer shrink-0',
+                sessionOrder === 'document_order'
+                  ? 'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15'
+                  : 'bg-card/80 text-muted-foreground hover:text-foreground hover:bg-accent',
+              )}
+            >
+              {sessionOrder === 'document_order' ? (
+                <>
+                  <ListOrdered className="size-3.5" />
+                  <span>In order</span>
+                </>
+              ) : (
+                <>
+                  <Shuffle className="size-3.5" />
+                  <span>
+                    {sessionOrder === 'random'
+                      ? 'Random'
+                      : sessionOrder === 'due_oldest'
+                        ? 'Overdue'
+                        : 'Short int.'}
+                  </span>
+                </>
+              )}
+            </button>
             <span className="text-xs text-muted-foreground tabular-nums">
               {remainingTotal} left · {reviewedCount} done
             </span>
@@ -1326,6 +1482,8 @@ export function ReviewView({
                   setCramDoneIds(new Set())
                   setBuriedIds(new Set())
                   setSessionRequeue([])
+                  setSessionSeed(newId())
+                  setLockedCardId(null)
                   setCramMode(true)
                 }}
               >
@@ -1368,36 +1526,53 @@ export function ReviewView({
                 <div
                   key={`${currentCard.id}-${cardStepKey}`}
                   className={cn(
-                    'rounded-xl border bg-card p-5 sm:p-8 shadow-sm space-y-3.5 sm:space-y-4',
+                    'rounded-xl border bg-card p-5 sm:p-8 shadow-sm flex flex-col gap-3.5 sm:gap-4',
                     cardExiting ? 'study-card-exit' : 'study-card-enter',
                   )}
                 >
                   {/* Card Header */}
-                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    {onOpenRem ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenRem(currentCard.remId)}
-                        title="Open in note"
-                        className="inline-flex items-center gap-1 truncate max-w-full hover:text-foreground transition-colors cursor-pointer text-left"
-                      >
-                        <span className="truncate">
-                          {breadcrumbs
-                            .slice(0, -1)
-                            .map((b) => stripBlockPrefix(b.content) || 'Untitled')
-                            .join(' / ') || 'Workspace'}
+                  <div className="flex items-center justify-between gap-2 text-muted-foreground shrink-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {(() => {
+                      const headerCrumbs = breadcrumbs.slice(0, -1)
+                      const crumbContent =
+                        headerCrumbs.length > 0 ? (
+                          headerCrumbs.map((b, idx) => (
+                            <Fragment key={b.id}>
+                              {idx > 0 && (
+                                <span className="mx-1 opacity-55">/</span>
+                              )}
+                              {(b.type === 'folder' || b.type === 'document') && (
+                                <RemIcon
+                                  rem={b}
+                                  className="inline-block size-3.5 align-[-0.18em] mr-1"
+                                />
+                              )}
+                              <span>
+                                {stripBlockPrefix(b.content) || 'Untitled'}
+                              </span>
+                            </Fragment>
+                          ))
+                        ) : (
+                          <span>Workspace</span>
+                        )
+
+                      return onOpenRem ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRem(currentCard.remId)}
+                          title="Open in note"
+                          className="inline-flex items-center gap-1 text-[13px] sm:text-sm truncate max-w-full hover:text-foreground transition-colors cursor-pointer text-left"
+                        >
+                          <span className="truncate">{crumbContent}</span>
+                          <ArrowUpRight className="size-3.5 shrink-0 opacity-70" />
+                        </button>
+                      ) : (
+                        <span className="text-[13px] sm:text-sm truncate max-w-full">
+                          {crumbContent}
                         </span>
-                        <ArrowUpRight className="size-3 shrink-0 opacity-70" />
-                      </button>
-                    ) : (
-                      <span className="truncate max-w-full">
-                        {breadcrumbs
-                          .slice(0, -1)
-                          .map((b) => stripBlockPrefix(b.content) || 'Untitled')
-                          .join(' / ') || 'Workspace'}
-                      </span>
-                    )}
+                      )
+                    })()}
                     {activeExamForCard && (
                       <span
                         title={`${activeExamForCard.title} · ${Math.max(
@@ -1414,7 +1589,7 @@ export function ReviewView({
                       </span>
                     )}
                     {requeueIdSet.has(currentCard.id) && (
-                      <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300 shrink-0">
                         Re-learning
                       </span>
                     )}
@@ -1422,7 +1597,7 @@ export function ReviewView({
                       currentCard.lapses >= settings.scheduler.leechThreshold && (
                         <span
                           title="Missed repeatedly — consider editing or simplifying this card"
-                          className="rounded border border-destructive/40 px-1.5 py-0.5 text-[11px] text-destructive"
+                          className="rounded border border-destructive/40 px-1.5 py-0.5 text-[11px] text-destructive shrink-0"
                         >
                           Leech ({currentCard.lapses})
                         </span>
@@ -1433,6 +1608,23 @@ export function ReviewView({
                     <span className="uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5">
                       {formatCardTypeLabel(currentCard)}
                     </span>
+                    {!aiConfigured &&
+                      (currentCard.cardType === 'basic' ||
+                        currentCard.cardType === 'cloze') && (
+                        <Button
+                          type="button"
+                          variant={localTypeMode ? 'secondary' : 'ghost'}
+                          size="icon"
+                          data-testid="review-type-recall-toggle"
+                          aria-pressed={localTypeMode}
+                          aria-label="Toggle type-answer mode"
+                          title="Type answer mode"
+                          className="size-9 sm:size-8"
+                          onClick={() => setLocalTypeMode((prev) => !prev)}
+                        >
+                          <Keyboard className="size-4 sm:size-3.5" />
+                        </Button>
+                      )}
                     <Button
                       variant="ghost"
                       size="icon"
@@ -1464,7 +1656,8 @@ export function ReviewView({
                   </div>
                 </div>
 
-                {/* Edit in place or Card Prompt/Answer */}
+                {/* Edit in place or Scrollable Card Prompt/Answer */}
+                <div className="sm:max-h-[min(62dvh,540px)] sm:overflow-y-auto pr-0.5 -mr-0.5">
                 {editing ? (
                   currentCard.cardType === 'table' && currentCard.tableMeta ? (
                     <div className="space-y-3">
@@ -1613,7 +1806,11 @@ export function ReviewView({
                   </div>
                   )
                 ) : (
-                  <div className="space-y-5 sm:space-y-6">
+                  <div className="space-y-4 sm:space-y-5">
+                    {ancestorContext.length > 0 && (
+                      <AncestorContextBanner ancestors={ancestorContext} />
+                    )}
+
                     {currentCard.cardType === 'table' &&
                     currentCard.tableMeta ? (
                       <TableFlashcardView
@@ -1663,6 +1860,16 @@ export function ReviewView({
                           </div>
                         )}
                       </div>
+                    ) : currentCard.cardType === 'cloze' ? (
+                      <div className="text-lg sm:text-xl font-medium leading-relaxed">
+                        <ClozeCardView
+                          sourceText={currentRem?.content}
+                          prompt={currentCard.prompt}
+                          answer={currentCard.answer}
+                          clozeIndex={currentCard.clozeIndex}
+                          revealed={revealed}
+                        />
+                      </div>
                     ) : (
                       <>
                         {isChildCardType(currentCard.cardType) &&
@@ -1671,7 +1878,7 @@ export function ReviewView({
                             <div className="text-xs font-medium text-muted-foreground">
                               Recall the parent concept for these items:
                             </div>
-                            <div className="text-base sm:text-lg font-medium leading-relaxed">
+                            <div className="rounded-lg border bg-muted/25 px-4 py-3 text-base sm:text-lg font-medium leading-relaxed">
                               <StructuredCardList
                                 items={currentCard.items}
                                 fallbackText={currentCard.prompt}
@@ -1681,53 +1888,138 @@ export function ReviewView({
                           </div>
                         ) : (
                           <div className="space-y-2">
-                            <div className="text-lg sm:text-xl font-medium leading-relaxed whitespace-pre-wrap">
+                            <div
+                              className={cn(
+                                'text-lg sm:text-xl font-medium leading-relaxed',
+                                !isChildCardType(currentCard.cardType) &&
+                                  'whitespace-pre-wrap',
+                              )}
+                            >
                               <CardFormattedBody text={currentCard.prompt} />
                             </div>
                             {isChildCardType(currentCard.cardType) &&
                               structuredItemCount > 0 && (
-                                <div className="text-xs text-muted-foreground">
+                                <div className="inline-flex items-center rounded-full border bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                                   {currentCard.cardType === 'ordered_list'
                                     ? `Ordered sequence · ${orderedTotalSteps} steps`
                                     : currentCard.cardType === 'list'
                                       ? `Unordered list · ${structuredItemCount} ${structuredItemCount === 1 ? 'item' : 'items'}`
-                                      : structuredItemCount > 1
-                                        ? `Multiline · ${structuredItemCount} points`
-                                        : null}
+                                      : `Multiline · ${structuredItemCount} ${structuredItemCount === 1 ? 'point' : 'points'}`}
                                 </div>
                               )}
                           </div>
                         )}
 
                         {supportsStepReveal && !revealed && (
-                          <div className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                          <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
                             <StructuredCardList
                               items={currentCard.items}
                               fallbackText={currentCard.answer}
                               variant="ordered_list"
                               revealedStepCount={orderedRevealCount}
                             />
+                            <div className="mt-2.5 hidden sm:flex items-center gap-2 text-[11px] text-muted-foreground">
+                              <span>
+                                <kbd className="rounded border px-1">Space</kbd> next step
+                              </span>
+                              <span className="opacity-50">·</span>
+                              <span>
+                                <kbd className="rounded border px-1">Shift+Space</kbd> reveal all
+                              </span>
+                            </div>
                           </div>
                         )}
 
+                        {currentCard.cardType === 'multiline' &&
+                          currentCard.direction === 'forward' &&
+                          !revealed &&
+                          structuredItemCount > 0 && (
+                            <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                              <StructuredCardList
+                                items={currentCard.items}
+                                fallbackText={currentCard.answer}
+                                variant="multiline"
+                                hiddenPreview
+                                revealedGroupCount={multilineRevealCount}
+                                onRevealNextGroup={
+                                  supportsMultilineStepReveal
+                                    ? revealNextMultilineGroup
+                                    : undefined
+                                }
+                              />
+                            </div>
+                          )}
+
+                        {currentCard.cardType === 'list' &&
+                          currentCard.direction === 'forward' &&
+                          !revealed &&
+                          structuredItemCount > 0 && (
+                            <div className="border-l-2 border-primary/20 pl-3.5 pt-0.5 text-base sm:text-lg text-foreground/90 leading-relaxed">
+                              <StructuredCardList
+                                items={currentCard.items}
+                                fallbackText={currentCard.answer}
+                                variant="list"
+                                hiddenPreview
+                                checkable
+                              />
+                            </div>
+                          )}
+
                         {revealed && (
-                          <div
-                            ref={answerSectionRef}
-                            className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
-                          >
-                            {isChildCardType(currentCard.cardType) &&
-                            currentCard.direction === 'forward' ? (
+                          isChildCardType(currentCard.cardType) &&
+                          currentCard.direction === 'forward' ? (
+                            <div
+                              ref={answerSectionRef}
+                              className="border-l-2 border-primary/25 pl-3.5 text-base sm:text-lg text-foreground/90 leading-relaxed study-reveal-enter"
+                            >
                               <StructuredCardList
                                 items={currentCard.items}
                                 fallbackText={currentCard.answer}
                                 variant={currentCard.cardType}
+                                checkable={currentCard.cardType === 'list'}
                               />
-                            ) : (
+                            </div>
+                          ) : (
+                            <div
+                              ref={answerSectionRef}
+                              className="border-t pt-4 sm:pt-5 text-base sm:text-lg text-foreground/90 leading-relaxed whitespace-pre-wrap study-reveal-enter"
+                            >
                               <CardFormattedBody text={currentCard.answer} />
-                            )}
-                          </div>
+                            </div>
+                          )
                         )}
                       </>
+                    )}
+
+                    {revealed && submittedAnswer && !judgeResult && (
+                      <div
+                        data-testid="review-local-type-feedback"
+                        className="border-t pt-4 space-y-2 study-reveal-enter"
+                      >
+                        <div className="flex items-center gap-2 text-xs">
+                          {isTypeInAnswerCorrect(
+                            submittedAnswer,
+                            currentCard.answer,
+                          ) ? (
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle2 className="size-3.5" />
+                              Match
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                              <AlertCircle className="size-3.5" />
+                              Compare answer
+                            </span>
+                          )}
+                          <span className="text-muted-foreground">
+                            · Your answer vs expected
+                          </span>
+                        </div>
+                        <AnswerDiffView
+                          expected={currentCard.answer}
+                          actual={submittedAnswer}
+                        />
+                      </div>
                     )}
 
                     {revealed && judgeResult && submittedAnswer && (
@@ -1807,6 +2099,15 @@ export function ReviewView({
                           </span>
                         </div>
 
+                        {!currentCard.answer.includes('\n') &&
+                          currentCard.answer.length <= 140 &&
+                          submittedAnswer.length <= 140 && (
+                            <AnswerDiffView
+                              expected={currentCard.answer}
+                              actual={submittedAnswer}
+                            />
+                          )}
+
                         <p className="text-sm text-foreground/90 leading-relaxed">
                           {judgeResult.explanation}
                         </p>
@@ -1865,6 +2166,7 @@ export function ReviewView({
                     )}
                   </div>
                 )}
+                </div>
                 </div>
               </div>
             </div>
@@ -1963,6 +2265,70 @@ export function ReviewView({
                         </Button>
                       </div>
                     </form>
+                  ) : !aiConfigured &&
+                    localTypeMode &&
+                    (currentCard.cardType === 'basic' ||
+                      currentCard.cardType === 'cloze') ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        handleCheckLocalTypedAnswer()
+                      }}
+                      className="rounded-xl border bg-card p-2.5 shadow-sm space-y-2"
+                    >
+                      <input
+                        key={`local-type-${currentCard.id}-${cardStepKey}`}
+                        type="text"
+                        autoFocus
+                        data-testid="review-local-type-input"
+                        aria-label="Type your answer"
+                        value={typedAnswer}
+                        onChange={(e) => setTypedAnswer(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.currentTarget.blur()
+                          }
+                        }}
+                        placeholder="Type your answer..."
+                        className="w-full bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
+                      />
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t">
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setLocalTypeMode(false)}
+                            className="h-7 px-2 text-xs gap-1"
+                          >
+                            <Keyboard className="size-3" />
+                            <span>Type mode</span>
+                            <X className="size-3 text-muted-foreground" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={revealAnswer}
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            Reveal
+                          </Button>
+                        </div>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          data-testid="review-local-check-btn"
+                          disabled={!typedAnswer.trim()}
+                          className="h-7 px-3 text-xs gap-1.5"
+                        >
+                          <span>Check</span>
+                          <kbd className="hidden sm:inline-flex rounded bg-primary-foreground/15 px-1 text-[10px]">
+                            Enter
+                          </kbd>
+                        </Button>
+                      </div>
+                    </form>
                   ) : supportsStepReveal ? (
                     <div className="flex items-center gap-2">
                       <Button
@@ -2025,6 +2391,21 @@ export function ReviewView({
                           Space
                         </kbd>
                       </Button>
+                      {supportsMultilineStepReveal && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          data-testid="review-multiline-next-point"
+                          title={`Reveal point ${multilineRevealCount + 1} of ${multilineTotalGroups}`}
+                          onClick={revealNextMultilineGroup}
+                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3 text-sm font-medium gap-1.5 shrink-0"
+                        >
+                          <span>Next point</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {multilineRevealCount}/{multilineTotalGroups}
+                          </span>
+                        </Button>
+                      )}
                       {aiConfigured && (
                         <>
                           <Button
