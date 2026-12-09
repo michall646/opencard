@@ -8,12 +8,13 @@ import { EditorHostProvider } from '@/components/editor/EditorHostContext'
 import type { EditorHostApi } from '@/components/editor/useEditorHost'
 import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
 import { FullScreenActionsMenu } from '@/components/editor/FullScreenActionsMenu'
-import { MobileOutlinerBar } from '@/components/editor/MobileOutlinerBar'
+import { BottomInsertToolbar } from '@/components/editor/BottomInsertToolbar'
 import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import {
   deleteRemBlocksByIds,
   duplicateRemBlockById,
   ensureEmptyBlockAfter,
+  findDeepestRemBlockAtPos,
   findRemBlockById,
   focusOrAppendTrailingBlock,
   getAllTouchedRemBlocks,
@@ -31,7 +32,7 @@ import {
   syncDocumentTreeFromEditor,
 } from '@/db/remRepository'
 import { useIsAiConfigured } from '@/lib/ai/config'
-import { extractCardDelimiter } from '@/lib/cardParser'
+import { extractCardDelimiter, type CardOperator } from '@/lib/cardParser'
 import type { RectLike } from '@/lib/floatingPosition'
 import { getHighlightConfig } from '@/lib/highlights'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
@@ -63,6 +64,7 @@ interface NotionDocumentEditorProps {
   allRems: Rem[]
   cardsByRem: Map<string, Card[]>
   bulletDots?: BulletDotsMode
+  toolbarPortalTarget?: HTMLElement | null
   onZoomRem: (id: string) => void
   onOpenReference: (title: string) => void
   onOpenCardConfig: (remId: string, anchorRect: DOMRect) => void
@@ -136,6 +138,7 @@ export function NotionDocumentEditor({
   allRems,
   cardsByRem,
   bulletDots = 'nested',
+  toolbarPortalTarget,
   onZoomRem,
   onOpenReference,
   onOpenCardConfig,
@@ -737,55 +740,73 @@ export function NotionDocumentEditor({
     [editor, popup],
   )
 
-  const executeSlashPick = useCallback(
-    (cmd: SlashCommandDef) => {
-      if (!editor || !popup || popup.kind !== 'slash') return
-      const targetRemId = popup.remId
+  const executeEditorCommand = useCallback(
+    (commandId: string, explicitTargetRemId?: string | null) => {
+      if (!editor) return
 
-      editor.chain().focus().deleteRange({ from: popup.from, to: popup.to }).run()
-      setPopup(null)
+      let targetRemId =
+        explicitTargetRemId ??
+        ((findDeepestRemBlockAtPos(editor.state.doc, editor.state.selection.from)
+          ?.remNode.attrs.id as string | undefined) ??
+          null)
 
+      if (!targetRemId) {
+        focusOrAppendTrailingBlock(editor)
+        targetRemId =
+          (findDeepestRemBlockAtPos(
+            editor.state.doc,
+            editor.state.selection.from,
+          )?.remNode.attrs.id as string | undefined) ?? null
+      }
       if (!targetRemId) return
 
       if (
-        cmd.id === 'h1' ||
-        cmd.id === 'h2' ||
-        cmd.id === 'h3' ||
-        cmd.id === 'todo' ||
-        cmd.id === 'quote' ||
-        cmd.id === 'code' ||
-        cmd.id === 'math'
+        commandId === 'h1' ||
+        commandId === 'h2' ||
+        commandId === 'h3' ||
+        commandId === 'todo' ||
+        commandId === 'quote' ||
+        commandId === 'code' ||
+        commandId === 'math'
       ) {
-        turnRemBlocksInto(editor, [targetRemId], cmd.id)
+        turnRemBlocksInto(editor, [targetRemId], commandId)
+        if (commandId === 'code') {
+          const updated = findRemBlockById(editor.state.doc, targetRemId)
+          const body = updated?.node.firstChild
+          if (updated && body?.type.name === 'codeBlock') {
+            editor
+              .chain()
+              .focus()
+              .setTextSelection(updated.pos + 2 + body.content.size)
+              .run()
+          } else {
+            editor.commands.focus()
+          }
+        } else if (commandId !== 'math') {
+          editor.commands.focus()
+        }
         return
       }
 
-      if (cmd.id === 'math-inline') {
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: 'mathInline',
-            attrs: { latex: '', display: false },
-          })
-          .run()
-        return
-      }
-
-      if (cmd.id === 'image') {
+      if (commandId === 'image') {
         pendingImageTargetRef.current = targetRemId
         imageInputRef.current?.click()
         return
       }
 
-      if (cmd.id === 'table') {
+      if (commandId === 'table') {
         const found = findRemBlockById(editor.state.doc, targetRemId)
         const body = found?.node.firstChild
         const tableNode = editor.state.schema.nodes.tableBlock.create({
           tableData: createDefaultTable(),
         })
         let tableRemId = targetRemId
-        if (found && body && body.type.name === 'paragraph' && body.content.size === 0) {
+        if (
+          found &&
+          body &&
+          body.type.name === 'paragraph' &&
+          body.content.size === 0
+        ) {
           const bodyPos = found.pos + 1
           editor.view.dispatch(
             editor.state.tr.replaceWith(
@@ -800,96 +821,47 @@ export function NotionDocumentEditor({
             { id: tableRemId, collapsed: false, highlightColor: null },
             [tableNode],
           )
-          const insertPos = found ? found.pos + found.node.nodeSize : editor.state.doc.content.size
+          const insertPos = found
+            ? found.pos + found.node.nodeSize
+            : editor.state.doc.content.size
           editor.view.dispatch(editor.state.tr.insert(insertPos, newRem))
         }
         ensureEmptyBlockAfter(editor, tableRemId)
         return
       }
 
-      if (cmd.id === 'divider') {
+      if (commandId === 'divider') {
         turnRemBlocksInto(editor, [targetRemId], 'divider')
         insertNewBlockBelow(editor, targetRemId)
         return
       }
 
-      if (
-        cmd.id === 'card-forward' ||
-        cmd.id === 'card-bidi' ||
-        cmd.id === 'card-multi' ||
-        cmd.id === 'card-list' ||
-        cmd.id === 'card-ordered-list'
-      ) {
-        const op =
-          cmd.id === 'card-forward'
-            ? '::'
-            : cmd.id === 'card-bidi'
-              ? '<>'
-              : cmd.id === 'card-list'
-                ? '::*'
-                : cmd.id === 'card-ordered-list'
-                  ? '::1'
-                  : ':::'
-        editor
-          .chain()
-          .focus()
-          .insertContent({ type: 'cardDelimiter', attrs: { operator: op } })
-          .run()
-        if (
-          cmd.id === 'card-multi' ||
-          cmd.id === 'card-list' ||
-          cmd.id === 'card-ordered-list'
-        ) {
-          insertChildBulletForRem(editor, targetRemId)
-        }
+      if (commandId === 'portal') {
+        onOpenPortalPicker()
         return
       }
 
-      if (cmd.id === 'cloze') {
-        editor.chain().focus().toggleCloze(1).run()
-        return
-      }
-
-      if (cmd.id === 'ai-cards') {
+      if (commandId === 'ai-cards') {
+        const capturedRemId = targetRemId
         void (async () => {
           await flushPendingSync()
           onOpenAiCardGenerator?.({
             mode: 'slash',
-            blockIds: [targetRemId],
-            targetRemId,
+            blockIds: [capturedRemId],
+            targetRemId: capturedRemId,
           })
         })()
         return
       }
 
-      if (cmd.id === 'link') {
-        editor.chain().focus().insertContent('[[').run()
-        return
-      }
-
-      if (cmd.id === 'portal') {
-        onOpenPortalPicker()
-        return
-      }
-
-      if (cmd.id === 'hl-inline') {
-        editor.chain().focus().toggleHighlight({ color: 'yellow' }).run()
-        return
-      }
-
-      if (cmd.id.startsWith('color-')) {
-        const raw = cmd.id.replace('color-', '')
+      if (commandId.startsWith('color-')) {
+        const raw = commandId.replace('color-', '')
         const color = raw === 'clear' ? null : (raw as HighlightColor)
         setRemBlocksHighlightColor(editor, [targetRemId], color)
         return
       }
 
-      if (cmd.id === 'today') {
-        editor.chain().focus().insertContent(todayIsoDate()).run()
-        return
-      }
-
-      if (cmd.id === 'collapse') {
+      if (commandId === 'collapse') {
         const found = findRemBlockById(editor.state.doc, targetRemId)
         if (found) {
           editor.view.dispatch(
@@ -902,16 +874,129 @@ export function NotionDocumentEditor({
         return
       }
 
-      if (cmd.id === 'duplicate') {
+      if (commandId === 'duplicate') {
         duplicateRemBlockById(editor, targetRemId)
         return
       }
 
-      if (cmd.id === 'delete') {
+      if (commandId === 'delete') {
         deleteRemBlocksByIds(editor, [targetRemId])
+        return
+      }
+
+      // Inline insertions require a writable textblock (and not codeBlock for cards/math/link)
+      const currentBlock = findRemBlockById(editor.state.doc, targetRemId)
+      const currentBody = currentBlock?.node.firstChild
+      const needsNewInlineBlock =
+        !currentBody ||
+        !currentBody.isTextblock ||
+        (currentBody.type.name === 'codeBlock' && commandId !== 'today')
+
+      if (needsNewInlineBlock) {
+        const createdId = insertNewBlockBelow(editor, targetRemId)
+        if (createdId) {
+          targetRemId = createdId
+        }
+      }
+
+      const cardOpMap: Record<string, CardOperator> = {
+        'card-forward': '::',
+        'card-reverse': '<<',
+        'card-bidi': '<>',
+        'card-multi': ':::',
+        'card-list': '::*',
+        'card-ordered-list': '::1',
+      }
+      const cardOp = cardOpMap[commandId]
+      if (cardOp) {
+        const found = findRemBlockById(editor.state.doc, targetRemId)
+        const body = found?.node.firstChild
+        let existingDelimPos: number | null = null
+        let existingDelimAttrs: Record<string, unknown> | null = null
+        if (found && body) {
+          body.descendants((child, relPos) => {
+            if (child.type.name === 'cardDelimiter') {
+              existingDelimPos = found.pos + 2 + relPos
+              existingDelimAttrs = child.attrs
+              return false
+            }
+          })
+        }
+
+        if (existingDelimPos !== null) {
+          editor.view.dispatch(
+            editor.state.tr
+              .setNodeMarkup(existingDelimPos, undefined, {
+                ...(existingDelimAttrs ?? {}),
+                operator: cardOp,
+              })
+              .scrollIntoView(),
+          )
+          editor.commands.focus()
+        } else {
+          editor
+            .chain()
+            .focus()
+            .insertContent({ type: 'cardDelimiter', attrs: { operator: cardOp } })
+            .run()
+        }
+
+        if (
+          commandId === 'card-multi' ||
+          commandId === 'card-list' ||
+          commandId === 'card-ordered-list'
+        ) {
+          insertChildBulletForRem(editor, targetRemId)
+        }
+        return
+      }
+
+      if (commandId === 'cloze') {
+        editor.chain().focus().toggleCloze(1).run()
+        return
+      }
+
+      if (commandId === 'math-inline') {
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: 'mathInline',
+            attrs: { latex: '', display: false },
+          })
+          .run()
+        return
+      }
+
+      if (commandId === 'link') {
+        editor.chain().focus().insertContent('[[').run()
+        return
+      }
+
+      if (commandId === 'hl-inline') {
+        editor.chain().focus().toggleHighlight({ color: 'yellow' }).run()
+        return
+      }
+
+      if (commandId === 'today') {
+        editor.chain().focus().insertContent(todayIsoDate()).run()
       }
     },
-    [editor, popup, onOpenPortalPicker, flushPendingSync, onOpenAiCardGenerator],
+    [editor, onOpenPortalPicker, flushPendingSync, onOpenAiCardGenerator],
+  )
+
+  const executeSlashPick = useCallback(
+    (cmd: SlashCommandDef) => {
+      if (!editor || !popup || popup.kind !== 'slash') return
+      const targetRemId = popup.remId
+
+      editor.chain().focus().deleteRange({ from: popup.from, to: popup.to }).run()
+      setPopup(null)
+
+      if (!targetRemId) return
+      executeEditorCommand(cmd.id, targetRemId)
+    },
+    [editor, popup, executeEditorCommand],
   )
 
   // Keyboard navigation for Slash / WikiLink menus
@@ -1089,7 +1174,15 @@ export function NotionDocumentEditor({
         }}
       />
 
-      {editor && <MobileOutlinerBar editor={editor} />}
+      {editor && (
+        <BottomInsertToolbar
+          editor={editor}
+          onExecuteCommand={(id) => executeEditorCommand(id)}
+          aiConfigured={aiConfigured}
+          hasAiCardGenerator={Boolean(onOpenAiCardGenerator)}
+          portalTarget={toolbarPortalTarget}
+        />
+      )}
 
       {/* Floating Notion Bubble Toolbar */}
       {editor && bubbleState && !popup && !moreMenuState && (

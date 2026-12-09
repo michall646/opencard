@@ -819,4 +819,420 @@ describe('NotionDocumentEditor React integration', () => {
     })
     container.remove()
   })
+
+  it('inserts flashcard types from BottomInsertToolbar without losing focus or duplicating delimiters', async () => {
+    window.localStorage.removeItem('opencard-bottom-toolbar-collapsed')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Mitochondria' }),
+      makeRem({ id: 'b2', orderKey: 'a1', content: 'Phases' }),
+      makeRem({ id: 'b3', orderKey: 'a2', content: 'Cell organelles' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const toolbar = container.querySelector('[data-bottom-insert-toolbar]')!
+    expect(toolbar).toBeTruthy()
+    expect(toolbar.getAttribute('data-collapsed')).toBe('false')
+
+    const pm = container.querySelector('.ProseMirror') as HTMLElement
+    pm.focus()
+
+    const placeCaretEnd = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+    }
+
+    const paragraphs = Array.from(container.querySelectorAll('.ProseMirror p'))
+    expect(paragraphs.length).toBe(3)
+    placeCaretEnd(paragraphs[0])
+
+    // 1. Verify mousedown prevents blur and clicking Forward (::) inserts delimiter
+    const fwdBtn = toolbar.querySelector(
+      '[data-toolbar-action="card-forward"]',
+    ) as HTMLButtonElement
+    const mdEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    fwdBtn.dispatchEvent(mdEvent)
+    expect(mdEvent.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      fwdBtn.click()
+    })
+
+    let delims = Array.from(
+      container.querySelectorAll('[data-rem-id="b1"] [data-card-delimiter-btn]'),
+    )
+    expect(delims).toHaveLength(1)
+    expect(delims[0].getAttribute('data-direction')).toBe('forward')
+
+    // 2. Clicking Bidirectional (<>) replaces existing delimiter instead of duplicating
+    const bidiBtn = toolbar.querySelector(
+      '[data-toolbar-action="card-bidi"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      bidiBtn.click()
+    })
+    delims = Array.from(
+      container.querySelectorAll('[data-rem-id="b1"] [data-card-delimiter-btn]'),
+    )
+    expect(delims).toHaveLength(1)
+    expect(delims[0].getAttribute('data-direction')).toBe('bidirectional')
+
+    // 3. Opening Cards popover -> Reverse (<<) switches delimiter to reverse
+    const cardsMenuBtn = toolbar.querySelector(
+      '[data-toolbar-menu="cards"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      cardsMenuBtn.click()
+    })
+    const cardsPopover = document.body.querySelector(
+      '[data-toolbar-popover="cards"]',
+    )
+    expect(cardsPopover).toBeTruthy()
+
+    const revItem = cardsPopover!.querySelector(
+      '[data-toolbar-item="card-reverse"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      revItem.click()
+    })
+    expect(
+      document.body.querySelector('[data-toolbar-popover="cards"]'),
+    ).toBeNull()
+    delims = Array.from(
+      container.querySelectorAll('[data-rem-id="b1"] [data-card-delimiter-btn]'),
+    )
+    expect(delims).toHaveLength(1)
+    expect(delims[0].getAttribute('data-direction')).toBe('reverse')
+
+    // 4. Select second bullet and insert Multiline (:::) -> creates nested child bullet
+    const p2 = container.querySelector('[data-rem-id="b2"] p')!
+    placeCaretEnd(p2)
+    await act(async () => {
+      cardsMenuBtn.click()
+    })
+    const multiItem = document.body.querySelector(
+      '[data-toolbar-item="card-multi"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      multiItem.click()
+    })
+    expect(
+      container
+        .querySelector('[data-rem-id="b2"] [data-card-delimiter-btn]')
+        ?.getAttribute('data-direction'),
+    ).toBe('multiline')
+    expect(
+      container.querySelector('[data-rem-id="b2"] [data-rem-group]'),
+    ).toBeTruthy()
+
+    // 5. Select third bullet and insert Ordered List (::1), then Unordered List (::*)
+    const p3 = container.querySelector('[data-rem-id="b3"] p')!
+    placeCaretEnd(p3)
+    await act(async () => {
+      cardsMenuBtn.click()
+    })
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-toolbar-item="card-ordered-list"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container
+        .querySelector('[data-rem-id="b3"] [data-card-delimiter-btn]')
+        ?.getAttribute('data-direction'),
+    ).toBe('ordered_list')
+
+    placeCaretEnd(container.querySelector('[data-rem-id="b3"] p')!)
+    await act(async () => {
+      cardsMenuBtn.click()
+    })
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-toolbar-item="card-list"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container
+        .querySelector('[data-rem-id="b3"] [data-card-delimiter-btn]')
+        ?.getAttribute('data-direction'),
+    ).toBe('list')
+
+    // 6. Cloze wraps selected text
+    const p1 = container.querySelector('[data-rem-id="b1"] p')!
+    const textNode = Array.from(p1.childNodes).find(
+      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent?.length ?? 0) >= 4,
+    )!
+    const clozeRange = document.createRange()
+    clozeRange.setStart(textNode, 0)
+    clozeRange.setEnd(textNode, 4)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(clozeRange)
+    document.dispatchEvent(new Event('selectionchange'))
+
+    const clozeBtn = toolbar.querySelector(
+      '[data-toolbar-action="cloze"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      clozeBtn.click()
+    })
+    expect(
+      container.querySelector('[data-rem-id="b1"] span[data-cloze-index]'),
+    ).toBeTruthy()
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('inserts rich blocks, handles collapse/expand, Escape, and mobile outliner controls', async () => {
+    window.localStorage.removeItem('opencard-bottom-toolbar-collapsed')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const onOpenPortalPicker = vi.fn()
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'First line' }),
+      makeRem({ id: 'b2', orderKey: 'a1', content: '' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={onOpenPortalPicker}
+        />,
+      )
+    })
+
+    const pm = container.querySelector('.ProseMirror') as HTMLElement
+    pm.focus()
+
+    const toolbar = container.querySelector('[data-bottom-insert-toolbar]')!
+    const selectParagraph = (remId: string) => {
+      pm.focus()
+      const p = container.querySelector(`[data-rem-id="${remId}"] p`)!
+      const range = document.createRange()
+      range.selectNodeContents(p)
+      range.collapse(false)
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+    }
+
+    // 1. Image triggers file input click
+    selectParagraph('b1')
+    const fileInput = container.querySelector(
+      'input[type="file"][accept="image/*"]',
+    ) as HTMLInputElement
+    const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {})
+    await act(async () => {
+      ;(
+        toolbar.querySelector(
+          '[data-toolbar-action="image"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+
+    // 2. Inline math inserts mathInline node
+    selectParagraph('b1')
+    await act(async () => {
+      ;(
+        toolbar.querySelector(
+          '[data-toolbar-action="math-inline"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(container.querySelectorAll('[data-math-inline-node]')).toHaveLength(1)
+
+    // 3. Wiki-link inserts [[
+    selectParagraph('b1')
+    await act(async () => {
+      ;(
+        toolbar.querySelector(
+          '[data-toolbar-action="link"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container.querySelector('[data-rem-id="b1"]')?.textContent,
+    ).toContain('[[')
+
+    // 4. Table inserts FSRS tableBlock into empty b2
+    selectParagraph('b2')
+    await act(async () => {
+      ;(
+        toolbar.querySelector(
+          '[data-toolbar-action="table"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container.querySelector('[data-rem-id="b2"]')?.getAttribute('data-block-type'),
+    ).toBe('tableBlock')
+
+    // 5. Blocks popover opens & closes on Escape, then inserts Heading, To-do, Code, Math Block, Divider, and Portal
+    const blocksBtn = toolbar.querySelector(
+      '[data-toolbar-menu="blocks"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      blocksBtn.click()
+    })
+    expect(
+      document.body.querySelector('[data-toolbar-popover="blocks"]'),
+    ).toBeTruthy()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(
+      document.body.querySelector('[data-toolbar-popover="blocks"]'),
+    ).toBeNull()
+
+    // Turn b1 into Heading 1, To-do, Blockquote, Code Block, Divider, and Math Block on trailing block
+    selectParagraph('b1')
+    for (const [itemId, expectedType] of [
+      ['h1', 'h1'],
+      ['todo', 'bulletTodo'],
+      ['quote', 'blockquote'],
+      ['code', 'codeBlock'],
+      ['divider', 'horizontalRule'],
+    ] as const) {
+      await act(async () => {
+        blocksBtn.click()
+      })
+      await act(async () => {
+        ;(
+          document.body.querySelector(
+            `[data-toolbar-item="${itemId}"]`,
+          ) as HTMLButtonElement
+        ).click()
+      })
+      expect(
+        container.querySelector('[data-rem-id="b1"]')?.getAttribute('data-block-type'),
+      ).toBe(expectedType)
+    }
+
+    // Divider also creates a writable trailing paragraph below, turn that into a Math Block
+    const trailingForMath = Array.from(
+      container.querySelectorAll('[data-rem-block]'),
+    ).find((el) => el.querySelector('p') && el.getAttribute('data-rem-id') !== 'b1')!
+    const mathTargetId = trailingForMath.getAttribute('data-rem-id')!
+    selectParagraph(mathTargetId)
+    await act(async () => {
+      blocksBtn.click()
+    })
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-toolbar-item="math"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container
+        .querySelector(`[data-rem-id="${mathTargetId}"]`)
+        ?.getAttribute('data-block-type'),
+    ).toBe('mathBlock')
+    expect(container.querySelectorAll('[data-math-block-node]')).toHaveLength(1)
+
+    // Embed Portal triggers onOpenPortalPicker
+    await act(async () => {
+      blocksBtn.click()
+    })
+    await act(async () => {
+      ;(
+        document.body.querySelector(
+          '[data-toolbar-item="portal"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(onOpenPortalPicker).toHaveBeenCalledTimes(1)
+
+    // 6. Collapse and expand toolbar state persists
+    const collapseBtn = toolbar.querySelector(
+      '[data-toolbar-toggle="collapse"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      collapseBtn.click()
+    })
+    expect(toolbar.getAttribute('data-collapsed')).toBe('true')
+    expect(window.localStorage.getItem('opencard-bottom-toolbar-collapsed')).toBe('1')
+
+    const expandBtn = toolbar.querySelector(
+      '[data-toolbar-toggle="expand"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      expandBtn.click()
+    })
+    expect(toolbar.getAttribute('data-collapsed')).toBe('false')
+    expect(window.localStorage.getItem('opencard-bottom-toolbar-collapsed')).toBe('0')
+
+    // 7. Mobile outliner indent / outdent buttons
+    const trailingPara = Array.from(
+      container.querySelectorAll('[data-rem-block] p'),
+    ).pop()!
+    const range = document.createRange()
+    range.selectNodeContents(trailingPara)
+    range.collapse(false)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+
+    await act(async () => {
+      ;(
+        toolbar.querySelector('[data-toolbar-action="indent"]') as HTMLButtonElement
+      ).click()
+    })
+    expect(container.querySelectorAll('[data-rem-group]').length).toBeGreaterThanOrEqual(1)
+
+    await act(async () => {
+      ;(
+        toolbar.querySelector('[data-toolbar-action="outdent"]') as HTMLButtonElement
+      ).click()
+    })
+    expect(container.querySelectorAll('[data-rem-group]')).toHaveLength(0)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
 })
