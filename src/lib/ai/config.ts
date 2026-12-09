@@ -6,6 +6,7 @@ import {
 } from '@/lib/ai/presets'
 import type {
   AiProviderConfig,
+  AiProviderPresetId,
   AiResponseLanguage,
   AiTutorStyle,
 } from '@/lib/ai/types'
@@ -18,8 +19,9 @@ export const DEFAULT_AI_CONFIG: AiProviderConfig = {
   providerId: 'openai-compat',
   presetId: 'openai',
   apiKey: '',
+  apiKeys: {},
   baseUrl: 'https://api.openai.com/v1',
-  model: 'gpt-4o-mini',
+  model: 'gpt-6.2-sol',
   sessionOnly: false,
   tutorStyle: 'socratic',
   responseLanguage: 'auto',
@@ -64,6 +66,48 @@ function getStorageSafe(kind: 'local' | 'session'): Storage | null {
   }
 }
 
+export function normalizeApiKeys(
+  rawApiKeys: unknown,
+): Partial<Record<AiProviderPresetId, string>> {
+  const result: Partial<Record<AiProviderPresetId, string>> = {}
+  if (!rawApiKeys || typeof rawApiKeys !== 'object' || Array.isArray(rawApiKeys)) {
+    return result
+  }
+  for (const [key, value] of Object.entries(rawApiKeys)) {
+    if (!isValidAiPresetId(key)) continue
+    if (typeof value !== 'string') continue
+    const trimmed = value.trim()
+    if (trimmed) {
+      result[key] = trimmed
+    }
+  }
+  return result
+}
+
+export function getSavedApiKey(
+  config: AiProviderConfig,
+  presetId: AiProviderPresetId,
+): string {
+  const fromMap = config.apiKeys?.[presetId]?.trim()
+  if (fromMap) return fromMap
+  if (config.presetId === presetId) {
+    return config.apiKey.trim()
+  }
+  return ''
+}
+
+export function areApiKeysEqual(
+  a: Partial<Record<AiProviderPresetId, string>> | undefined,
+  b: Partial<Record<AiProviderPresetId, string>> | undefined,
+): boolean {
+  const normA = normalizeApiKeys(a)
+  const normB = normalizeApiKeys(b)
+  const keysA = Object.keys(normA) as AiProviderPresetId[]
+  const keysB = Object.keys(normB) as AiProviderPresetId[]
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((k) => normA[k] === normB[k])
+}
+
 export function normalizeAiConfig(
   raw: Partial<AiProviderConfig> | null | undefined,
 ): AiProviderConfig {
@@ -92,11 +136,27 @@ export function normalizeAiConfig(
     typeof raw?.baseUrl === 'string' ? raw.baseUrl.trim() : undefined
   const rawModel = typeof raw?.model === 'string' ? raw.model.trim() : undefined
 
+  const apiKeys = normalizeApiKeys(raw?.apiKeys)
+  let apiKey: string
+  if (typeof raw?.apiKey === 'string') {
+    const trimmed = raw.apiKey.trim()
+    if (trimmed) {
+      apiKeys[presetId] = trimmed
+      apiKey = trimmed
+    } else {
+      delete apiKeys[presetId]
+      apiKey = ''
+    }
+  } else {
+    apiKey = apiKeys[presetId] ?? ''
+  }
+
   return {
     enabled: Boolean(raw?.enabled),
     providerId,
     presetId,
-    apiKey: typeof raw?.apiKey === 'string' ? raw.apiKey.trim() : '',
+    apiKey,
+    apiKeys,
     baseUrl:
       rawBaseUrl !== undefined
         ? rawBaseUrl || (presetId === 'custom' ? '' : preset.defaultBaseUrl)
@@ -210,9 +270,9 @@ export function validateAiConfig(config: AiProviderConfig): string | null {
 
   if (
     config.baseUrl.trim() &&
-    !/^https?:\/\/.+/i.test(config.baseUrl.trim())
+    !/^(https?:\/\/.+|\/.+)/i.test(config.baseUrl.trim())
   ) {
-    return 'Base URL must start with http:// or https://.'
+    return 'Base URL must start with http://, https://, or /.'
   }
 
   if (preset.requiresApiKey && !config.apiKey.trim()) {

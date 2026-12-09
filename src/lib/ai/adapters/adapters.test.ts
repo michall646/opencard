@@ -12,11 +12,15 @@ import {
 import {
   buildOpenAiCompatRequest,
   createOpenAiCompatAdapter,
+  resolveOpenCodeProxyUrl,
 } from '@/lib/ai/adapters/openaiCompatAdapter'
 import { DEFAULT_AI_CONFIG, saveAiConfig } from '@/lib/ai/config'
 import { AiProviderError, isAbortError } from '@/lib/ai/errors'
+import { AI_PROVIDER_PRESETS } from '@/lib/ai/presets'
 import {
+  clearAiModelsCache,
   completeAiChat,
+  fetchAiProviderModels,
   getActiveAiAdapter,
   getAiAdapterById,
   getAiAdapters,
@@ -60,6 +64,7 @@ describe('AI provider adapters & registry', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
+    clearAiModelsCache()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -147,11 +152,66 @@ describe('AI provider adapters & registry', () => {
           providerId: 'openai-compat',
           apiKey: 'sk-or-1',
           baseUrl: 'https://openrouter.ai/api/v1',
-          model: 'openai/gpt-4o-mini',
+          model: 'openai/gpt-6.2-sol',
         },
         messages: [{ role: 'user', content: 'Hi' }],
       })
       expect(openRouterReq.headers['X-Title']).toBe('openCard')
+
+      // OpenCode Go adds x-opencode-session header
+      const openCodeGoReq = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'opencode-go',
+          providerId: 'openai-compat',
+          apiKey: 'oc_sk_123',
+          baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+          model: 'deepseek-v4.1-flash',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+      expect(openCodeGoReq.url).toBe(
+        'https://opencode.ai/inference/go/openai/v1/chat/completions',
+      )
+      expect(openCodeGoReq.headers['x-opencode-session']).toBeTruthy()
+
+      // OpenCode Zen adds x-opencode-session header
+      const openCodeZenReq = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'opencode',
+          providerId: 'openai-compat',
+          apiKey: 'oc_sk_123',
+          baseUrl: 'https://opencode.ai/inference/openai/v1',
+          model: 'claude-sonnet-5-5',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+        sessionId: 'custom-session-1',
+      })
+      expect(openCodeZenReq.headers['x-opencode-session']).toBe(
+        'custom-session-1',
+      )
+
+      // GPT-6 reasoning models use max_completion_tokens and omit temperature
+      const gpt6Req = buildOpenAiCompatRequest({
+        config: {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'openai',
+          providerId: 'openai-compat',
+          apiKey: 'sk-123',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-6.2-sol',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+        temperature: 0.2,
+        maxTokens: 256,
+      })
+      expect(gpt6Req.body.max_completion_tokens).toBe(256)
+      expect(gpt6Req.body.max_tokens).toBeUndefined()
+      expect(gpt6Req.body.temperature).toBeUndefined()
     })
 
     it('streams SSE deltas and stops at [DONE]', async () => {
@@ -487,6 +547,332 @@ describe('AI provider adapters & registry', () => {
         messages: [{ role: 'user', content: 'Ping' }],
       })
       expect(text).toBe('Done')
+    })
+  })
+
+  describe('model discovery & presets', () => {
+    it('excludes outdated Claude 3.5 Haiku presets across all providers', () => {
+      for (const preset of AI_PROVIDER_PRESETS) {
+        expect(
+          preset.modelPresets.some((id) => /claude-3[.-]5-haiku/i.test(id)),
+        ).toBe(false)
+        expect(
+          preset.recommendedModels.some((m) =>
+            /claude-3[.-]5-haiku/i.test(m.id),
+          ),
+        ).toBe(false)
+      }
+    })
+
+    it('fetches, filters, enriches, and sorts OpenAI-compatible & OpenCode Go models', async () => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            object: 'list',
+            data: [
+              {
+                id: 'text-embedding-3-small',
+                type: 'embedding',
+                modalities: { output: ['embedding'] },
+              },
+              {
+                id: 'gemini-decision-1',
+                type: 'decision',
+                modalities: { output: ['decision'] },
+              },
+              {
+                id: 'openai/gpt-6.2-sol:batch',
+                type: 'chat',
+              },
+              {
+                id: 'subq-savant-1.4-free',
+                name: 'SubQ Savant 1.4 Free',
+                type: 'chat',
+                release_date: '2026-12-06',
+                modalities: { output: ['text'] },
+              },
+              {
+                id: 'glm-5.4',
+                name: 'GLM-5.4',
+                type: 'chat',
+                release_date: '2026-12-03',
+                limit: { context: 200000 },
+              },
+              {
+                id: 'deepseek-v4.1-flash',
+                name: 'DeepSeek V4.1 Flash 1017',
+                type: 'chat',
+                release_date: '2026-10-17',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+      const adapter = createOpenAiCompatAdapter()
+      const models = await adapter.listModels({
+        ...DEFAULT_AI_CONFIG,
+        presetId: 'opencode-go',
+        providerId: 'openai-compat',
+        apiKey: '',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        model: 'deepseek-v4.1-flash',
+      })
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('https://opencode.ai/inference/go/openai/v1/models')
+      expect((init?.headers as Record<string, string>)?.Authorization).toBeUndefined()
+
+      expect(models.map((m) => m.id)).toEqual([
+        'deepseek-v4.1-flash',
+        'glm-5.4',
+        'subq-savant-1.4-free',
+      ])
+      expect(models[0].badge).toBe('Recommended')
+      expect(models[1].contextLength).toBe(200000)
+      expect(models[2].badge).toBe('Free')
+
+      // Bare array response (Together AI style)
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { id: 'Qwen/Qwen4-Max', display_name: 'Qwen4 Max', context_length: 262144 },
+            { id: 'togethercomputer/whisper-large', type: 'audio' },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      const togetherModels = await adapter.listModels({
+        ...DEFAULT_AI_CONFIG,
+        presetId: 'together',
+        providerId: 'openai-compat',
+        apiKey: 'tgp_v1_test',
+        baseUrl: 'https://api.together.xyz/v1',
+        model: 'Qwen/Qwen4-Max',
+      })
+      expect(togetherModels).toEqual([
+        {
+          id: 'Qwen/Qwen4-Max',
+          label: 'Qwen4 Max',
+          contextLength: 262144,
+          badge: 'Flagship',
+          source: 'fetched',
+        },
+      ])
+    })
+
+    it('fetches Anthropic models with required browser headers and guards missing key', async () => {
+      const adapter = createAnthropicAdapter()
+      await expect(
+        adapter.listModels({
+          ...DEFAULT_AI_CONFIG,
+          presetId: 'anthropic',
+          providerId: 'anthropic',
+          apiKey: '',
+          baseUrl: 'https://api.anthropic.com/v1',
+          model: 'claude-sonnet-5-5',
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AiProviderError && err.code === 'config',
+      )
+
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'claude-haiku-5-5',
+                display_name: 'Claude Haiku 5.5',
+                created_at: '2026-10-07T00:00:00Z',
+              },
+              {
+                id: 'claude-sonnet-5-5',
+                display_name: 'Claude Sonnet 5.5',
+                created_at: '2026-09-28T00:00:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+      const models = await adapter.listModels({
+        ...DEFAULT_AI_CONFIG,
+        presetId: 'anthropic',
+        providerId: 'anthropic',
+        apiKey: 'sk-ant-key',
+        baseUrl: 'https://api.anthropic.com/v1',
+        model: 'claude-sonnet-5-5',
+      })
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('https://api.anthropic.com/v1/models?limit=100')
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      expect(headers['x-api-key']).toBe('sk-ant-key')
+      expect(headers['anthropic-dangerous-direct-browser-access']).toBe('true')
+      expect(models.map((m) => m.id)).toEqual([
+        'claude-sonnet-5-5',
+        'claude-haiku-5-5',
+      ])
+    })
+
+    it('fetches Gemini models filtered to generateContent chat models', async () => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: 'models/gemini-embedding-001',
+                displayName: 'Gemini Embedding 001',
+                supportedGenerationMethods: ['embedContent'],
+              },
+              {
+                name: 'models/gemini-4-hydrogen',
+                displayName: 'Gemini 4 Hydrogen',
+                inputTokenLimit: 1000000,
+                supportedGenerationMethods: ['generateContent', 'countTokens'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+      const adapter = createGeminiAdapter()
+      const models = await adapter.listModels({
+        ...DEFAULT_AI_CONFIG,
+        presetId: 'gemini',
+        providerId: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        model: 'gemini-4-hydrogen',
+      })
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      )
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      expect(headers['x-goog-api-key']).toBe('AIzaTest')
+      expect(models).toEqual([
+        {
+          id: 'gemini-4-hydrogen',
+          label: 'Gemini 4 Hydrogen',
+          contextLength: 1000000,
+          badge: 'Recommended',
+          source: 'fetched',
+        },
+      ])
+    })
+
+    it('caches fetchAiProviderModels results and supports forceRefresh', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: [{ id: 'glm-5.4', name: 'GLM-5.4' }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      )
+
+      const cfg: AiProviderConfig = {
+        ...DEFAULT_AI_CONFIG,
+        presetId: 'opencode-go',
+        providerId: 'openai-compat',
+        apiKey: '',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        model: 'glm-5.4',
+      }
+
+      const first = await fetchAiProviderModels(cfg)
+      const second = await fetchAiProviderModels(cfg)
+      expect(first).toHaveLength(1)
+      expect(second).toHaveLength(1)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await fetchAiProviderModels(cfg, { forceRefresh: true })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('routes OpenCode browser chat requests through /api/opencode proxy and surfaces actionable error if proxy unavailable', async () => {
+      const originalLocation = window.location
+      try {
+        Object.defineProperty(window, 'location', {
+          configurable: true,
+          value: { protocol: 'http:', origin: 'http://localhost:5173' },
+        })
+
+        expect(
+          resolveOpenCodeProxyUrl(
+            'https://opencode.ai/inference/go/openai/v1/chat/completions',
+          ),
+        ).toBe('/api/opencode/inference/go/openai/v1/chat/completions')
+        expect(
+          resolveOpenCodeProxyUrl('https://api.openai.com/v1/chat/completions'),
+        ).toBeNull()
+
+        fetchMock.mockResolvedValueOnce(
+          sseResponse([
+            'data: {"choices":[{"delta":{"content":"Proxied OK"}}]}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+        )
+
+        const adapter = createOpenAiCompatAdapter()
+        const cfg: AiProviderConfig = {
+          ...DEFAULT_AI_CONFIG,
+          enabled: true,
+          presetId: 'opencode-go',
+          providerId: 'openai-compat',
+          apiKey: 'oc_sk_test',
+          baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+          model: 'deepseek-v4.1-flash',
+        }
+
+        const out = await collectStream(
+          adapter.streamChat({
+            config: cfg,
+            messages: [{ role: 'user', content: 'Hi' }],
+          }),
+        )
+        expect(out).toBe('Proxied OK')
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/opencode/inference/go/openai/v1/chat/completions',
+          expect.objectContaining({ method: 'POST' }),
+        )
+
+        // Static-host fallback: HTML 404 from /api/opencode falls back to direct URL and surfaces OpenCode CORS hint
+        fetchMock.mockResolvedValueOnce(
+          new Response('<html>Not Found</html>', {
+            status: 404,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+        )
+        fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+        await expect(
+          collectStream(
+            adapter.streamChat({
+              config: cfg,
+              messages: [{ role: 'user', content: 'Hi' }],
+            }),
+          ),
+        ).rejects.toSatisfy(
+          (err: unknown) =>
+            err instanceof AiProviderError &&
+            err.code === 'cors_or_network' &&
+            err.message.includes('/api/opencode'),
+        )
+      } finally {
+        Object.defineProperty(window, 'location', {
+          configurable: true,
+          value: originalLocation,
+        })
+      }
     })
   })
 })

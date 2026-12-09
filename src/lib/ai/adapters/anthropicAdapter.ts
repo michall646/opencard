@@ -6,10 +6,15 @@ import {
   normalizeBaseUrl,
   normalizeFetchError,
 } from '@/lib/ai/errors'
+import {
+  mergeAndSortFetchedModels,
+  type FetchedModelEntry,
+} from '@/lib/ai/models'
 import { parseSseStream } from '@/lib/ai/sse'
 import type {
   AiChatRequest,
   AiConnectionTestResult,
+  AiModelOption,
   AiProviderAdapter,
   AiProviderConfig,
 } from '@/lib/ai/types'
@@ -163,6 +168,73 @@ export function createAnthropicAdapter(): AiProviderAdapter {
       signal?: AbortSignal,
     ): Promise<AiConnectionTestResult> {
       return runStreamConnectionTest(adapter, config, signal)
+    },
+
+    async listModels(
+      config: AiProviderConfig,
+      signal?: AbortSignal,
+    ): Promise<AiModelOption[]> {
+      const apiKey = config.apiKey.trim()
+      if (!apiKey) {
+        throw new AiProviderError(
+          'Enter your Anthropic Claude API key to fetch available models.',
+          'config',
+        )
+      }
+
+      const rawBaseUrl = normalizeBaseUrl(
+        config.baseUrl.trim() || DEFAULT_ANTHROPIC_BASE_URL,
+      ).replace(/\/messages$/i, '')
+      const url = `${rawBaseUrl}/models?limit=100`
+
+      let response: Response
+      try {
+        response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'x-api-key': apiKey,
+            'anthropic-version': ANTHROPIC_API_VERSION,
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          signal,
+        })
+      } catch (err) {
+        throw normalizeFetchError(err, config, 'Anthropic Claude')
+      }
+
+      if (!response.ok) {
+        throw await createHttpAiError(response, 'Anthropic Claude')
+      }
+
+      const json = (await response.json()) as {
+        data?: Array<{
+          id?: unknown
+          display_name?: unknown
+          created_at?: unknown
+        }>
+      }
+      const items = Array.isArray(json?.data) ? json.data : []
+
+      const entries: FetchedModelEntry[] = []
+      for (const item of items) {
+        const id = typeof item?.id === 'string' ? item.id.trim() : ''
+        if (!id) continue
+        const parsedDate =
+          typeof item.created_at === 'string'
+            ? Date.parse(item.created_at)
+            : NaN
+        entries.push({
+          id,
+          label:
+            typeof item.display_name === 'string' && item.display_name.trim()
+              ? item.display_name.trim()
+              : undefined,
+          sortDate: Number.isFinite(parsedDate) ? parsedDate : undefined,
+          source: 'fetched',
+        })
+      }
+
+      return mergeAndSortFetchedModels(entries, config.presetId)
     },
   }
 

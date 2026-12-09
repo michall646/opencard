@@ -10,10 +10,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
+import { AiModelPicker } from '@/components/AiModelPicker'
 import { AiProviderIcon } from '@/components/AiProviderIcon'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
+  areApiKeysEqual,
   clearAiConfig,
   DEFAULT_AI_CONFIG,
   isAiConfigured,
@@ -26,7 +28,10 @@ import {
   AI_TUTOR_STYLE_OPTIONS,
   getAiProviderPreset,
 } from '@/lib/ai/presets'
-import { testAiProviderConnection } from '@/lib/ai/registry'
+import {
+  clearAiModelsCache,
+  testAiProviderConnection,
+} from '@/lib/ai/registry'
 import type {
   AiProviderConfig,
   AiProviderPresetId,
@@ -69,6 +74,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
     draft.presetId !== savedConfig.presetId ||
     draft.providerId !== savedConfig.providerId ||
     draft.apiKey.trim() !== savedConfig.apiKey.trim() ||
+    !areApiKeysEqual(draft.apiKeys, savedConfig.apiKeys) ||
     draft.baseUrl.trim() !== savedConfig.baseUrl.trim() ||
     draft.model.trim() !== savedConfig.model.trim() ||
     draft.sessionOnly !== savedConfig.sessionOnly ||
@@ -78,13 +84,44 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
   function handleSelectPreset(nextPresetId: AiProviderPresetId) {
     const nextPreset = getAiProviderPreset(nextPresetId)
     setStatusMessage(null)
-    setDraft((prev) => ({
-      ...prev,
-      presetId: nextPreset.id,
-      providerId: nextPreset.adapterId,
-      baseUrl: nextPreset.defaultBaseUrl,
-      model: nextPreset.defaultModel,
-    }))
+    setShowKey(false)
+    setDraft((prev) => {
+      const nextApiKeys = { ...(prev.apiKeys ?? {}) }
+      const currentTrimmed = prev.apiKey.trim()
+      if (currentTrimmed) {
+        nextApiKeys[prev.presetId] = currentTrimmed
+      } else {
+        delete nextApiKeys[prev.presetId]
+      }
+      const restoredKey = nextApiKeys[nextPreset.id] ?? ''
+      const isSavedPreset = nextPreset.id === savedConfig.presetId
+
+      return {
+        ...prev,
+        presetId: nextPreset.id,
+        providerId: nextPreset.adapterId,
+        apiKey: restoredKey,
+        apiKeys: nextApiKeys,
+        baseUrl: isSavedPreset
+          ? savedConfig.baseUrl
+          : nextPreset.defaultBaseUrl,
+        model: isSavedPreset ? savedConfig.model : nextPreset.defaultModel,
+      }
+    })
+  }
+
+  function handleClearProviderKey() {
+    setStatusMessage(null)
+    setShowKey(false)
+    setDraft((prev) => {
+      const nextApiKeys = { ...(prev.apiKeys ?? {}) }
+      delete nextApiKeys[prev.presetId]
+      return {
+        ...prev,
+        apiKey: '',
+        apiKeys: nextApiKeys,
+      }
+    })
   }
 
   function handleSave(e: React.FormEvent) {
@@ -153,6 +190,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
   function handleDisconnect() {
     testAbortRef.current?.abort()
     clearAiConfig()
+    clearAiModelsCache()
     const fresh = { ...DEFAULT_AI_CONFIG }
     setSavedConfig(fresh)
     setDraft(fresh)
@@ -242,20 +280,33 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {AI_PROVIDER_PRESETS.map((item) => {
               const active = draft.presetId === item.id
+              const hasKey = Boolean(
+                active
+                  ? draft.apiKey.trim()
+                  : draft.apiKeys?.[item.id]?.trim(),
+              )
               return (
                 <button
                   key={item.id}
                   type="button"
                   data-ai-preset={item.id}
+                  data-ai-has-key={hasKey ? 'true' : 'false'}
                   aria-pressed={active}
                   onClick={() => handleSelectPreset(item.id)}
                   className={cn(
-                    'flex min-h-[82px] flex-col items-center justify-center gap-2.5 rounded-lg border px-2.5 py-3.5 text-xs font-medium transition-all cursor-pointer text-center',
+                    'relative flex min-h-[82px] flex-col items-center justify-center gap-2.5 rounded-lg border px-2.5 py-3.5 text-xs font-medium transition-all cursor-pointer text-center',
                     active
                       ? 'border-primary bg-accent text-foreground ring-1 ring-primary/40 shadow-xs'
                       : 'bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >
+                  {hasKey && (
+                    <span
+                      title="API key saved"
+                      aria-label="API key saved"
+                      className="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500"
+                    />
+                  )}
                   <AiProviderIcon
                     presetId={item.id}
                     className={cn(
@@ -284,6 +335,16 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
             >
               API Key{!preset.requiresApiKey ? ' (Optional)' : ''}
             </label>
+            {draft.apiKey.trim().length > 0 && (
+              <button
+                type="button"
+                data-ai-clear-provider-key
+                onClick={handleClearProviderKey}
+                className="text-[11px] text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+              >
+                Clear key
+              </button>
+            )}
           </div>
           <div className="relative">
             <input
@@ -291,8 +352,22 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
               type={showKey ? 'text' : 'password'}
               value={draft.apiKey}
               onChange={(e) => {
+                const nextValue = e.target.value
                 setStatusMessage(null)
-                setDraft((prev) => ({ ...prev, apiKey: e.target.value }))
+                setDraft((prev) => {
+                  const nextApiKeys = { ...(prev.apiKeys ?? {}) }
+                  const trimmed = nextValue.trim()
+                  if (trimmed) {
+                    nextApiKeys[prev.presetId] = trimmed
+                  } else {
+                    delete nextApiKeys[prev.presetId]
+                  }
+                  return {
+                    ...prev,
+                    apiKey: nextValue,
+                    apiKeys: nextApiKeys,
+                  }
+                })
               }}
               placeholder={preset.apiKeyPlaceholder}
               autoComplete="off"
@@ -336,9 +411,9 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
           </label>
         </div>
 
-        {/* Base URL & Model */}
-        <div className="grid sm:grid-cols-2 gap-3">
-          <label className="space-y-1">
+        {/* Base URL & Model Picker */}
+        <div className="space-y-3">
+          <label className="block space-y-1">
             <span className="text-xs font-medium text-muted-foreground">
               Base URL
             </span>
@@ -359,54 +434,15 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
             />
           </label>
 
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted-foreground">
-              Model
-            </span>
-            <input
-              id="ai-model-input"
-              type="text"
-              value={draft.model}
-              onChange={(e) => {
-                setStatusMessage(null)
-                setDraft((prev) => ({ ...prev, model: e.target.value }))
-              }}
-              placeholder={preset.defaultModel || 'e.g. gpt-4o-mini'}
-              spellCheck={false}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
-            />
-          </label>
+          <AiModelPicker
+            config={draft}
+            preset={preset}
+            onChangeModel={(model) => {
+              setStatusMessage(null)
+              setDraft((prev) => ({ ...prev, model }))
+            }}
+          />
         </div>
-
-        {/* Model Presets */}
-        {preset.modelPresets.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground mr-1">
-              Presets:
-            </span>
-            {preset.modelPresets.map((modelName) => {
-              const active = draft.model.trim() === modelName
-              return (
-                <button
-                  key={modelName}
-                  type="button"
-                  onClick={() => {
-                    setStatusMessage(null)
-                    setDraft((prev) => ({ ...prev, model: modelName }))
-                  }}
-                  className={cn(
-                    'rounded-full border px-2.5 py-0.5 text-[11px] font-mono transition-colors cursor-pointer',
-                    active
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                >
-                  {modelName}
-                </button>
-              )
-            })}
-          </div>
-        )}
 
         {/* Contextual CORS Hint */}
         {preset.corsHint && (
@@ -540,7 +576,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
               className="gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
             >
               <Trash2 className="size-3.5" />
-              <span>Disconnect &amp; Clear Key</span>
+              <span>Disconnect &amp; Clear Keys</span>
             </Button>
           )}
         </div>

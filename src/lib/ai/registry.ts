@@ -3,14 +3,22 @@ import { createGeminiAdapter } from '@/lib/ai/adapters/geminiAdapter'
 import { createOpenAiCompatAdapter } from '@/lib/ai/adapters/openaiCompatAdapter'
 import { isAiConfigured, loadAiConfig } from '@/lib/ai/config'
 import { AiProviderError } from '@/lib/ai/errors'
+import {
+  clearAiModelsCache,
+  getCachedModels,
+  setCachedModels,
+} from '@/lib/ai/models'
 import type {
   AiAdapterId,
   AiChatMessage,
   AiChatRequest,
   AiConnectionTestResult,
+  AiModelOption,
   AiProviderAdapter,
   AiProviderConfig,
 } from '@/lib/ai/types'
+
+export { clearAiModelsCache }
 
 export function getAiAdapters(): AiProviderAdapter[] {
   return [
@@ -93,4 +101,30 @@ export async function testAiProviderConnection(
     }
   }
   return adapter.testConnection(config, signal)
+}
+
+export async function fetchAiProviderModels(
+  config: AiProviderConfig,
+  options?: { signal?: AbortSignal; forceRefresh?: boolean },
+): Promise<AiModelOption[]> {
+  if (!options?.forceRefresh) {
+    const cached = getCachedModels(config)
+    if (cached) {
+      return cached
+    }
+  }
+
+  const adapter = getAiAdapterById(config.providerId)
+  if (!adapter) {
+    throw new AiProviderError(
+      `Unsupported AI provider adapter: ${config.providerId}`,
+      'config',
+    )
+  }
+
+  const models = await adapter.listModels(config, options?.signal)
+  if (models.length > 0) {
+    setCachedModels(config, models)
+  }
+  return models
 }

@@ -4,6 +4,7 @@ import {
   AI_CONFIG_STORAGE_KEY,
   clearAiConfig,
   DEFAULT_AI_CONFIG,
+  getSavedApiKey,
   isAiConfigured,
   loadAiConfig,
   resolveAiResponseLanguage,
@@ -168,5 +169,91 @@ describe('AI config isolated storage', () => {
 
     expect(exported).not.toContain('sk-super-secret-do-not-export')
     expect(exported).not.toContain(AI_CONFIG_STORAGE_KEY)
+  })
+
+  it('migrates legacy single-key configs and preserves one saved key per provider', () => {
+    // Legacy stored config without apiKeys map
+    localStorage.setItem(
+      AI_CONFIG_STORAGE_KEY,
+      JSON.stringify({
+        enabled: true,
+        presetId: 'openai',
+        providerId: 'openai-compat',
+        apiKey: 'sk-legacy-openai',
+        baseUrl: 'https://api.openai.com/v1',
+        model: 'gpt-6.2-sol',
+      }),
+    )
+
+    const migrated = loadAiConfig()
+    expect(migrated.apiKey).toBe('sk-legacy-openai')
+    expect(migrated.apiKeys).toEqual({ openai: 'sk-legacy-openai' })
+    expect(getSavedApiKey(migrated, 'openai')).toBe('sk-legacy-openai')
+
+    // Switch to Anthropic and save another key without losing OpenAI's key
+    const withAnthropic = saveAiConfig({
+      ...migrated,
+      presetId: 'anthropic',
+      providerId: 'anthropic',
+      apiKey: 'sk-ant-saved',
+      baseUrl: 'https://api.anthropic.com/v1',
+      model: 'claude-sonnet-5-5',
+    })
+    expect(withAnthropic.apiKeys).toEqual({
+      openai: 'sk-legacy-openai',
+      anthropic: 'sk-ant-saved',
+    })
+    expect(getSavedApiKey(withAnthropic, 'openai')).toBe('sk-legacy-openai')
+    expect(getSavedApiKey(withAnthropic, 'anthropic')).toBe('sk-ant-saved')
+
+    // Explicitly clearing active provider key removes only that provider's key
+    const clearedAnthropic = saveAiConfig({
+      ...withAnthropic,
+      enabled: false,
+      apiKey: '',
+    })
+    expect(clearedAnthropic.apiKeys).toEqual({ openai: 'sk-legacy-openai' })
+
+    // Session-only mode migrates all saved provider keys out of localStorage
+    saveAiConfig({
+      ...clearedAnthropic,
+      enabled: true,
+      presetId: 'opencode-go',
+      providerId: 'openai-compat',
+      apiKey: 'oc_sk_secret',
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      model: 'deepseek-v4.1-flash',
+      sessionOnly: true,
+    })
+    expect(localStorage.getItem(AI_CONFIG_STORAGE_KEY)).toBeNull()
+    expect(sessionStorage.getItem(AI_CONFIG_STORAGE_KEY)).toContain(
+      'sk-legacy-openai',
+    )
+    expect(sessionStorage.getItem(AI_CONFIG_STORAGE_KEY)).toContain(
+      'oc_sk_secret',
+    )
+
+    const exported = exportWorkspaceToJson({
+      rems: [],
+      cards: [],
+      examPlans: [],
+      reviewLogs: [],
+      pomoLogs: [],
+    })
+    expect(exported).not.toContain('sk-legacy-openai')
+    expect(exported).not.toContain('oc_sk_secret')
+  })
+
+  it('allows same-origin relative proxy Base URLs starting with /', () => {
+    const proxyCfg = {
+      ...DEFAULT_AI_CONFIG,
+      enabled: true,
+      presetId: 'opencode-go' as const,
+      providerId: 'openai-compat' as const,
+      apiKey: 'oc_sk_proxy',
+      baseUrl: '/api/opencode/inference/go/openai/v1',
+      model: 'deepseek-v4.1-flash',
+    }
+    expect(validateAiConfig(proxyCfg)).toBeNull()
   })
 })
