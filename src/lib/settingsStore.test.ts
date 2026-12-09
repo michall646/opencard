@@ -577,15 +577,35 @@ describe('settings, i18n & precision scheduler', () => {
     })
 
     try {
+      // Legacy v1 settings with old default 'due_oldest' migrate once to 'random'
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({ scheduler: { reviewOrder: 'due_oldest' } }),
+      )
+      expect(loadAppSettings().scheduler.reviewOrder).toBe('random')
+      const persistedAfterMigration = JSON.parse(
+        store.get('opencard-settings-v1')!,
+      ) as { _version?: number; scheduler?: { reviewOrder?: string } }
+      expect(persistedAfterMigration._version).toBe(2)
+      expect(persistedAfterMigration.scheduler?.reviewOrder).toBe('random')
+
+      // Legacy v1 settings with explicit 'shortest_interval' stay unchanged
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({ scheduler: { reviewOrder: 'shortest_interval' } }),
+      )
+      expect(loadAppSettings().scheduler.reviewOrder).toBe('shortest_interval')
+
+      // Explicit v2 user choices (including 'due_oldest') are preserved
       for (const mode of [
         'random',
         'due_oldest',
         'shortest_interval',
       ] as const) {
-        store.set(
-          'opencard-settings-v1',
-          JSON.stringify({ scheduler: { reviewOrder: mode } }),
-        )
+        saveAppSettings({
+          ...DEFAULT_SETTINGS,
+          scheduler: { ...DEFAULT_SETTINGS.scheduler, reviewOrder: mode },
+        })
         expect(loadAppSettings().scheduler.reviewOrder).toBe(mode)
       }
 

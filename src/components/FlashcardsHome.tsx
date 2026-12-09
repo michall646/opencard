@@ -21,6 +21,7 @@ import { StatisticsTab } from '@/components/stats/StatisticsTab'
 import { Button } from '@/components/ui/button'
 import { computeDetailedStats } from '@/lib/detailedStats'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
+import { useBuriedCardIds } from '@/lib/buriedCards'
 import { computeFlashcardStats } from '@/lib/flashcardStats'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
@@ -93,6 +94,7 @@ export function FlashcardsHome({
     onTabChange?.(next)
   }
   const [statsScopeRemId, setStatsScopeRemId] = useState<string | null>(null)
+  const { buriedIds } = useBuriedCardIds(settings.scheduler.dayStartHour)
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -115,9 +117,10 @@ export function FlashcardsHome({
         reviewLogs,
         activeExamPlans,
         scheduler: settings.scheduler,
+        buriedCardIds: buriedIds,
         now,
       }),
-    [allRems, allCards, reviewLogs, activeExamPlans, settings.scheduler, now],
+    [allRems, allCards, reviewLogs, activeExamPlans, settings.scheduler, buriedIds, now],
   )
 
   const detailedForDecks = useMemo(() => {
@@ -130,6 +133,7 @@ export function FlashcardsHome({
       exams,
       activeExamPlans,
       scheduler: settings.scheduler,
+      buriedCardIds: buriedIds,
       options: {
         range: 'all',
         scopeRemId: null,
@@ -152,6 +156,7 @@ export function FlashcardsHome({
     exams,
     activeExamPlans,
     settings,
+    buriedIds,
     now,
   ])
 

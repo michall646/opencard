@@ -160,6 +160,7 @@ export interface AppSettings {
 }
 
 const SETTINGS_KEY = 'opencard-settings-v1'
+const SETTINGS_SCHEMA_VERSION = 2
 
 export const DEFAULT_SETTINGS: AppSettings = {
   profile: {
@@ -496,7 +497,13 @@ export function loadAppSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return DEFAULT_SETTINGS
-    const parsed = JSON.parse(raw) as Partial<AppSettings>
+    const parsed = JSON.parse(raw) as Partial<AppSettings> & {
+      _version?: unknown
+    }
+    const schemaVersion =
+      typeof parsed._version === 'number' ? parsed._version : 1
+    const migratedLegacyOrder =
+      schemaVersion < 2 && parsed.scheduler?.reviewOrder === 'due_oldest'
     const rawApp = parsed.appearance as Partial<AppSettings['appearance']> | undefined
     const legacyFont = normalizeEditorFont(rawApp?.font)
     const resolvedEditorFont =
@@ -506,7 +513,7 @@ export function loadAppSettings(): AppSettings {
           ? legacyEditorFontToFontId(legacyFont)
           : DEFAULT_SETTINGS.appearance.editorFont
 
-    return {
+    const loaded: AppSettings = {
       profile: { ...DEFAULT_SETTINGS.profile, ...parsed.profile },
       appearance: {
         ...DEFAULT_SETTINGS.appearance,
@@ -546,18 +553,31 @@ export function loadAppSettings(): AppSettings {
       scheduler: {
         ...DEFAULT_SETTINGS.scheduler,
         ...parsed.scheduler,
-        reviewOrder: normalizeReviewOrder(parsed.scheduler?.reviewOrder),
+        reviewOrder: migratedLegacyOrder
+          ? DEFAULT_SETTINGS.scheduler.reviewOrder
+          : normalizeReviewOrder(parsed.scheduler?.reviewOrder),
       },
       stats: { ...DEFAULT_SETTINGS.stats, ...parsed.stats },
       language: parsed.language ?? DEFAULT_SETTINGS.language,
     }
+    if (migratedLegacyOrder) {
+      try {
+        saveAppSettings(loaded)
+      } catch {
+        // Ignore storage write errors during migration
+      }
+    }
+    return loaded
   } catch {
     return DEFAULT_SETTINGS
   }
 }
 
 export function saveAppSettings(settings: AppSettings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  localStorage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({ ...settings, _version: SETTINGS_SCHEMA_VERSION }),
+  )
 }
 
 export function resolveIsDark(theme: ThemeMode): boolean {
