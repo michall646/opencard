@@ -14,6 +14,8 @@ import type {
   NewReviewMix,
   ReviewOrder,
 } from '@/lib/settingsStore'
+import { collectSubtreeIds, compareOrderKeys, newId, nextHlc, sortRems } from '@/lib/tree'
+import type { Card, CardDirection, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 export function getLogicalDayStartMs(now: number, dayStartHour = 4): number {
   const clampedHour = Math.max(0, Math.min(23, Math.floor(dayStartHour)))
@@ -23,6 +25,156 @@ export function getLogicalDayStartMs(now: number, dayStartHour = 4): number {
     d.setDate(d.getDate() - 1)
   }
   return d.getTime()
+}
+
+function hashCardOrderKey(seed: string | number, cardId: string): number {
+  const input = `${seed}:${cardId}`
+  let h = 0x811c9dc5
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  // Murmur3 fmix32 finalizer for strong avalanche across similar seeds/IDs
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
+  return h >>> 0
+}
+
+export function sortCardsBySeed(cards: Card[], seed: string | number): Card[] {
+  const keyed = cards.map((card) => ({
+    card,
+    key: hashCardOrderKey(seed, card.id),
+  }))
+  keyed.sort((a, b) => a.key - b.key || a.card.id.localeCompare(b.card.id))
+  return keyed.map((entry) => entry.card)
+}
+
+function buildRemDfsOrderMap(allRems: Rem[]): Map<string, number> {
+  const activeRems = allRems.filter((r) => r.deletedAt === null)
+  const activeIds = new Set(activeRems.map((r) => r.id))
+  const childrenByParent = new Map<string | null, Rem[]>()
+
+  for (const rem of activeRems) {
+    const parentKey =
+      rem.parentId && activeIds.has(rem.parentId) ? rem.parentId : null
+    const list = childrenByParent.get(parentKey) ?? []
+    list.push(rem)
+    childrenByParent.set(parentKey, list)
+  }
+
+  for (const [key, list] of childrenByParent.entries()) {
+    childrenByParent.set(
+      key,
+      [...list].sort(
+        (a, b) =>
+          compareOrderKeys(a.orderKey, b.orderKey) ||
+          a.createdAt - b.createdAt ||
+          a.id.localeCompare(b.id),
+      ),
+    )
+  }
+
+  const orderMap = new Map<string, number>()
+  let rank = 0
+
+  function dfs(parentId: string | null) {
+    const children = childrenByParent.get(parentId)
+    if (!children) return
+    for (const child of children) {
+      if (orderMap.has(child.id)) continue
+      orderMap.set(child.id, rank++)
+      dfs(child.id)
+    }
+  }
+
+  dfs(null)
+
+  // Defensive fallback for any cyclic active nodes not reachable from roots
+  for (const rem of sortRems(activeRems)) {
+    if (!orderMap.has(rem.id)) {
+      orderMap.set(rem.id, rank++)
+      dfs(rem.id)
+    }
+  }
+
+  return orderMap
+}
+
+function directionRank(direction: CardDirection): number {
+  if (direction === 'forward') return 0
+  if (direction === 'reverse') return 1
+  return 2
+}
+
+export function sortCardsInDocumentOrder(cards: Card[], allRems: Rem[]): Card[] {
+  const dfsRank = buildRemDfsOrderMap(allRems)
+  const remById = new Map(allRems.map((r) => [r.id, r]))
+
+  return [...cards].sort((a, b) => {
+    const remRankA = dfsRank.get(a.remId) ?? Number.MAX_SAFE_INTEGER
+    const remRankB = dfsRank.get(b.remId) ?? Number.MAX_SAFE_INTEGER
+    if (remRankA !== remRankB) return remRankA - remRankB
+
+    const aIsOcc = a.cardType === 'image_occlusion' ? 1 : 0
+    const bIsOcc = b.cardType === 'image_occlusion' ? 1 : 0
+    if (aIsOcc !== bIsOcc) return aIsOcc - bIsOcc
+
+    if (a.cardType === 'table' && b.cardType === 'table') {
+      const table = remById.get(a.remId)?.table
+      if (table && a.tableMeta && b.tableMeta) {
+        const rowA = table.rows.findIndex((r) => r.id === a.tableMeta!.rowId)
+        const rowB = table.rows.findIndex((r) => r.id === b.tableMeta!.rowId)
+        const normRowA = rowA === -1 ? Number.MAX_SAFE_INTEGER : rowA
+        const normRowB = rowB === -1 ? Number.MAX_SAFE_INTEGER : rowB
+        if (normRowA !== normRowB) return normRowA - normRowB
+
+        const colA = table.columns.findIndex((c) => c.id === a.tableMeta!.columnId)
+        const colB = table.columns.findIndex((c) => c.id === b.tableMeta!.columnId)
+        const normColA = colA === -1 ? Number.MAX_SAFE_INTEGER : colA
+        const normColB = colB === -1 ? Number.MAX_SAFE_INTEGER : colB
+        if (normColA !== normColB) return normColA - normColB
+      }
+      const dirDiff = directionRank(a.direction) - directionRank(b.direction)
+      if (dirDiff !== 0) return dirDiff
+    }
+
+    const indexA =
+      a.clozeIndex ?? a.occlusion?.targetGroupIndex ?? Number.MAX_SAFE_INTEGER
+    const indexB =
+      b.clozeIndex ?? b.occlusion?.targetGroupIndex ?? Number.MAX_SAFE_INTEGER
+    if (indexA !== indexB) return indexA - indexB
+
+    const dirDiff = directionRank(a.direction) - directionRank(b.direction)
+    if (dirDiff !== 0) return dirDiff
+
+    return a.id.localeCompare(b.id)
+  })
+}
+
+function orderCandidates(
+  cards: Card[],
+  reviewOrder: ReviewOrder,
+  allRems: Rem[],
+  shuffleSeed?: string | number,
+): Card[] {
+  if (reviewOrder === 'shortest_interval') {
+    return [...cards].sort(
+      (a, b) => a.scheduledDays - b.scheduledDays || a.dueAt - b.dueAt,
+    )
+  }
+  if (reviewOrder === 'document_order') {
+    return sortCardsInDocumentOrder(cards, allRems)
+  }
+  if (reviewOrder === 'due_oldest') {
+    return [...cards].sort((a, b) => a.dueAt - b.dueAt)
+  }
+  if (shuffleSeed !== undefined) {
+    return sortCardsBySeed(cards, shuffleSeed)
+  }
+  return shuffleArray(cards)
 }
 
 function applyNewReviewMix(cards: Card[], mix: NewReviewMix): Card[] {
@@ -50,8 +202,6 @@ function applyNewReviewMix(cards: Card[], mix: NewReviewMix): Card[] {
   }
   return result
 }
-import { collectSubtreeIds, newId, nextHlc, sortRems } from '@/lib/tree'
-import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 function cardSpecKey(spec: {
   stableKey?: string | null
@@ -331,6 +481,7 @@ export interface StudyQueueParams {
   extraNewLimit?: number
   buriedCardIds?: Set<string>
   excludeCardIds?: Set<string>
+  shuffleSeed?: string | number
   now?: number
 }
 
@@ -370,7 +521,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   const burySiblings = params.burySiblings ?? true
   const dailyNewLimit = params.dailyNewLimit ?? 0
   const dailyReviewLimit = params.dailyReviewLimit ?? 0
-  const reviewOrder = params.reviewOrder ?? 'due_oldest'
+  const reviewOrder = params.reviewOrder ?? 'random'
   const newReviewMix = params.newReviewMix ?? 'reviews_first'
   const dayStartHour = params.dayStartHour ?? 4
   const buried = params.buriedCardIds ?? new Set<string>()
@@ -419,15 +570,21 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
     const unseenCount = scopedCards.filter((c) => c.reps === 0).length
 
     if (cramMode) {
+      const cramQueue = orderCandidates(
+        scopedCards,
+        reviewOrder,
+        params.allRems,
+        params.shuffleSeed,
+      )
       return {
-        queue: scopedCards,
-        dueCount: scopedCards.length,
+        queue: cramQueue,
+        dueCount: cramQueue.length,
         totalActiveCards: scopedCards.length,
         suspendedCount: 0,
         unseenCount,
         deferredByExamCount: 0,
         deferredByDailyLimitCount: 0,
-        deferralReason: scopedCards.length === 0 ? 'empty' : 'caught_up',
+        deferralReason: cramQueue.length === 0 ? 'empty' : 'caught_up',
       }
     }
 
@@ -446,20 +603,36 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       newStudiedToday,
     })
 
-    const selected = scopedCards
-      .filter(
-        (c) =>
-          allocation.dueReviewIds.has(c.id) ||
-          allocation.finalReviewIds.has(c.id) ||
-          allocation.newQuotaIds.has(c.id),
+    const selectedRaw = scopedCards.filter(
+      (c) =>
+        allocation.dueReviewIds.has(c.id) ||
+        allocation.finalReviewIds.has(c.id) ||
+        allocation.newQuotaIds.has(c.id),
+    )
+
+    let selected: Card[]
+    if (reviewOrder === 'document_order') {
+      selected = orderCandidates(
+        selectedRaw,
+        reviewOrder,
+        params.allRems,
+        params.shuffleSeed,
       )
-      .sort((a, b) => {
-        // Reviews & final-review cards first, then today's new cards
-        const aNew = a.reps === 0 ? 1 : 0
-        const bNew = b.reps === 0 ? 1 : 0
-        if (aNew !== bNew) return aNew - bNew
-        return a.dueAt - b.dueAt
-      })
+    } else {
+      const reviewBucket = orderCandidates(
+        selectedRaw.filter((c) => c.reps > 0),
+        reviewOrder,
+        params.allRems,
+        params.shuffleSeed,
+      )
+      const newBucket = orderCandidates(
+        selectedRaw.filter((c) => c.reps === 0),
+        reviewOrder,
+        params.allRems,
+        params.shuffleSeed,
+      )
+      selected = [...reviewBucket, ...newBucket]
+    }
 
     let queue = selected
     if (burySiblings) {
@@ -595,20 +768,16 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
     }
   }
 
-  if (reviewOrder === 'shortest_interval') {
-    candidates = [...candidates].sort(
-      (a, b) => a.scheduledDays - b.scheduledDays || a.dueAt - b.dueAt,
-    )
-  } else if (reviewOrder === 'random') {
-    candidates = shuffleArray(candidates)
-  } else {
-    candidates = [...candidates].sort((a, b) => a.dueAt - b.dueAt)
-  }
-
   if (cramMode) {
+    const cramQueue = orderCandidates(
+      candidates,
+      reviewOrder,
+      params.allRems,
+      params.shuffleSeed,
+    )
     return {
-      queue: candidates,
-      dueCount: candidates.length,
+      queue: cramQueue,
+      dueCount: cramQueue.length,
       totalActiveCards,
       suspendedCount,
       unseenCount,
@@ -621,6 +790,32 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
             : 'empty'
           : 'caught_up',
     }
+  }
+
+  if (reviewOrder === 'document_order') {
+    candidates = orderCandidates(
+      candidates,
+      reviewOrder,
+      params.allRems,
+      params.shuffleSeed,
+    )
+  } else {
+    const orderedReviews = orderCandidates(
+      candidates.filter((c) => c.reps > 0),
+      reviewOrder,
+      params.allRems,
+      params.shuffleSeed,
+    )
+    const orderedNew = orderCandidates(
+      candidates.filter((c) => c.reps === 0),
+      reviewOrder,
+      params.allRems,
+      params.shuffleSeed,
+    )
+    candidates = applyNewReviewMix(
+      [...orderedReviews, ...orderedNew],
+      newReviewMix,
+    )
   }
 
   const seenRemIds = new Set<string>()
@@ -655,8 +850,10 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
     seenRemIds.add(card.remId)
     queue.push(card)
   }
-
-  const orderedQueue = applyNewReviewMix(queue, newReviewMix)
+  const orderedQueue =
+    reviewOrder === 'document_order'
+      ? queue
+      : applyNewReviewMix(queue, newReviewMix)
 
   let deferralReason: QueueDeferralReason = 'caught_up'
   if (totalActiveCards === 0) {

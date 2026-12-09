@@ -12,6 +12,7 @@ import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
 import { createNotionExtensions } from '@/components/editor/notionExtensions'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
+import { createDefaultTable } from '@/lib/tableData'
 import {
   flattenTipTapDocToRems,
   remContentToTipTapDoc,
@@ -636,6 +637,182 @@ describe('NotionDocumentEditor React integration', () => {
       pm.dispatchEvent(shiftTabRoot)
     })
     expect(shiftTabRoot.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('suppresses bullet dots on non-bullet block types even when bulletDots is always', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b-target', orderKey: 'a0', content: 'Portal Target' }),
+      makeRem({ id: 'b-para', orderKey: 'a1', content: 'Plain paragraph' }),
+      makeRem({ id: 'b-h1', orderKey: 'a2', content: '# Heading 1' }),
+      makeRem({ id: 'b-h2', orderKey: 'a3', content: '## Heading 2' }),
+      makeRem({ id: 'b-h3', orderKey: 'a4', content: '### Heading 3' }),
+      makeRem({ id: 'b-todo', orderKey: 'a5', content: '- [ ] Todo item' }),
+      makeRem({ id: 'b-hr', orderKey: 'a6', content: '---' }),
+      makeRem({ id: 'b-code', orderKey: 'a7', content: '```ts\nconst x = 1\n```' }),
+      makeRem({ id: 'b-quote', orderKey: 'a8', content: '> Quote text' }),
+      makeRem({ id: 'b-img', orderKey: 'a9', content: '![Alt](https://example.com/img.png)' }),
+      makeRem({ id: 'b-math', orderKey: 'aA', content: '$$x^2$$' }),
+      makeRem({ id: 'b-portal', orderKey: 'aB', type: 'portal', portalTargetId: 'b-target', content: '' }),
+      makeRem({
+        id: 'b-table',
+        orderKey: 'aC',
+        type: 'bullet',
+        table: createDefaultTable(),
+      }),
+      makeRem({ id: 'b-h1-child', parentId: 'b-h1', orderKey: 'a0', content: 'Nested under H1' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          bulletDots="always"
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const dotFor = (remId: string) =>
+      container.querySelector(`[data-rem-id="${remId}"] > .rem-row-wrap > .rem-gutter [data-bullet-dot]`)
+    const blockTypeOf = (remId: string) =>
+      container.querySelector(`[data-rem-id="${remId}"]`)?.getAttribute('data-block-type')
+
+    expect(blockTypeOf('b-para')).toBe('paragraph')
+    expect(blockTypeOf('b-h1')).toBe('h1')
+    expect(blockTypeOf('b-h2')).toBe('h2')
+    expect(blockTypeOf('b-h3')).toBe('h3')
+    expect(blockTypeOf('b-todo')).toBe('bulletTodo')
+    expect(blockTypeOf('b-hr')).toBe('horizontalRule')
+    expect(blockTypeOf('b-code')).toBe('codeBlock')
+    expect(blockTypeOf('b-quote')).toBe('blockquote')
+    expect(blockTypeOf('b-img')).toBe('imageBlock')
+    expect(blockTypeOf('b-math')).toBe('mathBlock')
+    expect(blockTypeOf('b-portal')).toBe('portalBlock')
+    expect(blockTypeOf('b-table')).toBe('tableBlock')
+
+    // Paragraph bullets show dots when bulletDots="always"
+    expect(dotFor('b-para')).toBeTruthy()
+    expect(dotFor('b-h1-child')).toBeTruthy()
+
+    // Non-bullet block types never render bullet dots
+    for (const nonBulletId of [
+      'b-h1',
+      'b-h2',
+      'b-h3',
+      'b-todo',
+      'b-hr',
+      'b-code',
+      'b-quote',
+      'b-img',
+      'b-math',
+      'b-portal',
+      'b-table',
+    ]) {
+      expect(dotFor(nonBulletId)).toBeNull()
+    }
+
+    // Heading with children still keeps its collapse chevron
+    expect(
+      container.querySelector('[data-rem-id="b-h1"] > .rem-row-wrap > .rem-gutter button[aria-label="Collapse"]'),
+    ).toBeTruthy()
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('respects bulletDots modes (off, nested, always), keeps ordered numbers & chevrons, and isolates gutter hover/menu state', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b-parent', orderKey: 'a0', content: 'Root parent' }),
+      makeRem({ id: 'b-child', parentId: 'b-parent', orderKey: 'a0', content: 'Nested child' }),
+      makeRem({ id: 'b-root-leaf', orderKey: 'a1', content: 'Root leaf' }),
+      makeRem({ id: 'b-ordered', orderKey: 'a2', content: 'Ordered ::1' }),
+      makeRem({ id: 'b-ordered-item', parentId: 'b-ordered', orderKey: 'a0', content: 'Step one' }),
+    ]
+
+    const renderMode = async (mode: 'off' | 'nested' | 'always') => {
+      await act(async () => {
+        root.render(
+          <NotionDocumentEditor
+            rootRemId="doc1"
+            allRems={rems}
+            cardsByRem={new Map()}
+            bulletDots={mode}
+            onZoomRem={vi.fn()}
+            onOpenReference={vi.fn()}
+            onOpenCardConfig={vi.fn()}
+            onOpenPortalPicker={vi.fn()}
+          />,
+        )
+      })
+    }
+
+    const dotFor = (remId: string) =>
+      container.querySelector(`[data-rem-id="${remId}"] > .rem-row-wrap > .rem-gutter [data-bullet-dot]`)
+
+    // 'nested': root leaf hidden, nested child visible
+    await renderMode('nested')
+    expect(container.querySelector('.notion-tiptap')?.getAttribute('data-bullet-dots')).toBe('nested')
+    expect(dotFor('b-root-leaf')).toBeNull()
+    expect(dotFor('b-child')).toBeTruthy()
+
+    // 'off': both root and nested dots hidden, but chevrons & ordered numbers stay visible
+    await renderMode('off')
+    expect(dotFor('b-root-leaf')).toBeNull()
+    expect(dotFor('b-child')).toBeNull()
+    expect(
+      container.querySelector('[data-rem-id="b-parent"] > .rem-row-wrap > .rem-gutter button[aria-label="Collapse"]'),
+    ).toBeTruthy()
+    expect(
+      container.querySelector('[data-rem-id="b-ordered-item"] [data-ordered-bullet="1"]'),
+    ).toBeTruthy()
+
+    // 'always': both root leaf and nested child show dots
+    await renderMode('always')
+    expect(dotFor('b-root-leaf')).toBeTruthy()
+    expect(dotFor('b-child')).toBeTruthy()
+
+    // Issue #40 invariants: no ancestor-leaking group/block classes, action pill exists, menu-open scopes to clicked row
+    expect(container.querySelector('.group\\/block')).toBeNull()
+    expect(container.innerHTML).not.toContain('group-hover/block')
+    expect(container.querySelectorAll('.rem-gutter-actions-pill').length).toBe(5)
+
+    const childHandle = container.querySelector(
+      '[data-rem-id="b-child"] > .rem-row-wrap > .rem-gutter [data-drag-handle]',
+    ) as HTMLButtonElement
+    expect(childHandle).toBeTruthy()
+
+    await act(async () => {
+      childHandle.click()
+    })
+
+    expect(
+      container.querySelector('[data-rem-id="b-child"]')?.getAttribute('data-menu-open'),
+    ).toBe('true')
+    expect(
+      container.querySelector('[data-rem-id="b-parent"]')?.getAttribute('data-menu-open'),
+    ).toBe('false')
 
     await act(async () => {
       root.unmount()

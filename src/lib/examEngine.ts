@@ -123,6 +123,84 @@ export function generateMultipleChoiceOptions(
   return shuffleArray([targetAnswer, ...distractors], rng)
 }
 
+export function countSameDocumentDistractors(
+  targetCard: Card,
+  poolCards: Card[],
+  allRems: Rem[],
+): number {
+  const targetNorm = normalizeAnswer(targetCard.answer)
+  const targetDocId = getParentDocId(allRems, targetCard.remId)
+  const seenNorm = new Set<string>(targetNorm ? [targetNorm] : [])
+  let count = 0
+
+  if (
+    targetCard.cardType === 'table' &&
+    targetCard.tableMeta?.columnDistractors?.length
+  ) {
+    for (const rawDist of targetCard.tableMeta.columnDistractors) {
+      const norm = normalizeAnswer(rawDist)
+      if (!norm || seenNorm.has(norm)) continue
+      seenNorm.add(norm)
+      count += 1
+    }
+  }
+
+  if (!targetDocId) return count
+
+  for (const candidate of poolCards) {
+    if (
+      candidate.id === targetCard.id ||
+      candidate.deletedAt !== null ||
+      candidate.suspended
+    ) {
+      continue
+    }
+    const norm = normalizeAnswer(candidate.answer)
+    if (!norm || seenNorm.has(norm)) continue
+    if (getParentDocId(allRems, candidate.remId) === targetDocId) {
+      seenNorm.add(norm)
+      count += 1
+    }
+  }
+
+  return count
+}
+
+export function mergeAndDeduplicateChoices(params: {
+  expectedAnswer: string
+  existingChoices?: string[]
+  aiDistractors: string[]
+  totalChoices?: number
+  preferAiDistractors?: boolean
+  rng?: () => number
+}): string[] {
+  const expected = params.expectedAnswer.trim()
+  const expectedNorm = normalizeAnswer(expected)
+  const totalChoices = Math.max(2, params.totalChoices ?? 4)
+  const rng = params.rng ?? Math.random
+
+  const seenNorm = new Set<string>(expectedNorm ? [expectedNorm] : [])
+  const candidates = params.preferAiDistractors
+    ? [...params.aiDistractors, ...(params.existingChoices ?? [])]
+    : [...(params.existingChoices ?? []), ...params.aiDistractors]
+
+  const distractors: string[] = []
+  for (const raw of candidates) {
+    const cleaned = raw.trim()
+    const norm = normalizeAnswer(cleaned)
+    if (!cleaned || !norm || seenNorm.has(norm)) continue
+    seenNorm.add(norm)
+    distractors.push(cleaned)
+    if (distractors.length >= totalChoices - 1) break
+  }
+
+  if (!expected) {
+    return shuffleArray(distractors, rng)
+  }
+
+  return shuffleArray([expected, ...distractors], rng)
+}
+
 export function buildExamItems(params: {
   examId: string
   allRems: Rem[]

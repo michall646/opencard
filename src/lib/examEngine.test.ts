@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildExamItems,
+  countSameDocumentDistractors,
   generateMultipleChoiceOptions,
   isTypeInAnswerCorrect,
+  mergeAndDeduplicateChoices,
 } from '@/lib/examEngine'
 import { createInitialCardSchedule } from '@/lib/fsrsEngine'
 import type { Card, Rem } from '@/types/domain'
@@ -135,5 +137,49 @@ describe('examEngine', () => {
       ]),
     )
     expect(options).not.toContain('Mitochondria')
+  })
+
+  it('counts unique same-document distractors and merges AI choices without duplicating expected answers', () => {
+    const rems: Rem[] = [
+      makeRem('doc1', null, 'document'),
+      makeRem('doc2', null, 'document'),
+      makeRem('r1', 'doc1', 'bullet'),
+      makeRem('r2', 'doc1', 'bullet'),
+      makeRem('r3', 'doc2', 'bullet'),
+    ]
+    const target = makeCard('c1', 'r1', 'Mitochondria')
+    const sameDocDup = makeCard('c2', 'r2', '  mitochondria! ')
+    const sameDocOther = makeCard('c3', 'r2', 'Golgi apparatus')
+    const diffDoc = makeCard('c4', 'r3', 'Lysosome')
+
+    expect(
+      countSameDocumentDistractors(
+        target,
+        [target, sameDocDup, sameDocOther, diffDoc],
+        rems,
+      ),
+    ).toBe(1)
+
+    const merged = mergeAndDeduplicateChoices({
+      expectedAnswer: 'Mitochondria',
+      existingChoices: ['Mitochondria', 'Golgi apparatus'],
+      aiDistractors: [
+        'mitochondria',
+        'Endoplasmic reticulum',
+        'Endoplasmic reticulum!',
+        'Chloroplast',
+        'Peroxisome',
+      ],
+      totalChoices: 4,
+      preferAiDistractors: true,
+      rng: () => 0.5,
+    })
+
+    expect(merged).toHaveLength(4)
+    expect(merged).toContain('Mitochondria')
+    expect(merged).toContain('Endoplasmic reticulum')
+    expect(merged).toContain('Chloroplast')
+    expect(merged).toContain('Peroxisome')
+    expect(new Set(merged.map((c) => c.toLowerCase())).size).toBe(4)
   })
 })

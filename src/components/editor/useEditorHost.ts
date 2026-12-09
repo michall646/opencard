@@ -1,11 +1,14 @@
 import { createContext, useContext } from 'react'
 import type { BlockDropPlacement } from '@/components/editor/outlinerCommands'
+import type { BulletDotsMode } from '@/lib/settingsStore'
 import type { Card, Rem } from '@/types/domain'
 
 export interface EditorHostApi {
   allRems: Rem[]
   cardsByRem: Map<string, Card[]>
   draggingRemId: string | null
+  bulletDots: BulletDotsMode
+  openBlockMenuRemId: string | null
   onDragBlockStart: (remId: string) => void
   onDragBlockEnd: () => void
   onMoveBlock: (

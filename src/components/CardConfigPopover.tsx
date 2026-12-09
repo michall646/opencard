@@ -6,15 +6,19 @@ import {
   Ban,
   BookOpen,
   CheckCircle2,
+  RotateCcw,
   X,
 } from 'lucide-react'
+import { CardKnowledgeMeter } from '@/components/CardKnowledgeMeter'
 import { FloatingPortal } from '@/components/FloatingPortal'
 import { Button } from '@/components/ui/button'
 import {
+  resetCardsProgress,
   setCardsSuspendedByIds,
   setRemCardsSuspended,
 } from '@/db/cardRepository'
 import { updateRemContent } from '@/db/remRepository'
+import { getCardKnowledge } from '@/lib/cardKnowledge'
 import {
   extractCardDelimiter,
   rewriteCardDirection,
@@ -61,41 +65,6 @@ function getCardLabel(card: Card, idx: number): string {
   return card.direction === 'reverse' ? 'Reverse' : 'Forward'
 }
 
-function getStateBadge(card: Card): { label: string; className: string } {
-  if (card.suspended) {
-    return {
-      label: 'Suspended',
-      className: 'border-border bg-muted text-muted-foreground',
-    }
-  }
-  switch (card.fsrsState) {
-    case 'review':
-      return {
-        label: 'Review',
-        className:
-          'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-      }
-    case 'learning':
-      return {
-        label: 'Learning',
-        className:
-          'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-      }
-    case 'relearning':
-      return {
-        label: 'Relearning',
-        className:
-          'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-      }
-    case 'new':
-    default:
-      return {
-        label: 'New',
-        className: 'border-primary/35 bg-primary/10 text-primary',
-      }
-  }
-}
-
 export function CardConfigPopover({
   rem,
   cards,
@@ -106,6 +75,7 @@ export function CardConfigPopover({
 }: CardConfigPopoverProps) {
   const inlineRef = useRef<HTMLDivElement>(null)
   const [now] = useState(() => Date.now())
+  const [confirmReset, setConfirmReset] = useState(false)
   const isFloating = Boolean(anchorRect)
   const { floatingRef, style } = useFloatingPosition({
     open: isFloating,
@@ -114,7 +84,7 @@ export function CardConfigPopover({
     align: 'start',
     offset: 6,
     margin: 10,
-    fallbackWidth: 320,
+    fallbackWidth: 336,
     fallbackHeight: 340,
   })
   const containerRef = isFloating ? floatingRef : inlineRef
@@ -124,6 +94,7 @@ export function CardConfigPopover({
   const allSuspended = cards.length > 0 && cards.every((c) => c.suspended)
   const activeCount = cards.filter((c) => !c.suspended).length
   const hasOcclusionCards = cards.some((c) => c.cardType === 'image_occlusion')
+  const hasProgress = cards.some((c) => c.reps > 0 || c.lapses > 0)
 
   useEffect(() => {
     function handlePointerDown(e: MouseEvent) {
@@ -188,17 +159,21 @@ export function CardConfigPopover({
   const content = (
     <div
       ref={containerRef}
+      role="dialog"
+      aria-label="Card settings"
       style={isFloating ? style : undefined}
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        'w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg space-y-3',
+        'w-[336px] max-w-[calc(100vw-20px)] rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-xl space-y-3.5',
         isFloating ? 'z-50' : 'z-30 mt-1.5',
       )}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-medium">
-          <span>Card Settings</span>
-          <span className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="text-sm font-semibold tracking-tight">
+            Card Settings
+          </h3>
+          <span className="rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
             {activeCount < cards.length
               ? `${activeCount}/${cards.length} active`
               : `${cards.length} ${hasOcclusionCards ? (cards.length === 1 ? 'group' : 'groups') : cards.length === 1 ? 'card' : 'cards'}`}
@@ -208,73 +183,122 @@ export function CardConfigPopover({
           type="button"
           aria-label="Close card settings"
           onClick={onClose}
-          className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="size-3.5" />
         </button>
       </div>
 
       {cards.length > 0 && (
-        <div className="space-y-1.5 max-h-44 overflow-y-auto">
+        <div className="rounded-lg border divide-y bg-card/40 overflow-hidden max-h-52 overflow-y-auto">
           {cards.map((card, idx) => {
-            const stateBadge = getStateBadge(card)
+            const knowledge = getCardKnowledge(card, now)
             const dueStatus = formatCardDueStatus(card, now)
+            const isUnseen = card.reps === 0 && card.fsrsState === 'new'
             const isLeech =
               leechThreshold > 0 && card.lapses >= leechThreshold
             const showLabel =
-              cards.length > 1 || card.cardType === 'image_occlusion'
+              cards.length > 1 ||
+              card.cardType === 'image_occlusion' ||
+              card.cardType === 'table'
             const showPerCardToggle =
               cards.length > 1 || card.cardType === 'image_occlusion'
+            const dueLabel = isUnseen
+              ? showLabel
+                ? 'Ready'
+                : 'Ready to study'
+              : dueStatus.label
 
             return (
               <div
                 key={card.id}
                 className={cn(
-                  'rounded-md border bg-card/50 px-2.5 py-2 space-y-1',
-                  card.suspended && 'opacity-75',
+                  'px-3 py-2.5 flex items-center justify-between gap-3',
+                  card.suspended && 'opacity-70',
                 )}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {showLabel && (
+                    {showLabel ? (
                       <span
                         className={cn(
-                          'font-medium text-foreground truncate',
+                          'font-medium text-xs text-foreground truncate',
                           card.suspended && 'line-through text-muted-foreground',
                         )}
                       >
                         {getCardLabel(card, idx)}
                       </span>
+                    ) : card.suspended ? null : (
+                      <span
+                        className={cn(
+                          'text-xs font-medium tabular-nums',
+                          dueStatus.isOverdue
+                            ? 'text-destructive'
+                            : dueStatus.isDue && !isUnseen
+                              ? 'text-foreground'
+                              : 'text-foreground/90',
+                        )}
+                      >
+                        {dueLabel}
+                      </span>
                     )}
-                    <span
-                      className={cn(
-                        'rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none shrink-0',
-                        stateBadge.className,
-                      )}
-                    >
-                      {stateBadge.label}
-                    </span>
+                    {card.suspended && (
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                        Suspended
+                      </span>
+                    )}
                     {isLeech && (
-                      <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-destructive shrink-0">
+                      <span className="rounded-md bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive shrink-0">
                         Leech
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={cn(
-                        'text-[11px] font-medium tabular-nums',
-                        dueStatus.isOverdue
-                          ? 'text-destructive'
-                          : dueStatus.isDue
-                            ? 'text-primary'
-                            : 'text-muted-foreground',
-                      )}
-                    >
-                      {dueStatus.label}
-                    </span>
-                    {showPerCardToggle && (
+                  <div className="text-[11px] text-muted-foreground tabular-nums flex flex-wrap items-center gap-x-1.5">
+                    {showLabel && !card.suspended && (
+                      <span
+                        className={cn(
+                          dueStatus.isOverdue
+                            ? 'text-destructive font-medium'
+                            : dueStatus.isDue && !isUnseen
+                              ? 'text-foreground/85 font-medium'
+                              : '',
+                        )}
+                      >
+                        {dueLabel}
+                      </span>
+                    )}
+                    {card.reps === 0 ? (
+                      (!showLabel || card.suspended) && (
+                        <span>Not reviewed yet</span>
+                      )
+                    ) : (
+                      <>
+                        {showLabel && !card.suspended && <span>·</span>}
+                        <span>
+                          {card.reps} {card.reps === 1 ? 'review' : 'reviews'}
+                        </span>
+                        {card.lapses > 0 && (
+                          <span>
+                            · {card.lapses}{' '}
+                            {card.lapses === 1 ? 'lapse' : 'lapses'}
+                          </span>
+                        )}
+                        {!showLabel && knowledge.stabilityLabel && (
+                          <span>· {knowledge.stabilityLabel} stability</span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <CardKnowledgeMeter
+                    knowledge={knowledge}
+                    suspended={card.suspended}
+                  />
+                  {showPerCardToggle && (
+                    <div className="border-l border-border/60 pl-1.5">
                       <button
                         type="button"
                         data-card-toggle-suspend={card.id}
@@ -287,7 +311,12 @@ export function CardConfigPopover({
                           card.suspended ? 'Enable this card' : 'Disable this card'
                         }
                         onClick={() => void handleToggleSingleCard(card)}
-                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+                        className={cn(
+                          'size-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          card.suspended
+                            ? 'hover:text-emerald-500'
+                            : 'hover:text-foreground',
+                        )}
                       >
                         {card.suspended ? (
                           <CheckCircle2 className="size-3.5 text-emerald-500" />
@@ -295,22 +324,7 @@ export function CardConfigPopover({
                           <Ban className="size-3.5" />
                         )}
                       </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="text-[11px] text-muted-foreground tabular-nums">
-                  {card.reps} rev · {card.lapses}{' '}
-                  {card.lapses === 1 ? 'lapse' : 'lapses'}
-                  {card.reps > 0 && card.stability > 0 && (
-                    <span>
-                      {' '}
-                      ·{' '}
-                      {card.stability >= 1
-                        ? `${Math.round(card.stability)}d`
-                        : '<1d'}{' '}
-                      stab
-                    </span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -324,7 +338,11 @@ export function CardConfigPopover({
           <div className="text-[11px] font-medium text-muted-foreground">
             Answer Format
           </div>
-          <div className="grid grid-cols-3 gap-1">
+          <div
+            role="group"
+            aria-label="Answer format"
+            className="grid grid-cols-3 gap-0.5 rounded-lg border bg-muted/40 p-0.5"
+          >
             {(
               [
                 ['multiline', 'Multiline'],
@@ -337,12 +355,13 @@ export function CardConfigPopover({
                 <button
                   key={kindVal}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => void handleChildKindChange(kindVal)}
                   className={cn(
-                    'rounded-md border px-2 py-1.5 text-xs transition-colors cursor-pointer',
+                    'rounded-md px-2 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      ? 'bg-background text-foreground shadow-xs ring-1 ring-border/70 font-medium'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-background/50',
                   )}
                 >
                   {label}
@@ -358,7 +377,11 @@ export function CardConfigPopover({
           <div className="text-[11px] font-medium text-muted-foreground">
             Direction
           </div>
-          <div className="grid grid-cols-3 gap-1">
+          <div
+            role="group"
+            aria-label="Card direction"
+            className="grid grid-cols-3 gap-0.5 rounded-lg border bg-muted/40 p-0.5"
+          >
             {directionOptions.map((opt) => {
               const Icon = opt.icon
               const active = delim.direction === opt.value
@@ -366,12 +389,13 @@ export function CardConfigPopover({
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => void handleDirectionChange(opt.value)}
                   className={cn(
-                    'flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors cursor-pointer',
+                    'flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      ? 'bg-background text-foreground shadow-xs ring-1 ring-border/70 font-medium'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-background/50',
                   )}
                 >
                   <Icon className="size-3.5" />
@@ -383,39 +407,90 @@ export function CardConfigPopover({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 pt-1 border-t">
-        <Button
-          variant={allSuspended ? 'default' : 'outline'}
-          size="sm"
-          className="flex-1 h-8 gap-1.5 text-xs"
-          onClick={() => void handleToggleDisabled()}
-        >
-          {allSuspended ? (
-            <>
-              <CheckCircle2 className="size-3.5" />
-              <span>{cards.length > 1 ? 'Enable All' : 'Enable Card'}</span>
-            </>
-          ) : (
-            <>
-              <Ban className="size-3.5" />
-              <span>{cards.length > 1 ? 'Disable All' : 'Disable Card'}</span>
-            </>
-          )}
-        </Button>
+      <div className="pt-2.5 border-t flex items-center gap-1.5">
+        {confirmReset ? (
+          <>
+            <span className="text-xs text-muted-foreground flex-1">
+              Reset card progress?
+            </span>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={async () => {
+                await resetCardsProgress(cards.map((c) => c.id))
+                setConfirmReset(false)
+              }}
+            >
+              Confirm
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => setConfirmReset(false)}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="flex-1 h-8 gap-1.5 text-xs"
+              disabled={allSuspended}
+              onClick={() => {
+                onClose()
+                onStudyThisRem(rem.id)
+              }}
+            >
+              <BookOpen className="size-3.5" />
+              <span>Practice</span>
+            </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5 text-xs"
-          disabled={allSuspended}
-          onClick={() => {
-            onClose()
-            onStudyThisRem(rem.id)
-          }}
-        >
-          <BookOpen className="size-3.5" />
-          <span>Practice</span>
-        </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn(
+                'h-8 gap-1.5 text-xs px-2.5',
+                allSuspended &&
+                  'border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10',
+              )}
+              onClick={() => void handleToggleDisabled()}
+            >
+              {allSuspended ? (
+                <>
+                  <CheckCircle2 className="size-3.5" />
+                  <span>{cards.length > 1 ? 'Enable All' : 'Enable'}</span>
+                </>
+              ) : (
+                <>
+                  <Ban className="size-3.5" />
+                  <span>{cards.length > 1 ? 'Disable All' : 'Disable'}</span>
+                </>
+              )}
+            </Button>
+
+            {hasProgress && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 text-muted-foreground hover:text-destructive shrink-0"
+                title="Reset FSRS progress"
+                aria-label="Reset card progress"
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            )}
+          </>
+        )}
       </div>
     </div>
   )

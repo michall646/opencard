@@ -22,10 +22,12 @@ import {
   IndentIncrease,
   Italic,
   Link,
+  MessageSquare,
   Minus,
   Quote,
   RemoveFormatting,
   Search,
+  Sparkles,
   Strikethrough,
   Trash2,
   Type,
@@ -56,6 +58,9 @@ export interface FullScreenActionsMenuProps {
   allCardsSuspended: boolean
   onToggleCardsSuspended: (blockIds: string[], nextSuspended: boolean) => void
   onClose: () => void
+  aiConfigured?: boolean
+  onGenerateCards?: (blockIds: string[]) => void
+  onAskAi?: (blockIds: string[]) => void
 }
 
 interface ActionItem {
@@ -78,6 +83,9 @@ export function FullScreenActionsMenu({
   allCardsSuspended,
   onToggleCardsSuspended,
   onClose,
+  aiConfigured = false,
+  onGenerateCards,
+  onAskAi,
 }: FullScreenActionsMenuProps) {
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -353,6 +361,35 @@ export function FullScreenActionsMenu({
       })
     }
 
+    if (aiConfigured && (onGenerateCards || onAskAi)) {
+      if (onGenerateCards) {
+        items.push({
+          id: 'ai-generate-cards',
+          group: 'AI',
+          label: 'Generate Flashcards (AI)',
+          keywords: 'ai generate flashcards cards tutor',
+          icon: <Sparkles className="size-4 text-primary" />,
+          run: () => {
+            onClose()
+            onGenerateCards(touchedBlockIds)
+          },
+        })
+      }
+      if (onAskAi) {
+        items.push({
+          id: 'ai-ask-selection',
+          group: 'AI',
+          label: 'Ask AI about Selection',
+          keywords: 'ai ask tutor explain selection',
+          icon: <MessageSquare className="size-4 text-muted-foreground" />,
+          run: () => {
+            onClose()
+            onAskAi(touchedBlockIds)
+          },
+        })
+      }
+    }
+
     // Block & Outline
     items.push(
       {
@@ -411,6 +448,9 @@ export function FullScreenActionsMenu({
     hasBasicDelimiterCards,
     allCardsSuspended,
     selectionRange,
+    aiConfigured,
+    onGenerateCards,
+    onAskAi,
   ])
 
   const filteredItems = useMemo(() => {

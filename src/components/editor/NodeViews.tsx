@@ -336,34 +336,36 @@ export function BulletTodoView(props: NodeViewProps) {
   const checked = Boolean(props.node.attrs.checked)
 
   return (
-    <NodeViewWrapper className="flex items-start gap-2 py-0.5">
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={checked}
-        aria-label={checked ? 'Mark incomplete' : 'Mark complete'}
-        contentEditable={false}
-        onMouseDown={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-        }}
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          props.updateAttributes({ checked: !checked })
-        }}
-        className={cn(
-          'mt-1.5 size-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer select-none',
-          checked
-            ? 'bg-primary border-primary text-primary-foreground'
-            : 'border-muted-foreground/50 hover:border-foreground',
-        )}
-      >
-        {checked && <Check className="size-3 stroke-[2.5]" />}
-      </button>
+    <NodeViewWrapper className="rem-todo-row flex items-start gap-2 py-0.5">
+      <span className="rem-todo-checkbox-slot flex items-center shrink-0">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={checked ? 'Mark incomplete' : 'Mark complete'}
+          contentEditable={false}
+          onMouseDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            props.updateAttributes({ checked: !checked })
+          }}
+          className={cn(
+            'size-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer select-none',
+            checked
+              ? 'bg-primary border-primary text-primary-foreground'
+              : 'border-muted-foreground/50 hover:border-foreground',
+          )}
+        >
+          {checked && <Check className="size-3 stroke-[2.5]" />}
+        </button>
+      </span>
       <NodeViewContent
         className={cn(
-          'flex-1 min-w-0 leading-relaxed outline-none',
+          'rem-todo-text flex-1 min-w-0 outline-none',
           checked && 'line-through text-muted-foreground',
         )}
       />
@@ -498,16 +500,24 @@ export function RemBlockView(props: NodeViewProps) {
   const highlightColor =
     (props.node.attrs.highlightColor as HighlightColor | null | undefined) ??
     null
-  const isTableBlock = props.node.firstChild?.type.name === 'tableBlock'
+  const firstChild = props.node.firstChild
+  const firstChildName = firstChild?.type.name ?? 'paragraph'
+  const blockType =
+    firstChildName === 'heading'
+      ? `h${Number(firstChild?.attrs.level) || 1}`
+      : firstChildName
+  const isBulletBlock = firstChildName === 'paragraph'
   const hasChildren =
     props.node.childCount > 1 && props.node.lastChild?.type.name === 'remGroup'
   const isDraggingSelf = Boolean(id && host.draggingRemId === id)
 
+  let isNested = false
   let orderedIndex: number | null = null
   const remPos = props.getPos()
   if (typeof remPos === 'number') {
     const $pos = props.editor.state.doc.resolve(remPos)
     if ($pos.depth >= 2 && $pos.parent.type.name === 'remGroup') {
+      isNested = true
       const parentRem = $pos.node($pos.depth - 1)
       const parentBody = parentRem?.firstChild
       let isOrderedParent = false
@@ -526,14 +536,23 @@ export function RemBlockView(props: NodeViewProps) {
     }
   }
 
+  const showBulletDot =
+    isBulletBlock &&
+    (host.bulletDots === 'always' ||
+      (host.bulletDots === 'nested' && isNested))
+  const isMenuOpen = Boolean(id && host.openBlockMenuRemId === id)
+
   return (
     <NodeViewWrapper
       data-rem-block=""
       data-rem-id={id}
+      data-block-type={blockType}
+      data-nested={isNested ? 'true' : 'false'}
+      data-menu-open={isMenuOpen ? 'true' : 'false'}
       data-collapsed={collapsed ? 'true' : 'false'}
       data-highlight-color={highlightColor ?? ''}
       className={cn(
-        'rem-block group/block relative py-0.5',
+        'rem-block relative py-0.5',
         isDraggingSelf && 'opacity-50',
       )}
     >
@@ -593,48 +612,50 @@ export function RemBlockView(props: NodeViewProps) {
 
         <div
           contentEditable={false}
-          className="rem-gutter relative mt-1 min-h-5 flex items-center gap-0.5 shrink-0 select-none"
+          className="rem-gutter relative flex items-center gap-0.5 shrink-0 select-none"
         >
-          <div className="rem-gutter-actions flex items-center gap-0.5">
-            <button
-              type="button"
-              title="Add block below"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (id) host.onInsertBlockBelow(id, true)
-              }}
-              className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-            </button>
+          <div className="rem-gutter-actions flex items-center">
+            <div className="rem-gutter-actions-pill flex items-center gap-0.5">
+              <button
+                type="button"
+                title="Add block below"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (id) host.onInsertBlockBelow(id, true)
+                }}
+                className="size-5 rounded flex items-center justify-center text-muted-foreground/60 hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+              </button>
 
-            <button
-              type="button"
-              data-drag-handle=""
-              draggable
-              title="Drag to reorder · Click for block menu"
-              onDragStart={(e) => {
-                e.stopPropagation()
-                if (!id) return
-                e.dataTransfer.effectAllowed = 'move'
-                e.dataTransfer.setData('application/x-opencard-rem-block', id)
-                host.onDragBlockStart(id)
-              }}
-              onDragEnd={() => {
-                setDropPlacement(null)
-                host.onDragBlockEnd()
-              }}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (id) {
-                  host.onOpenBlockMenu(id, e.currentTarget.getBoundingClientRect())
-                }
-              }}
-              className="size-5 rounded flex items-center justify-center text-muted-foreground/60 opacity-0 group-hover/block:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-grab active:cursor-grabbing"
-            >
-              <GripVertical className="size-3.5" />
-            </button>
+              <button
+                type="button"
+                data-drag-handle=""
+                draggable
+                title="Drag to reorder · Click for block menu"
+                onDragStart={(e) => {
+                  e.stopPropagation()
+                  if (!id) return
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('application/x-opencard-rem-block', id)
+                  host.onDragBlockStart(id)
+                }}
+                onDragEnd={() => {
+                  setDropPlacement(null)
+                  host.onDragBlockEnd()
+                }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (id) {
+                    host.onOpenBlockMenu(id, e.currentTarget.getBoundingClientRect())
+                  }
+                }}
+                className="size-5 rounded flex items-center justify-center text-muted-foreground/60 hover:bg-accent hover:text-foreground transition-colors cursor-grab active:cursor-grabbing"
+              >
+                <GripVertical className="size-3.5" />
+              </button>
+            </div>
           </div>
 
           {hasChildren ? (
@@ -679,11 +700,10 @@ export function RemBlockView(props: NodeViewProps) {
             >
               {orderedIndex}.
             </button>
-          ) : isTableBlock ? (
-            <span className="w-2 shrink-0" aria-hidden="true" />
-          ) : (
+          ) : showBulletDot ? (
             <button
               type="button"
+              data-bullet-dot=""
               title="Zoom into block"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -692,8 +712,10 @@ export function RemBlockView(props: NodeViewProps) {
               }}
               className="size-4 rounded-full flex items-center justify-center hover:bg-accent transition-colors cursor-pointer"
             >
-              <span className="size-1.5 rounded-full bg-foreground/45 group-hover/block:bg-foreground/80 transition-colors" />
+              <span className="rem-bullet-dot size-1.5 rounded-full bg-foreground/45 transition-colors" />
             </button>
+          ) : (
+            <span className="rem-gutter-spacer w-4 shrink-0" aria-hidden="true" />
           )}
         </div>
 

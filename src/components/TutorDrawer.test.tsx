@@ -96,19 +96,32 @@ function DrawerHarness({
   quickActions = getPostRevealQuickActions(),
   writeBack,
   pendingAction = null,
+  variant = 'drawer',
+  scopeOptions,
+  onClose = () => {},
 }: {
   context: ReturnType<typeof makeTestContext>
   quickActions?: TutorQuickActionChip[]
   writeBack?: TutorWriteBackHandlers
   pendingAction?: { id: number; action: TutorQuickActionChip } | null
+  variant?: 'drawer' | 'sidebar'
+  scopeOptions?: Array<{
+    id: string
+    label: string
+    active: boolean
+    onSelect: () => void
+  }>
+  onClose?: () => void
 }) {
   const [messages, setMessages] = useState<TutorMessage[]>([])
   const [pending, setPending] = useState(pendingAction)
   return (
     <TutorDrawer
       open
-      onClose={() => {}}
+      variant={variant}
+      onClose={onClose}
       context={context}
+      scopeOptions={scopeOptions}
       systemPrompt="System prompt"
       quickActions={quickActions}
       messages={messages}
@@ -316,6 +329,185 @@ describe('TutorDrawer', () => {
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('renders docked sidebar without modal dialog, supports scope switching, copy response, and scoped Escape', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const context = makeTestContext(false)
+    const onClose = vi.fn()
+    const onSelectDoc = vi.fn()
+
+    fetchMock.mockResolvedValueOnce(
+      sseResponse([
+        'data: {"choices":[{"delta":{"content":"Side-by-side explanation"}}]}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+    )
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <DrawerHarness
+          variant="sidebar"
+          onClose={onClose}
+          context={context}
+          scopeOptions={[
+            {
+              id: 'selection',
+              label: 'Selected (2)',
+              active: true,
+              onSelect: () => {},
+            },
+            {
+              id: 'document',
+              label: 'Entire document',
+              active: false,
+              onSelect: onSelectDoc,
+            },
+          ]}
+        />,
+      )
+    })
+
+    const sidebar = container.querySelector(
+      '[data-tutor-sidebar="open"]',
+    ) as HTMLElement
+    expect(sidebar).not.toBeNull()
+    expect(sidebar.getAttribute('role')).toBe('complementary')
+    expect(sidebar.getAttribute('aria-modal')).toBeNull()
+
+    // Switch scope option
+    const docScopeBtn = container.querySelector(
+      '[data-tutor-scope-option="document"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      docScopeBtn.click()
+    })
+    expect(onSelectDoc).toHaveBeenCalledTimes(1)
+
+    // Trigger response and copy it
+    const explainBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Explain simply',
+    )
+    await act(async () => {
+      explainBtn!.click()
+    })
+
+    const copyResponseBtn = container.querySelector(
+      'button[aria-label="Copy response"]',
+    ) as HTMLButtonElement
+    expect(copyResponseBtn).not.toBeNull()
+    await act(async () => {
+      copyResponseBtn.click()
+    })
+    expect(writeText).toHaveBeenCalledWith('Side-by-side explanation')
+
+    // Escape outside sidebar (e.g. while typing in notes) does NOT close sidebar
+    const outsideInput = document.createElement('input')
+    document.body.appendChild(outsideInput)
+    outsideInput.focus()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Escape when focus is inside sidebar DOES close sidebar
+    const textarea = sidebar.querySelector('textarea') as HTMLTextAreaElement
+    textarea.focus()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    outsideInput.remove()
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('does not duplicate quick-action chips in empty state and supports resizing/resetting sidebar width', async () => {
+    const context = makeTestContext(false)
+    const root = createRoot(container)
+
+    // With quickActions, each label appears exactly once in empty state (no duplicate footer strip)
+    await act(async () => {
+      root.render(
+        <DrawerHarness
+          variant="sidebar"
+          context={context}
+          quickActions={[
+            {
+              id: 'explain',
+              label: 'Explain simply',
+              kind: 'explain',
+              prompt: 'Explain simply',
+            },
+          ]}
+        />,
+      )
+    })
+
+    const explainMatches = Array.from(container.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Explain simply',
+    )
+    expect(explainMatches).toHaveLength(1)
+
+    // With empty quickActions, zero chip buttons render
+    await act(async () => {
+      root.render(
+        <DrawerHarness variant="sidebar" context={context} quickActions={[]} />,
+      )
+    })
+    expect(
+      Array.from(container.querySelectorAll('button')).filter(
+        (b) => b.textContent?.trim() === 'Explain simply',
+      ),
+    ).toHaveLength(0)
+
+    const resizeHandle = container.querySelector(
+      '[data-tutor-resize-handle]',
+    ) as HTMLElement
+    const sidebar = container.querySelector(
+      '[data-tutor-sidebar="open"]',
+    ) as HTMLElement
+    expect(resizeHandle).not.toBeNull()
+    expect(sidebar.style.getPropertyValue('--ai-sidebar-width')).toBe('400px')
+
+    // Drag left by 120px -> width becomes 520px
+    await act(async () => {
+      resizeHandle.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, clientX: 600 }),
+      )
+    })
+    await act(async () => {
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, clientX: 480 }),
+      )
+    })
+    await act(async () => {
+      window.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true, clientX: 480 }),
+      )
+    })
+
+    expect(sidebar.style.getPropertyValue('--ai-sidebar-width')).toBe('520px')
+    expect(localStorage.getItem('opencard-ai-sidebar-width')).toBe('520')
+
+    // Double-click resets back to 400px
+    await act(async () => {
+      resizeHandle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    expect(sidebar.style.getPropertyValue('--ai-sidebar-width')).toBe('400px')
+    expect(localStorage.getItem('opencard-ai-sidebar-width')).toBe('400')
 
     await act(async () => {
       root.unmount()

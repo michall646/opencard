@@ -4,24 +4,25 @@ import {
   BookOpen,
   CalendarClock,
   ChevronRight,
-  FileText,
   Flame,
   FolderKanban,
   Layers,
   LayoutDashboard,
   PauseCircle,
-  Play,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
+import { RemIcon } from '@/components/RemIcon'
+import { StudySplitButton } from '@/components/StudySplitButton'
 import { CardsTab } from '@/components/stats/CardsTab'
 import { DecksTab } from '@/components/stats/DecksTab'
 import { ExamsTab } from '@/components/stats/ExamsTab'
 import { StatisticsTab } from '@/components/stats/StatisticsTab'
 import { Button } from '@/components/ui/button'
 import { computeDetailedStats } from '@/lib/detailedStats'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { computeFlashcardStats } from '@/lib/flashcardStats'
-import type { AppSettings } from '@/lib/settingsStore'
+import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -51,9 +52,14 @@ export interface FlashcardsHomeProps {
   initialTab?: FlashcardsTab
   activeTab?: FlashcardsTab
   onTabChange?: (tab: FlashcardsTab) => void
-  onStartStudy: (scopeRemId: string | null, cram?: boolean) => void
+  onStartStudy: (
+    scopeRemId: string | null,
+    cram?: boolean,
+    order?: ReviewOrder,
+  ) => void
   onStudyExamPlan: (plan: ExamPlan) => void
   onOpenQuizForScope: (scopeRemIds: string[]) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenRem: (remId: string) => void
   onOpenSchedulerSettings: () => void
   onOpenStatsSettings?: () => void
@@ -74,6 +80,7 @@ export function FlashcardsHome({
   onStartStudy,
   onStudyExamPlan,
   onOpenQuizForScope,
+  onStartTeachBack,
   onOpenRem,
   onOpenSchedulerSettings,
   onOpenStatsSettings,
@@ -319,26 +326,17 @@ export function FlashcardsHome({
                   )}
                 </div>
 
-                {stats.totalDue > 0 ? (
-                  <Button
+                {stats.totalCards > 0 && (
+                  <StudySplitButton
+                    dueCount={stats.totalDue}
+                    totalCards={stats.totalCards}
+                    onStudy={(cram, order) => onStartStudy(null, cram, order)}
+                    label="Study Now"
+                    practiceLabel="Practice Ahead"
                     size="lg"
-                    className="gap-2 shrink-0 px-6"
-                    onClick={() => onStartStudy(null, false)}
-                  >
-                    <Play className="size-4 fill-current" />
-                    <span>Study Now</span>
-                  </Button>
-                ) : (
-                  stats.totalCards > 0 && (
-                    <Button
-                      variant="outline"
-                      className="gap-2 shrink-0"
-                      onClick={() => onStartStudy(null, true)}
-                    >
-                      <Play className="size-3.5" />
-                      <span>Practice Ahead</span>
-                    </Button>
-                  )
+                    icon="play"
+                    className="shrink-0"
+                  />
                 )}
               </div>
 
@@ -437,7 +435,14 @@ export function FlashcardsHome({
                         className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <FileText className="size-4 shrink-0 text-muted-foreground" />
+                          <RemIcon
+                            rem={{
+                              type: 'document',
+                              icon: deck.icon ?? null,
+                              iconColor: deck.iconColor ?? null,
+                            }}
+                            className="size-4 shrink-0"
+                          />
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">
                               {deck.title}
@@ -641,6 +646,7 @@ export function FlashcardsHome({
             now={now}
             onStudyExamPlan={onStudyExamPlan}
             onOpenQuizForScope={onOpenQuizForScope}
+            onStartTeachBack={onStartTeachBack}
             onOpenRem={onOpenRem}
           />
         )}
@@ -649,6 +655,7 @@ export function FlashcardsHome({
           <CardsTab
             allRems={allRems}
             allCards={allCards}
+            examPlans={examPlans}
             settings={settings}
             now={now}
             onOpenRem={onOpenRem}

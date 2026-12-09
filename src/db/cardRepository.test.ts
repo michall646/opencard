@@ -260,6 +260,7 @@ describe('tag-scoped cards & study queue', () => {
         allRems: [rem],
         allCards: cards,
         burySiblings: false,
+        reviewOrder: 'document_order',
         now: Date.now() + 1_000_000,
       })
       expect(queue.map((c) => c.clozeIndex)).toEqual([1, 3])
@@ -471,6 +472,353 @@ describe('tag-scoped cards & study queue', () => {
       expect(preservedHex.stability).toBe(42)
       expect(preservedHex.reps).toBe(7)
       expect(preservedHex.tableMeta?.pattern).toBe('cell_cloze')
+    })
+  })
+
+  describe('study queue ordering (#43)', () => {
+    function buildQueueCard(
+      id: string,
+      remId: string,
+      overrides: Partial<Card> = {},
+      now = 2_000_000_000,
+    ): Card {
+      return { ...makeCard(id, remId, now), ...overrides }
+    }
+
+    it('defaults buildStudyQueue to random across seeds, including in cramMode', () => {
+      const now = 2_000_000_000
+      const doc = makeRem({ id: 'doc-order', type: 'document', content: 'Deck' })
+      const rems: Rem[] = [doc]
+      const cards: Card[] = []
+
+      for (let i = 0; i < 12; i++) {
+        const b = makeRem({
+          id: `rem-${i}`,
+          parentId: doc.id,
+          orderKey: `a${String(i).padStart(2, '0')}`,
+          content: `Q${i} :: A${i}`,
+        })
+        rems.push(b)
+        cards.push(
+          buildQueueCard(
+            `card-${i}`,
+            b.id,
+            {
+              reps: 2,
+              fsrsState: 'review',
+              dueAt: now - (100 - i) * 1000,
+            },
+            now,
+          ),
+        )
+      }
+
+      const queueA = buildStudyQueue({
+        allRems: rems,
+        allCards: cards,
+        shuffleSeed: 'seed-alpha',
+        now,
+      })
+      const queueB = buildStudyQueue({
+        allRems: rems,
+        allCards: cards,
+        shuffleSeed: 'seed-beta',
+        now,
+      })
+
+      expect(queueA).toHaveLength(12)
+      expect(queueB).toHaveLength(12)
+      expect(new Set(queueA.map((c) => c.id))).toEqual(
+        new Set(queueB.map((c) => c.id)),
+      )
+      expect(queueA.map((c) => c.id)).not.toEqual(queueB.map((c) => c.id))
+
+      const cramA = buildStudyQueue({
+        allRems: rems,
+        allCards: cards,
+        cramMode: true,
+        shuffleSeed: 'seed-alpha',
+        now,
+      })
+      const cramB = buildStudyQueue({
+        allRems: rems,
+        allCards: cards,
+        cramMode: true,
+        shuffleSeed: 'seed-beta',
+        now,
+      })
+      expect(cramA.map((c) => c.id)).not.toEqual(cramB.map((c) => c.id))
+    })
+
+    it('keeps deterministic card order for a fixed shuffleSeed even when card content is edited', () => {
+      const now = 2_000_000_000
+      const doc = makeRem({ id: 'doc-stable', type: 'document', content: 'Doc' })
+      const rems: Rem[] = [doc]
+      const cards: Card[] = []
+
+      for (let i = 0; i < 8; i++) {
+        const b = makeRem({
+          id: `rem-s-${i}`,
+          parentId: doc.id,
+          orderKey: `a${i}`,
+          content: `Q${i} :: A${i}`,
+        })
+        rems.push(b)
+        cards.push(
+          buildQueueCard(
+            `card-s-${i}`,
+            b.id,
+            {
+              reps: 1,
+              fsrsState: 'review',
+              dueAt: now - 1000,
+            },
+            now,
+          ),
+        )
+      }
+
+      const before = buildStudyQueue({
+        allRems: rems,
+        allCards: cards,
+        reviewOrder: 'random',
+        shuffleSeed: 'session-seed-99',
+        now,
+      })
+
+      const editedCards = cards.map((c, idx) =>
+        idx === 3 ? { ...c, prompt: 'Edited Q3', answer: 'Edited A3' } : c,
+      )
+      const after = buildStudyQueue({
+        allRems: rems,
+        allCards: editedCards,
+        reviewOrder: 'random',
+        shuffleSeed: 'session-seed-99',
+        now,
+      })
+
+      expect(after.map((c) => c.id)).toEqual(before.map((c) => c.id))
+    })
+
+    it('orders document_order strictly by DFS rem hierarchy and intra-rem positions without remixing new and review cards', () => {
+      const now = 2_000_000_000
+      const folder = makeRem({
+        id: 'folder-1',
+        parentId: null,
+        orderKey: 'a0',
+        type: 'folder',
+        content: 'Folder',
+      })
+      const doc1 = makeRem({
+        id: 'doc-1',
+        parentId: folder.id,
+        orderKey: 'a0',
+        type: 'document',
+        content: 'Doc 1',
+      })
+      const doc2 = makeRem({
+        id: 'doc-2',
+        parentId: folder.id,
+        orderKey: 'a1',
+        type: 'document',
+        content: 'Doc 2',
+      })
+      const b1 = makeRem({
+        id: 'b-cloze',
+        parentId: doc1.id,
+        orderKey: 'a0',
+        content: '{{c1::A}} {{c2::B}} {{c3::C}}',
+      })
+      const b1Child = makeRem({
+        id: 'b-child',
+        parentId: b1.id,
+        orderKey: 'a0',
+        content: 'Child Q <> Child A',
+      })
+      const b2Table = makeRem({
+        id: 'b-table',
+        parentId: doc1.id,
+        orderKey: 'a1',
+        type: 'bullet',
+        content: 'Enzymes',
+        table: {
+          title: 'Enzymes',
+          rowHeaderLabel: 'Row',
+          rowHeaderWidth: 160,
+          showHeaderRow: true,
+          highlightRowHeaders: true,
+          density: 'comfortable',
+          columns: [
+            {
+              id: 'c1',
+              title: 'Col1',
+              type: 'text',
+              align: 'left',
+              width: 160,
+              color: null,
+              hidden: false,
+              srEnabled: true,
+              srDirection: 'forward',
+              srPattern: 'key_to_cell',
+            },
+            {
+              id: 'c2',
+              title: 'Col2',
+              type: 'text',
+              align: 'left',
+              width: 160,
+              color: null,
+              hidden: false,
+              srEnabled: true,
+              srDirection: 'forward',
+              srPattern: 'key_to_cell',
+            },
+          ],
+          rows: [
+            { id: 'r1', label: 'Row1', cells: { c1: { value: '11' }, c2: { value: '12' } } },
+            { id: 'r2', label: 'Row2', cells: { c1: { value: '21' }, c2: { value: '22' } } },
+          ],
+        },
+      })
+      const b3Occ = makeRem({
+        id: 'b-doc2-occ',
+        parentId: doc2.id,
+        orderKey: 'a0',
+        content: 'Anatomy diagram',
+      })
+
+      const tableMetaBase = {
+        tableTitle: 'Enzymes',
+        keyColumnId: 'c1',
+        rowHeader: 'Row',
+        columnHeader: 'Col1',
+        keyColumnHeader: 'Col1',
+        pattern: 'key_to_cell' as const,
+        rowPreview: [],
+        columnDistractors: [],
+      }
+
+      const cards: Card[] = [
+        buildQueueCard(
+          'c-occ-2',
+          b3Occ.id,
+          {
+            cardType: 'image_occlusion',
+            occlusion: {
+              imageSrc: 'img.png',
+              mode: 'hide_all_guess_one',
+              masks: [],
+              targetGroupIndex: 2,
+            },
+            reps: 0,
+            dueAt: now - 10,
+          },
+          now,
+        ),
+        buildQueueCard(
+          'c-occ-1',
+          b3Occ.id,
+          {
+            cardType: 'image_occlusion',
+            occlusion: {
+              imageSrc: 'img.png',
+              mode: 'hide_all_guess_one',
+              masks: [],
+              targetGroupIndex: 1,
+            },
+            reps: 2,
+            dueAt: now - 20,
+          },
+          now,
+        ),
+        buildQueueCard(
+          'c-tbl-r2c1',
+          b2Table.id,
+          {
+            cardType: 'table',
+            tableMeta: { ...tableMetaBase, rowId: 'r2', columnId: 'c1' },
+            reps: 2,
+            dueAt: now - 50,
+          },
+          now,
+        ),
+        buildQueueCard(
+          'c-tbl-r1c1-rev',
+          b2Table.id,
+          {
+            cardType: 'table',
+            direction: 'reverse',
+            tableMeta: { ...tableMetaBase, rowId: 'r1', columnId: 'c1' },
+            reps: 2,
+            dueAt: now - 60,
+          },
+          now,
+        ),
+        buildQueueCard(
+          'c-tbl-r1c1-fwd',
+          b2Table.id,
+          {
+            cardType: 'table',
+            direction: 'forward',
+            tableMeta: { ...tableMetaBase, rowId: 'r1', columnId: 'c1' },
+            reps: 0,
+            dueAt: now - 5,
+          },
+          now,
+        ),
+        buildQueueCard(
+          'c-child-rev',
+          b1Child.id,
+          { direction: 'reverse', reps: 3, dueAt: now - 100 },
+          now,
+        ),
+        buildQueueCard(
+          'c-child-fwd',
+          b1Child.id,
+          { direction: 'forward', reps: 0, dueAt: now - 1 },
+          now,
+        ),
+        buildQueueCard(
+          'c-cloze-3',
+          b1.id,
+          { cardType: 'cloze', clozeIndex: 3, reps: 2, dueAt: now - 90 },
+          now,
+        ),
+        buildQueueCard(
+          'c-cloze-1',
+          b1.id,
+          { cardType: 'cloze', clozeIndex: 1, reps: 0, dueAt: now - 2 },
+          now,
+        ),
+        buildQueueCard(
+          'c-cloze-2',
+          b1.id,
+          { cardType: 'cloze', clozeIndex: 2, reps: 2, dueAt: now - 80 },
+          now,
+        ),
+      ]
+
+      const queue = buildStudyQueue({
+        allRems: [b3Occ, doc2, b1Child, folder, b2Table, b1, doc1],
+        allCards: cards,
+        burySiblings: false,
+        reviewOrder: 'document_order',
+        newReviewMix: 'new_first',
+        now,
+      })
+
+      expect(queue.map((c) => c.id)).toEqual([
+        'c-cloze-1',
+        'c-cloze-2',
+        'c-cloze-3',
+        'c-child-fwd',
+        'c-child-rev',
+        'c-tbl-r1c1-fwd',
+        'c-tbl-r1c1-rev',
+        'c-tbl-r2c1',
+        'c-occ-1',
+        'c-occ-2',
+      ])
     })
   })
 })

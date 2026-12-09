@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewView } from '@/components/ReviewView'
+import * as cardRepository from '@/db/cardRepository'
 import { clearAiConfig, DEFAULT_AI_CONFIG, saveAiConfig } from '@/lib/ai/config'
 import { DEFAULT_SETTINGS } from '@/lib/settingsStore'
 import type { Card, Rem } from '@/types/domain'
@@ -28,6 +29,9 @@ vi.mock('@/db/remRepository', () => ({
   createRem: (...args: unknown[]) => createRemMock(...args),
   updateRemContent: (...args: unknown[]) => updateRemContentMock(...args),
   updateTableCellValue: vi.fn().mockResolvedValue(undefined),
+  applyCardDoctorProposal: vi
+    .fn()
+    .mockResolvedValue({ createdRems: [], updatedRemId: null }),
 }))
 
 vi.mock('@/db/useLiveQuery', () => ({
@@ -145,6 +149,9 @@ describe('ReviewView AI Tutor integration', () => {
     })
 
     expect(container.querySelector('[data-testid="review-hint-btn"]')).toBeNull()
+    expect(
+      container.querySelector('[data-testid="review-ai-judge-toggle"]'),
+    ).toBeNull()
 
     const showAnswerBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.includes('Show Answer'),
@@ -296,6 +303,289 @@ describe('ReviewView AI Tutor integration', () => {
       'b1',
       'Universal cellular energy currency :: ATP',
     )
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('hides Card Doctor for non-leech cards and opens CardDoctorModal on leech cards when AI is configured', async () => {
+    saveAiConfig({
+      ...DEFAULT_AI_CONFIG,
+      enabled: true,
+      apiKey: 'sk-test-123',
+    })
+
+    // First verify non-leech card does NOT show Card Doctor after reveal
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ReviewView
+          allRems={sampleRems}
+          allCards={sampleCards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId={null}
+          onExit={() => {}}
+        />,
+      )
+    })
+
+    const showAnswerBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Show Answer'),
+    )
+    await act(async () => {
+      showAnswerBtn!.click()
+    })
+
+    expect(
+      container.querySelector('[data-testid="review-card-doctor-btn"]'),
+    ).toBeNull()
+
+    // Now unmount and mount a fresh ReviewView with a leech card
+    await act(async () => {
+      root.unmount()
+    })
+
+    const leechRoot = createRoot(container)
+    const leechCard: Card = {
+      ...sampleCards[0],
+      fsrsState: 'relearning',
+      reps: 10,
+      lapses: DEFAULT_SETTINGS.scheduler.leechThreshold,
+    }
+
+    await act(async () => {
+      leechRoot.render(
+        <ReviewView
+          allRems={sampleRems}
+          allCards={[leechCard]}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId={null}
+          onExit={() => {}}
+        />,
+      )
+    })
+
+    const showAnswerLeech = Array.from(
+      container.querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('Show Answer'))
+    expect(showAnswerLeech).toBeDefined()
+    await act(async () => {
+      showAnswerLeech!.click()
+    })
+
+    const doctorBtn = container.querySelector(
+      '[data-testid="review-card-doctor-btn"]',
+    ) as HTMLButtonElement
+    expect(doctorBtn).not.toBeNull()
+
+    await act(async () => {
+      doctorBtn.click()
+    })
+
+    expect(
+      document.querySelector('[data-testid="card-doctor-modal"]'),
+    ).not.toBeNull()
+
+    await act(async () => {
+      leechRoot.unmount()
+    })
+  })
+
+  it('supports AI Judge mode below the card with rating suggestion and Discuss flow', async () => {
+    saveAiConfig({
+      ...DEFAULT_AI_CONFIG,
+      enabled: true,
+      apiKey: 'sk-test-123',
+    })
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ReviewView
+          allRems={sampleRems}
+          allCards={sampleCards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId={null}
+          onExit={() => {}}
+        />,
+      )
+    })
+
+    const toggleBtn = container.querySelector(
+      '[data-testid="review-ai-judge-toggle"]',
+    ) as HTMLButtonElement
+    expect(toggleBtn).not.toBeNull()
+    expect(toggleBtn.textContent).toContain('AI Judge')
+    await act(async () => {
+      toggleBtn.click()
+    })
+
+    const textarea = container.querySelector(
+      '[data-testid="review-type-answer-input"]',
+    ) as HTMLTextAreaElement
+    expect(textarea).not.toBeNull()
+
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )?.set
+    act(() => {
+      setter?.call(textarea, 'adenosine nucleotide energy molecule')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    fetchMock.mockResolvedValueOnce(
+      sseResponse([
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                content: JSON.stringify({
+                  verdict: 'partial',
+                  explanation: 'Identifies adenosine energy molecule but omits triphosphate.',
+                  missedNuance: 'Specify adenosine triphosphate (ATP).',
+                }),
+              },
+            },
+          ],
+        })}\n\n`,
+        'data: [DONE]\n\n',
+      ]),
+    )
+
+    const checkBtn = container.querySelector(
+      '[data-testid="review-check-answer-btn"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      checkBtn.click()
+      await Promise.resolve()
+    })
+
+    const feedback = container.querySelector(
+      '[data-testid="review-judge-feedback"]',
+    )
+    expect(feedback?.textContent).toContain('AI Judge')
+    expect(feedback?.textContent).toContain('partial')
+    expect(feedback?.textContent).toContain('adenosine nucleotide energy molecule')
+    expect(feedback?.textContent).toContain('triphosphate')
+    expect(container.textContent).toContain('Suggested')
+
+    // Discuss with Tutor opens TutorDrawer and streams contextual reply
+    fetchMock.mockResolvedValueOnce(
+      sseResponse([
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: 'ATP has three phosphate groups.' } }],
+        })}\n\n`,
+        'data: [DONE]\n\n',
+      ]),
+    )
+
+    const discussBtn = container.querySelector(
+      '[data-testid="review-judge-discuss-btn"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      discussBtn.click()
+      await Promise.resolve()
+    })
+
+    const drawer = container.querySelector('[data-tutor-drawer="open"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.textContent).toContain('ATP has three phosphate groups.')
+
+    // Close drawer, then press Enter to accept the suggested rating (Hard = 2 for partial)
+    const closeDrawerBtn = drawer!.querySelector(
+      'button[aria-label="Close AI Tutor"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      closeDrawerBtn.click()
+    })
+
+    const recordSpy = vi
+      .spyOn(cardRepository, 'recordCardReview')
+      .mockResolvedValue({
+        updatedCard: { ...sampleCards[0], reps: 1, fsrsState: 'learning' },
+        reviewLogId: 'log-1',
+        becameLeech: false,
+      })
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      )
+      await new Promise((r) => setTimeout(r, 150))
+    })
+
+    expect(recordSpy).toHaveBeenCalledTimes(1)
+    expect(recordSpy.mock.calls[0]?.[1]).toBe(2)
+    recordSpy.mockRestore()
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('falls back to local checking in AI Judge mode when AI request fails', async () => {
+    saveAiConfig({
+      ...DEFAULT_AI_CONFIG,
+      enabled: true,
+      apiKey: 'sk-test-123',
+    })
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ReviewView
+          allRems={sampleRems}
+          allCards={sampleCards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId={null}
+          onExit={() => {}}
+        />,
+      )
+    })
+
+    const toggleBtn = container.querySelector(
+      '[data-testid="review-ai-judge-toggle"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      toggleBtn.click()
+    })
+
+    const textarea = container.querySelector(
+      '[data-testid="review-type-answer-input"]',
+    ) as HTMLTextAreaElement
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )?.set
+    act(() => {
+      setter?.call(textarea, 'Ribosome')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    fetchMock.mockRejectedValueOnce(new Error('Network offline'))
+    const checkBtn = container.querySelector(
+      '[data-testid="review-check-answer-btn"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      checkBtn.click()
+      await Promise.resolve()
+    })
+
+    const feedback = container.querySelector(
+      '[data-testid="review-judge-feedback"]',
+    )
+    expect(feedback?.textContent).toContain('incorrect')
+    expect(feedback?.textContent).toContain('Local check')
 
     await act(async () => {
       root.unmount()
