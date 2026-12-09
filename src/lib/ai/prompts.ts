@@ -1,8 +1,9 @@
 import { resolveAiResponseLanguage } from '@/lib/ai/config'
-import type { BuiltAiContext } from '@/lib/ai/contextBuilder'
+import type { BuiltAiContext, BuiltDocumentContext } from '@/lib/ai/contextBuilder'
 import type { AiProviderConfig, AiTutorStyle } from '@/lib/ai/types'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import type { SupportedLocale } from '@/lib/settingsStore'
+import type { Card, ExamPlan } from '@/types/domain'
 
 export type TutorActionKind =
   | 'hint'
@@ -11,6 +12,8 @@ export type TutorActionKind =
   | 'analogy'
   | 'improve_card'
   | 'custom'
+
+export type AiCardGenStyle = 'mixed' | 'basic' | 'cloze' | 'multiline'
 
 export interface TutorQuickActionChip {
   id: string
@@ -281,4 +284,234 @@ export function extractBulletNoteSuggestion(
   }
 
   return raw
+}
+
+const CARD_GEN_STYLE_DIRECTIVES: Record<AiCardGenStyle, string> = {
+  mixed:
+    'Choose the most effective openCard card format for each fact: forward (`::`), bidirectional (`<>`), cloze (`{{c1::...}}`), or multiline/list (`:::`, `::*`, `::1` with `children`).',
+  basic:
+    'Prefer concise single-line question-and-answer flashcards using `Prompt :: Answer` or bidirectional `Term <> Definition` (leave `children` as `[]`).',
+  cloze:
+    'Prefer fill-in-the-blank cloze deletion flashcards using `{{c1::key term}}` inside a self-contained sentence (leave `children` as `[]`).',
+  multiline:
+    'Prefer structured multiline or list flashcards where `content` ends with `:::`, `::*` (unordered set), or `::1` (ordered steps) and `children` contains 2 to 5 short child bullet strings.',
+}
+
+export function buildCardGenerationSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+  context: BuiltDocumentContext
+  style: AiCardGenStyle
+  count: number
+  focusHint?: string
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+  const styleLine = CARD_GEN_STYLE_DIRECTIVES[params.style]
+  const clampedCount = Math.max(1, Math.min(20, Math.round(params.count)))
+  const focusLine = params.focusHint?.trim()
+    ? `Focus instructions: ${params.focusHint.trim()}`
+    : null
+
+  const lines = [
+    'You are openCard AI Flashcard Generator. Convert the provided study notes into high-yield, atomic spaced-repetition flashcards in native openCard syntax.',
+    langLine,
+    styleLine,
+    `Target approximately ${clampedCount} distinct flashcards.`,
+    'Supported openCard syntax rules:',
+    '- Forward card: `Question :: Answer`',
+    '- Bidirectional card: `Term <> Definition`',
+    '- Cloze deletion: `Sentence with {{c1::key term}} in context` (use `{{c1::...}}`, optionally `{{c2::...}}`)',
+    '- Multiline / List / Ordered List: parent `content` ending with `:::`, `::*`, or `::1`, paired with a non-empty `children` array of short bullet items.',
+    'Quality rules:',
+    '- Keep each card atomic, unambiguous, and self-contained.',
+    '- Avoid duplicating any cards already listed under Existing Flashcards.',
+    '- Keep "rationale" ultra-short (at most 8 words, or "") and output compact JSON so all cards fit cleanly.',
+    'Return ONLY valid compact JSON matching this exact object schema (no prose outside JSON):',
+    '{"cards":[{"content":"Prompt :: Answer","children":[],"rationale":"Brief reason"}]}',
+    ...(focusLine ? ['', focusLine] : []),
+    '',
+    '=== STUDY NOTES ===',
+    params.context.text,
+  ]
+
+  return lines.join('\n')
+}
+
+export function buildCardDoctorSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+  context: BuiltAiContext
+  card: Card
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+
+  return [
+    'You are openCard AI Card Doctor diagnosing a "leech" flashcard that the student has repeatedly lapsed on.',
+    langLine,
+    `Card metrics: ${params.card.lapses} lapses, ${params.card.reps} reps, stability ${params.card.stability.toFixed(1)}d, difficulty ${params.card.difficulty.toFixed(2)}.`,
+    'Diagnose WHY this card keeps failing (for example: too broad, overloaded with multiple facts, ambiguous prompt, missing distinguishing context, or interference with sibling concepts).',
+    'Then propose either a sharper single atomic rewrite (`"strategy": "rewrite"`, 1 card) OR split it into 2 to 3 clearer atomic cards (`"strategy": "split"`, 2–3 cards) in native openCard syntax:',
+    '- Forward: `Question :: Answer`',
+    '- Bidirectional: `Term <> Definition`',
+    '- Cloze: `Sentence with {{c1::key term}} in context`',
+    '- Multiline/List: parent ending with `:::`, `::*`, or `::1` plus non-empty `children` array.',
+    'Return ONLY valid JSON matching this exact object schema (no prose outside JSON):',
+    '{"diagnosis":"1-2 sentence explanation of why this card is hard","issues":["Too broad"],"strategy":"split","cards":[{"content":"Prompt :: Answer","children":[],"rationale":"Why this is easier to recall"}]}',
+    '',
+    '=== LEECH CARD CONTEXT ===',
+    params.context.text,
+  ].join('\n')
+}
+
+export function buildSelectionTutorSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+  context: BuiltAiContext
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+  const styleLine = STYLE_DIRECTIVES[params.config.tutorStyle]
+
+  return [
+    'You are openCard AI Tutor helping a student understand selected outline notes.',
+    styleLine,
+    langLine,
+    'Stay grounded in the provided notes, highlight key relationships, and clarify confusing distinctions.',
+    'If the student asks for flashcards or memory hooks, format single-line cards cleanly in openCard syntax (`Prompt :: Answer`, `Prompt <> Answer`, or `{{c1::cloze}}`).',
+    '',
+    '=== SELECTED NOTES CONTEXT ===',
+    params.context.text,
+  ].join('\n')
+}
+
+export function getSelectionTutorQuickActions(): TutorQuickActionChip[] {
+  return [
+    {
+      id: 'sel-explain',
+      label: 'Explain simply',
+      kind: 'explain',
+      prompt: 'Explain these selected notes in simple, intuitive terms.',
+    },
+    {
+      id: 'sel-takeaways',
+      label: 'Key takeaways',
+      kind: 'explain',
+      prompt:
+        'Summarize the core takeaways and cause-effect relationships in these notes.',
+    },
+    {
+      id: 'sel-analogy',
+      label: 'Give analogy',
+      kind: 'analogy',
+      prompt: 'Give a concrete everyday analogy that connects these concepts.',
+    },
+    {
+      id: 'sel-check',
+      label: 'Check understanding',
+      kind: 'custom',
+      prompt:
+        'Ask me 2 short active-recall questions to test whether I truly understand these notes.',
+    },
+  ]
+}
+
+export function buildSemanticGradeSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+
+  return [
+    'You are openCard AI Exam Grader evaluating a student short-answer response by conceptual meaning rather than exact wording.',
+    langLine,
+    'Grading rubric:',
+    '- "correct": captures the core meaning accurately; valid paraphrases, synonyms, and equivalent explanations count as "correct".',
+    '- "partial": shows real partial understanding or hits part of a multi-part answer, but omits an essential mechanism, condition, or qualifier.',
+    '- "incorrect": factually wrong, opposite, confused with a different concept, or too vague to show understanding.',
+    'Keep "explanation" concise (1-2 crisp sentences) and address the learner directly in second person ("You ..."). Put the specific missing or imprecise detail directly in "missedNuance" when verdict is "partial" or "incorrect" without repeating "Missing ..." (or "" when "correct").',
+    'Return ONLY valid compact JSON matching this exact object schema (no prose outside JSON):',
+    '{"verdict":"correct"|"partial"|"incorrect","explanation":"Brief feedback","missedNuance":""}',
+  ].join('\n')
+}
+
+export function buildSmartDistractorsSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+  includeScenarios: boolean
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+
+  const lines = [
+    'You are openCard AI Exam Question Designer generating plausible multiple-choice distractors from flashcard items.',
+    langLine,
+    'For each input item (identified by cardId), provide 3 distinct, domain-plausible distractors that test genuine conceptual understanding rather than joke or obviously wrong options.',
+    'Rules:',
+    '- Every distractor MUST be factually different from expectedAnswer and MUST NOT be a synonym or trivial rewording of expectedAnswer.',
+    '- Match the style, specificity, grammatical form, and approximate length of expectedAnswer.',
+    '- Avoid duplicate distractors within the same item.',
+    params.includeScenarios
+      ? '- ALSO write a concise 1-2 sentence applied "scenarioPrompt" that tests applying the concept in a realistic situation whose correct answer is still the exact expectedAnswer (leave "" if the original prompt already depends on a visual table or is nonsensical to reframe).'
+      : '- Omit or leave "scenarioPrompt" empty.',
+    'Return ONLY valid compact JSON matching this exact schema (no prose outside JSON):',
+    params.includeScenarios
+      ? '{"items":[{"cardId":"id","distractors":["d1","d2","d3"],"scenarioPrompt":"Applied scenario ending in a clear question"}]}'
+      : '{"items":[{"cardId":"id","distractors":["d1","d2","d3"]}]}',
+  ]
+
+  return lines.join('\n')
+}
+
+export function buildTeachBackSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+  title: string
+  scopeLabel: string
+  examCountdown: {
+    title: string
+    daysLeft: number
+    intensity: ExamPlan['intensity']
+  } | null
+  contextText: string
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+  const countdownLine = params.examCountdown
+    ? `Upcoming exam countdown: "${params.examCountdown.title}" in ${params.examCountdown.daysLeft} day${params.examCountdown.daysLeft === 1 ? '' : 's'} (${params.examCountdown.intensity} prep). Keep pacing practical and focused on high-yield gaps.`
+    : null
+
+  return [
+    'You are openCard Feynman Teach-Back Coach.',
+    langLine,
+    `Session scope: ${params.title} (${params.scopeLabel}).`,
+    ...(countdownLine ? [countdownLine] : []),
+    'How to coach:',
+    '- Ask the student to explain concepts in plain, own-words language rather than reciting flashcards verbatim.',
+    '- Briefly affirm what they explained accurately.',
+    '- Pinpoint specific conceptual gaps, missing causal links, or fuzzy distinctions grounded in the Weak FSRS Cards and Study Notes below.',
+    '- Ask 1 or 2 sharp, targeted Socratic probing questions per turn instead of dumping a long lecture.',
+    '- Whenever you uncover a clear misconception or missing bridge concept worth memorizing, point it out concisely so the student can convert gaps into flashcards.',
+    '',
+    '=== TEACH-BACK STUDY CONTEXT ===',
+    params.contextText,
+  ].join('\n')
+}
+
+export function buildTeachBackGapCardsSystemPrompt(params: {
+  config: AiProviderConfig
+  appLanguage: SupportedLocale
+}): string {
+  const langLine = getLanguageDirective(params.config, params.appLanguage)
+
+  return [
+    'You are openCard AI Flashcard Generator extracting atomic flashcards from a Feynman Teach-Back coaching dialogue.',
+    langLine,
+    'Create flashcards ONLY for the specific conceptual gaps, misconceptions, or missing distinctions uncovered in the conversation.',
+    'Avoid duplicating existing strong flashcards already listed in the context unless you are replacing a fuzzy distinction with a sharper atomic prompt.',
+    'Supported openCard syntax rules:',
+    '- Forward card: `Question :: Answer`',
+    '- Bidirectional card: `Term <> Definition`',
+    '- Cloze deletion: `Sentence with {{c1::key term}} in context`',
+    '- Multiline / List / Ordered List: parent `content` ending with `:::`, `::*`, or `::1`, paired with non-empty `children` array.',
+    'Keep "rationale" ultra-short (at most 8 words) explaining which gap it patches.',
+    'Return ONLY valid compact JSON matching this exact object schema (no prose outside JSON):',
+    '{"cards":[{"content":"Prompt :: Answer","children":[],"rationale":"Patches missed mechanism"}]}',
+  ].join('\n')
 }

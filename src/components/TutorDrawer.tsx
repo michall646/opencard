@@ -4,19 +4,23 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Dispatch,
   type SetStateAction,
 } from 'react'
 import {
   AlertCircle,
+  ArrowDown,
   Check,
   ChevronDown,
   ChevronRight,
-  Eraser,
+  Copy,
   FilePlus2,
   Loader2,
+  PanelRightClose,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -42,6 +46,38 @@ import type { AiChatMessage } from '@/lib/ai/types'
 import { newId } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 
+const SIDEBAR_WIDTH_STORAGE_KEY = 'opencard-ai-sidebar-width'
+const DEFAULT_SIDEBAR_WIDTH = 400
+const MIN_SIDEBAR_WIDTH = 280
+const MAX_FALLBACK_SIDEBAR_WIDTH = 960
+
+function getMaxSidebarWidth(): number {
+  if (typeof window === 'undefined' || !window.innerWidth) {
+    return MAX_FALLBACK_SIDEBAR_WIDTH
+  }
+  return Math.max(
+    MIN_SIDEBAR_WIDTH,
+    Math.min(MAX_FALLBACK_SIDEBAR_WIDTH, Math.floor(window.innerWidth * 0.72)),
+  )
+}
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(getMaxSidebarWidth(), Math.max(MIN_SIDEBAR_WIDTH, width))
+}
+
+function loadSavedSidebarWidth(): number {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_SIDEBAR_WIDTH
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return DEFAULT_SIDEBAR_WIDTH
+    return clampSidebarWidth(parsed)
+  } catch {
+    return DEFAULT_SIDEBAR_WIDTH
+  }
+}
+
 export interface TutorWriteBackHandlers {
   appendBulletLabel?: string
   onAppendChildBullet?: (text: string) => Promise<void>
@@ -50,13 +86,22 @@ export interface TutorWriteBackHandlers {
   onUpdateCardText?: (nextContent: string) => Promise<void>
 }
 
+export interface TutorScopeOption {
+  id: string
+  label: string
+  active: boolean
+  onSelect: () => void
+}
+
 export interface TutorDrawerProps {
   open: boolean
   onClose: () => void
+  variant?: 'drawer' | 'sidebar'
   title?: string
   subtitle?: string
   statusBadge?: string
   context: BuiltAiContext
+  scopeOptions?: TutorScopeOption[]
   systemPrompt: string
   quickActions: TutorQuickActionChip[]
   messages: TutorMessage[]
@@ -72,10 +117,12 @@ export interface TutorDrawerProps {
 export function TutorDrawer({
   open,
   onClose,
+  variant = 'drawer',
   title = 'AI Tutor',
   subtitle,
   statusBadge,
   context,
+  scopeOptions,
   systemPrompt,
   quickActions,
   messages,
@@ -91,6 +138,10 @@ export function TutorDrawer({
   const [input, setInput] = useState('')
   const [contextExpanded, setContextExpanded] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState(loadSavedSidebarWidth)
+  const [isResizing, setIsResizing] = useState(false)
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false)
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null)
 
   // Write-back per-message UI state
   const [savedBulletMsgIds, setSavedBulletMsgIds] = useState<Set<string>>(
@@ -115,6 +166,7 @@ export function TutorDrawer({
   const messagesRef = useRef(messages)
   const systemPromptRef = useRef(systemPrompt)
   const aiConfigRef = useRef(aiConfig)
+  const sidebarWidthRef = useRef(sidebarWidth)
 
   useEffect(() => {
     messagesRef.current = messages
@@ -122,13 +174,26 @@ export function TutorDrawer({
     aiConfigRef.current = aiConfig
   }, [messages, systemPrompt, aiConfig])
 
+  useEffect(() => {
+    sidebarWidthRef.current = sidebarWidth
+  }, [sidebarWidth])
+
   const abortRef = useRef<AbortController | null>(null)
   const streamSessionIdRef = useRef(0)
   const handledPendingIdRef = useRef<number | null>(null)
+  const asideRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const isNearBottomRef = useRef(true)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
-  // Cancel any in-flight stream when drawer closes or unmounts
+  // Reset copied indicator after 1.5s
+  useEffect(() => {
+    if (!copiedMsgId) return
+    const timer = window.setTimeout(() => setCopiedMsgId(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copiedMsgId])
+
+  // Cancel any in-flight stream when drawer/sidebar closes or unmounts
   useEffect(() => {
     if (!open && abortRef.current) {
       abortRef.current.abort()
@@ -143,25 +208,109 @@ export function TutorDrawer({
     }
   }, [])
 
-  // Close drawer on Escape without letting parent study shortcuts intercept
+  // Close on Escape: always in modal drawer; only when focus is inside sidebar
   useEffect(() => {
     if (!open) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose()
+      if (e.key !== 'Escape') return
+      if (variant === 'sidebar') {
+        const active = document.activeElement
+        if (!active || !asideRef.current?.contains(active)) {
+          return
+        }
       }
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [open, onClose])
+  }, [open, onClose, variant])
 
-  // Auto-scroll when messages update
+  // Auto-scroll when near bottom
   useEffect(() => {
-    if (!open || !scrollRef.current) return
+    if (!open || !scrollRef.current || !isNearBottomRef.current) return
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight
   }, [open, messages])
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const maxHeight = 132
+    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+  }, [input, open])
+
+  const handleScrollThread = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const distanceFromBottom =
+      el.scrollHeight - el.scrollTop - el.clientHeight
+    const nearBottom = distanceFromBottom < 80
+    isNearBottomRef.current = nearBottom
+    setShowJumpToLatest(!nearBottom && messagesRef.current.length > 0)
+  }, [])
+
+  const jumpToLatest = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    isNearBottomRef.current = true
+    setShowJumpToLatest(false)
+  }, [])
+
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (variant !== 'sidebar') return
+      e.preventDefault()
+      const startX = e.clientX
+      const startWidth = sidebarWidthRef.current
+      setIsResizing(true)
+      const prevCursor = document.body.style.cursor
+      document.body.style.cursor = 'col-resize'
+
+      function onMove(ev: PointerEvent) {
+        const delta = startX - ev.clientX
+        const next = clampSidebarWidth(startWidth + delta)
+        sidebarWidthRef.current = next
+        setSidebarWidth(next)
+      }
+
+      function onUp() {
+        setIsResizing(false)
+        document.body.style.cursor = prevCursor
+        try {
+          window.localStorage.setItem(
+            SIDEBAR_WIDTH_STORAGE_KEY,
+            String(sidebarWidthRef.current),
+          )
+        } catch {
+          // Ignore storage quota errors
+        }
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    },
+    [variant],
+  )
+
+  const handleResetSidebarWidth = useCallback(() => {
+    if (variant !== 'sidebar') return
+    sidebarWidthRef.current = DEFAULT_SIDEBAR_WIDTH
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_WIDTH_STORAGE_KEY,
+        String(DEFAULT_SIDEBAR_WIDTH),
+      )
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [variant])
 
   const executeCompletion = useCallback(
     async (
@@ -174,6 +323,8 @@ export function TutorDrawer({
       abortRef.current = controller
       const mySession = ++streamSessionIdRef.current
       setIsStreaming(true)
+      isNearBottomRef.current = true
+      setShowJumpToLatest(false)
 
       const chatHistory: AiChatMessage[] = [
         { role: 'system', content: systemPromptRef.current },
@@ -329,7 +480,6 @@ export function TutorDrawer({
     if (lastAssistantIdx === -1) return
     const idx = current.length - 1 - lastAssistantIdx
 
-    // Find preceding user message
     let userIdx = -1
     for (let i = idx - 1; i >= 0; i--) {
       if (current[i].role === 'user') {
@@ -363,6 +513,7 @@ export function TutorDrawer({
     if (isStreaming) return
     onMessagesChange([])
     setWriteBackError(null)
+    setShowJumpToLatest(false)
   }, [isStreaming, onMessagesChange])
 
   async function handleSubmitComposer(e?: React.FormEvent) {
@@ -371,6 +522,13 @@ export function TutorDrawer({
     const text = input
     setInput('')
     await sendPrompt({ prompt: text, actionKind: 'custom' })
+  }
+
+  function handleCopyMessage(msgId: string, content: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(content).catch(() => {})
+    }
+    setCopiedMsgId(msgId)
   }
 
   async function handleAppendBullet(msgId: string, text: string) {
@@ -427,129 +585,171 @@ export function TutorDrawer({
   if (!open) return null
 
   const soonestExam = context.meta.upcomingExams[0] ?? null
+  const isSidebar = variant === 'sidebar'
 
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex justify-end items-end sm:items-stretch"
-      onClick={onClose}
+  const panelContent = (
+    <aside
+      ref={asideRef}
+      role={isSidebar ? 'complementary' : 'dialog'}
+      aria-modal={isSidebar ? undefined : true}
+      aria-label={title}
+      data-tutor-drawer="open"
+      data-tutor-sidebar={isSidebar ? 'open' : undefined}
+      onClick={(e) => e.stopPropagation()}
+      style={
+        isSidebar
+          ? ({ '--ai-sidebar-width': `${sidebarWidth}px` } as CSSProperties)
+          : undefined
+      }
+      className={cn(
+        'flex flex-col min-h-0 overflow-hidden text-popover-foreground relative',
+        isSidebar
+          ? 'fixed inset-x-0 bottom-0 z-50 h-[85dvh] rounded-t-2xl border-t bg-popover shadow-2xl md:static md:inset-auto md:z-auto md:h-full md:w-[var(--ai-sidebar-width)] md:rounded-none md:border-t-0 md:border-l md:bg-muted/15 md:shadow-none md:shrink-0'
+          : 'w-full sm:max-w-md bg-popover shadow-2xl h-[88dvh] rounded-t-2xl border-t sm:h-full sm:rounded-none sm:border-t-0 sm:border-l',
+        isResizing && 'select-none',
+      )}
     >
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        data-tutor-drawer="open"
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'w-full sm:max-w-md bg-popover text-popover-foreground shadow-2xl flex flex-col min-h-0 overflow-hidden',
-          'h-[88dvh] rounded-t-2xl border-t sm:h-full sm:rounded-none sm:border-t-0 sm:border-l',
-        )}
-      >
-        {/* Header */}
-        <div className="border-b px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/50">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="size-4 text-primary shrink-0" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="text-sm font-semibold truncate">{title}</h2>
-                {statusBadge && (
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary shrink-0">
-                    {statusBadge}
-                  </span>
-                )}
-              </div>
-              {subtitle ? (
-                <p className="text-[11px] text-muted-foreground truncate">
-                  {subtitle}
-                </p>
-              ) : (
-                <div className="flex items-center gap-1 text-[11px] text-muted-foreground truncate">
-                  <AiProviderIcon
-                    presetId={aiConfig.presetId}
-                    className="size-3 shrink-0"
-                  />
-                  <span className="truncate font-mono">{aiConfig.model}</span>
-                </div>
+      {/* Header */}
+      <div className="border-b px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 bg-background/70">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex size-7 items-center justify-center rounded-lg border bg-background shrink-0">
+            <Sparkles className="size-3.5 text-primary" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-sm font-semibold tracking-tight truncate">
+                {title}
+              </h2>
+              {statusBadge && (
+                <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary shrink-0">
+                  {statusBadge}
+                </span>
               )}
             </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0">
+              {subtitle && <span className="truncate">{subtitle}</span>}
+              {subtitle && <span aria-hidden="true">·</span>}
+              <span className="inline-flex items-center gap-1 truncate shrink-0 max-w-[160px]">
+                <AiProviderIcon
+                  presetId={aiConfig.presetId}
+                  className="size-3 shrink-0"
+                />
+                <span className="truncate font-mono text-[10.5px]">
+                  {aiConfig.model}
+                </span>
+              </span>
+            </div>
           </div>
+        </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {messages.length > 0 && !isStreaming && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Clear tutor conversation"
-                title="Clear conversation"
-                onClick={handleClearMessages}
-                className="size-8 text-muted-foreground"
-              >
-                <Eraser className="size-3.5" />
-              </Button>
-            )}
-            <button
+        <div className="flex items-center gap-0.5 shrink-0">
+          {messages.length > 0 && !isStreaming && (
+            <Button
               type="button"
-              aria-label="Close AI Tutor"
-              onClick={onClose}
-              className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              variant="ghost"
+              size="icon"
+              aria-label="Clear tutor conversation"
+              title="New conversation"
+              onClick={handleClearMessages}
+              className="size-8 text-muted-foreground hover:text-foreground"
             >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible Context Preview Bar */}
-        <div className="border-b bg-muted/20 px-4 py-2 shrink-0">
-          <button
-            type="button"
-            data-tutor-context-toggle
-            aria-expanded={contextExpanded}
-            onClick={() => setContextExpanded((prev) => !prev)}
-            className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-left"
-          >
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              {contextExpanded ? (
-                <ChevronDown className="size-3.5 shrink-0" />
-              ) : (
-                <ChevronRight className="size-3.5 shrink-0" />
-              )}
-              <span>Context sent (~{context.estimatedTokens} tokens)</span>
-            </span>
-
-            <span className="flex flex-wrap items-center gap-1">
-              {context.excludedPrivateCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                  <ShieldCheck className="size-2.5" />
-                  {context.excludedPrivateCount} #private excluded
-                </span>
-              )}
-              {soonestExam && (
-                <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                  Exam in {soonestExam.daysLeft}d
-                </span>
-              )}
-              {context.truncated && (
-                <span className="rounded border px-1.5 py-0.5 text-[10px]">
-                  Trimmed
-                </span>
-              )}
-            </span>
-          </button>
-
-          {contextExpanded && (
-            <pre
-              data-tutor-context-preview
-              className="mt-2 max-h-48 overflow-y-auto rounded-md border bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground"
-            >
-              {context.previewText}
-            </pre>
+              <RotateCcw className="size-3.5" />
+            </Button>
           )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close AI Tutor"
+            title={isSidebar ? 'Close sidebar' : 'Close'}
+            onClick={onClose}
+            className="size-8 text-muted-foreground hover:text-foreground"
+          >
+            {isSidebar ? (
+              <PanelRightClose className="size-4" />
+            ) : (
+              <X className="size-4" />
+            )}
+          </Button>
         </div>
+      </div>
 
-        {/* Message List */}
+      {/* Scope Switcher + Collapsible Context Bar */}
+      <div className="border-b bg-muted/20 px-3.5 py-1.5 shrink-0 space-y-1.5">
+        {scopeOptions && scopeOptions.length > 1 && (
+          <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 text-[11px]">
+            {scopeOptions.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-tutor-scope-option={opt.id}
+                aria-pressed={opt.active}
+                onClick={opt.onSelect}
+                className={cn(
+                  'flex-1 rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer truncate',
+                  opt.active
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          data-tutor-context-toggle
+          aria-expanded={contextExpanded}
+          onClick={() => setContextExpanded((prev) => !prev)}
+          className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-left"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+            {contextExpanded ? (
+              <ChevronDown className="size-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0" />
+            )}
+            <span>Context sent (~{context.estimatedTokens} tokens)</span>
+          </span>
+
+          <span className="flex flex-wrap items-center gap-1">
+            {context.excludedPrivateCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck className="size-2.5" />
+                {context.excludedPrivateCount} #private excluded
+              </span>
+            )}
+            {soonestExam && (
+              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                Exam in {soonestExam.daysLeft}d
+              </span>
+            )}
+            {context.truncated && (
+              <span className="rounded border px-1.5 py-0.5 text-[10px]">
+                Trimmed
+              </span>
+            )}
+          </span>
+        </button>
+
+        {contextExpanded && (
+          <pre
+            data-tutor-context-preview
+            className="max-h-48 overflow-y-auto rounded-md border bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground"
+          >
+            {context.previewText}
+          </pre>
+        )}
+      </div>
+
+      {/* Message List */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5 min-h-0"
+          onScroll={handleScrollThread}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-5 min-h-0"
         >
           {context.targetIsPrivate ? (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1.5">
@@ -565,11 +765,16 @@ export function TutorDrawer({
               </p>
             </div>
           ) : messages.length === 0 ? (
-            <div className="rounded-xl border border-dashed bg-card/40 p-4 space-y-3">
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {emptyHint}
-              </p>
-              {quickActions.length > 0 && (
+            quickActions.length > 0 ? (
+              <div className="py-6 px-2 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="text-sm font-medium text-foreground">
+                    {subtitle || 'Ready to explore your notes'}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {emptyHint}
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {quickActions.map((chip) => (
                     <button
@@ -583,20 +788,26 @@ export function TutorDrawer({
                           action: chip,
                         })
                       }
-                      className="rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
+                      className="rounded-full border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
                     >
                       {chip.label}
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="h-full flex items-center justify-center px-4 text-center">
+                <p className="text-xs text-muted-foreground max-w-[26ch] leading-relaxed">
+                  {emptyHint}
+                </p>
+              </div>
+            )
           ) : (
             messages.map((msg) => {
               if (msg.role === 'user') {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary text-primary-foreground px-3.5 py-2 text-sm leading-relaxed break-words">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary text-primary-foreground px-3.5 py-2 text-sm leading-relaxed break-words shadow-xs">
                       {msg.displayLabel || msg.content}
                     </div>
                   </div>
@@ -615,316 +826,333 @@ export function TutorDrawer({
                   : null
               const bulletAlreadySaved = savedBulletMsgIds.has(msg.id)
               const cardAlreadyUpdated = updatedCardMsgIds.has(msg.id)
-              const hasWriteBackControls =
-                allowWriteBack &&
-                !msg.error &&
-                Boolean(
-                  writeBack?.onAppendChildBullet ||
-                    (writeBack?.onUpdateCardText && !suggestedCard),
-                )
+              const isCopied = copiedMsgId === msg.id
 
               return (
-                <div key={msg.id} className="space-y-2">
-                  <div className="rounded-xl border bg-card/70 px-3.5 py-3 space-y-2.5">
-                    {msg.content ? (
-                      <TutorMarkdown content={msg.content} />
-                    ) : msg.isStreaming ? (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Loader2 className="size-3.5 animate-spin" />
-                        <span>Thinking...</span>
-                      </div>
-                    ) : null}
-
+                <div key={msg.id} className="space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                    <Sparkles className="size-3 text-primary" />
+                    <span>{title}</span>
                     {msg.isStreaming && msg.content && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 text-[10px] text-primary ml-1">
                         <span className="size-1.5 rounded-full bg-primary animate-pulse" />
-                        <span>Streaming...</span>
-                      </div>
+                        <span>Streaming</span>
+                      </span>
                     )}
+                  </div>
 
-                    {msg.error && (
-                      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-1.5 min-w-0">
-                          <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
-                          <span className="break-words">{msg.error}</span>
-                        </div>
-                        {isLatestAssistant && !isStreaming && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRegenerate()}
-                            className="shrink-0 font-medium underline underline-offset-2 cursor-pointer"
-                          >
-                            Retry
-                          </button>
-                        )}
+                  {msg.content ? (
+                    <TutorMarkdown content={msg.content} />
+                  ) : msg.isStreaming ? (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      <span>Thinking...</span>
+                    </div>
+                  ) : null}
+
+                  {msg.error && (
+                    <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+                        <span className="break-words">{msg.error}</span>
                       </div>
-                    )}
+                      {isLatestAssistant && !isStreaming && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRegenerate()}
+                          className="shrink-0 font-medium underline underline-offset-2 cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                    {/* Highlighted Suggested Card Rewrite */}
-                    {allowWriteBack &&
-                      suggestedCard &&
-                      writeBack?.onUpdateCardText && (
-                        <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-primary">
-                              Suggested card edit
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <Button
+                  {/* Highlighted Suggested Card Rewrite */}
+                  {allowWriteBack &&
+                    suggestedCard &&
+                    writeBack?.onUpdateCardText && (
+                      <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-primary">
+                            Suggested card edit
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={
+                                cardAlreadyUpdated ? 'outline' : 'default'
+                              }
+                              disabled={
+                                savingCardMsgId === msg.id || cardAlreadyUpdated
+                              }
+                              onClick={() =>
+                                void handleUpdateCard(msg.id, suggestedCard)
+                              }
+                              className="h-7 px-2 text-xs gap-1"
+                            >
+                              {cardAlreadyUpdated ? (
+                                <>
+                                  <Check className="size-3 text-emerald-500" />
+                                  <span>Card updated</span>
+                                </>
+                              ) : (
+                                <span>
+                                  {savingCardMsgId === msg.id
+                                    ? 'Updating...'
+                                    : 'Update card text'}
+                                </span>
+                              )}
+                            </Button>
+                            {!cardAlreadyUpdated && (
+                              <button
                                 type="button"
-                                size="sm"
-                                variant={
-                                  cardAlreadyUpdated ? 'outline' : 'default'
-                                }
+                                aria-label="Customize suggested card text"
+                                title="Edit before updating"
+                                onClick={() => {
+                                  setEditingCardMsgId(msg.id)
+                                  setCardDraft(suggestedCard)
+                                  setWriteBackError(null)
+                                }}
+                                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                              >
+                                <Pencil className="size-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="font-mono text-xs break-words text-foreground">
+                          {suggestedCard}
+                        </p>
+                      </div>
+                    )}
+
+                  {/* Assistant message controls + write-back actions */}
+                  {!msg.isStreaming && msg.content.trim().length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {allowWriteBack &&
+                          !msg.error &&
+                          writeBack?.onAppendChildBullet && (
+                            <div className="inline-flex items-center rounded-md border bg-background overflow-hidden">
+                              <button
+                                type="button"
                                 disabled={
-                                  savingCardMsgId === msg.id ||
-                                  cardAlreadyUpdated
+                                  savingBulletMsgId === msg.id ||
+                                  bulletAlreadySaved
                                 }
                                 onClick={() =>
-                                  void handleUpdateCard(msg.id, suggestedCard)
+                                  void handleAppendBullet(
+                                    msg.id,
+                                    extractBulletNoteSuggestion(
+                                      msg.content,
+                                      msg.actionKind,
+                                    ),
+                                  )
                                 }
-                                className="h-7 px-2 text-xs gap-1"
+                                className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-60 cursor-pointer"
                               >
-                                {cardAlreadyUpdated ? (
+                                {bulletAlreadySaved ? (
                                   <>
                                     <Check className="size-3 text-emerald-500" />
-                                    <span>Card updated</span>
+                                    <span>Saved</span>
                                   </>
                                 ) : (
-                                  <span>
-                                    {savingCardMsgId === msg.id
-                                      ? 'Updating...'
-                                      : 'Update card text'}
-                                  </span>
+                                  <>
+                                    <FilePlus2 className="size-3 text-primary" />
+                                    <span>
+                                      {savingBulletMsgId === msg.id
+                                        ? 'Saving...'
+                                        : writeBack.appendBulletLabel ||
+                                          'Append mnemonic as child bullet'}
+                                    </span>
+                                  </>
                                 )}
-                              </Button>
-                              {!cardAlreadyUpdated && (
+                              </button>
+                              {!bulletAlreadySaved && (
                                 <button
                                   type="button"
-                                  aria-label="Customize suggested card text"
-                                  title="Edit before updating"
+                                  aria-label="Edit bullet note before saving"
+                                  title="Edit note before saving"
                                   onClick={() => {
-                                    setEditingCardMsgId(msg.id)
-                                    setCardDraft(suggestedCard)
+                                    setEditingBulletMsgId(
+                                      editingBulletMsgId === msg.id
+                                        ? null
+                                        : msg.id,
+                                    )
+                                    setBulletDraft(
+                                      extractBulletNoteSuggestion(
+                                        msg.content,
+                                        msg.actionKind,
+                                      ),
+                                    )
                                     setWriteBackError(null)
                                   }}
-                                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                                  className="border-l px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
                                 >
                                   <Pencil className="size-3" />
                                 </button>
                               )}
                             </div>
-                          </div>
-                          <p className="font-mono text-xs break-words text-foreground">
-                            {suggestedCard}
-                          </p>
-                        </div>
-                      )}
+                          )}
 
-                    {/* Assistant message controls + write-back actions */}
-                    {!msg.isStreaming &&
-                      (hasWriteBackControls || isLatestAssistant) && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {allowWriteBack &&
-                              !msg.error &&
-                              writeBack?.onAppendChildBullet && (
-                                <div className="inline-flex items-center rounded-md border bg-background overflow-hidden">
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      savingBulletMsgId === msg.id ||
-                                      bulletAlreadySaved
-                                    }
-                                    onClick={() =>
-                                      void handleAppendBullet(
-                                        msg.id,
-                                        extractBulletNoteSuggestion(
-                                          msg.content,
-                                          msg.actionKind,
-                                        ),
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-60 cursor-pointer"
-                                  >
-                                    {bulletAlreadySaved ? (
-                                      <>
-                                        <Check className="size-3 text-emerald-500" />
-                                        <span>Saved</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <FilePlus2 className="size-3 text-primary" />
-                                        <span>
-                                          {savingBulletMsgId === msg.id
-                                            ? 'Saving...'
-                                            : writeBack.appendBulletLabel ||
-                                              'Append mnemonic as child bullet'}
-                                        </span>
-                                      </>
-                                    )}
-                                  </button>
-                                  {!bulletAlreadySaved && (
-                                    <button
-                                      type="button"
-                                      aria-label="Edit bullet note before saving"
-                                      title="Edit note before saving"
-                                      onClick={() => {
-                                        setEditingBulletMsgId(
-                                          editingBulletMsgId === msg.id
-                                            ? null
-                                            : msg.id,
-                                        )
-                                        setBulletDraft(
-                                          extractBulletNoteSuggestion(
-                                            msg.content,
-                                            msg.actionKind,
-                                          ),
-                                        )
-                                        setWriteBackError(null)
-                                      }}
-                                      className="border-l px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                                    >
-                                      <Pencil className="size-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-
-                            {allowWriteBack &&
-                              !msg.error &&
-                              writeBack?.onUpdateCardText &&
-                              !suggestedCard && (
-                                <button
-                                  type="button"
-                                  disabled={cardAlreadyUpdated}
-                                  onClick={() => {
-                                    if (editingCardMsgId === msg.id) {
-                                      setEditingCardMsgId(null)
-                                      return
-                                    }
-                                    setEditingCardMsgId(msg.id)
-                                    setCardDraft(
-                                      writeBack.currentCardContent ?? '',
-                                    )
-                                    setWriteBackError(null)
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-60 cursor-pointer"
-                                >
-                                  {cardAlreadyUpdated ? (
-                                    <>
-                                      <Check className="size-3 text-emerald-500" />
-                                      <span>Card updated</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Pencil className="size-3" />
-                                      <span>Update card text</span>
-                                    </>
-                                  )}
-                                </button>
-                              )}
-                          </div>
-
-                          {isLatestAssistant && !isStreaming && (
+                        {allowWriteBack &&
+                          !msg.error &&
+                          writeBack?.onUpdateCardText &&
+                          !suggestedCard && (
                             <button
                               type="button"
-                              onClick={() => void handleRegenerate()}
-                              className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer ml-auto"
+                              disabled={cardAlreadyUpdated}
+                              onClick={() => {
+                                if (editingCardMsgId === msg.id) {
+                                  setEditingCardMsgId(null)
+                                  return
+                                }
+                                setEditingCardMsgId(msg.id)
+                                setCardDraft(
+                                  writeBack.currentCardContent ?? '',
+                                )
+                                setWriteBackError(null)
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-60 cursor-pointer"
                             >
-                              <RefreshCw className="size-3" />
-                              <span>Regenerate</span>
+                              {cardAlreadyUpdated ? (
+                                <>
+                                  <Check className="size-3 text-emerald-500" />
+                                  <span>Card updated</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Pencil className="size-3" />
+                                  <span>Update card text</span>
+                                </>
+                              )}
                             </button>
                           )}
-                        </div>
-                      )}
-
-                    {/* Inline editor for bullet write-back */}
-                    {editingBulletMsgId === msg.id && (
-                      <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
-                        <label className="block text-[11px] font-medium text-muted-foreground">
-                          Bullet text to append
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={bulletDraft}
-                          onChange={(e) => setBulletDraft(e.target.value)}
-                          className="w-full rounded border bg-background p-2 text-xs outline-none focus:ring-2 focus:ring-ring"
-                        />
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => setEditingBulletMsgId(null)}
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={
-                              !bulletDraft.trim() ||
-                              savingBulletMsgId === msg.id
-                            }
-                            className="h-7 px-2.5 text-xs"
-                            onClick={() =>
-                              void handleAppendBullet(msg.id, bulletDraft)
-                            }
-                          >
-                            Save Bullet
-                          </Button>
-                        </div>
                       </div>
-                    )}
 
-                    {/* Inline editor for card text write-back */}
-                    {editingCardMsgId === msg.id && (
-                      <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
-                        <label className="block text-[11px] font-medium text-muted-foreground">
-                          Updated card bullet syntax
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={cardDraft}
-                          onChange={(e) => setCardDraft(e.target.value)}
-                          className="w-full rounded border bg-background p-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
-                        />
-                        {cardDraftValidationError && (
-                          <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                            {cardDraftValidationError}
-                          </p>
+                      <div className="flex items-center gap-1 ml-auto">
+                        {!msg.error && (
+                          <button
+                            type="button"
+                            aria-label={isCopied ? 'Copied response' : 'Copy response'}
+                            onClick={() =>
+                              handleCopyMessage(msg.id, msg.content)
+                            }
+                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="size-3 text-emerald-500" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="size-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
                         )}
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
+                        {isLatestAssistant && !isStreaming && (
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => setEditingCardMsgId(null)}
+                            onClick={() => void handleRegenerate()}
+                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
                           >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={
-                              !cardDraft.trim() ||
-                              savingCardMsgId === msg.id ||
-                              cardDraftValidationError !== null
-                            }
-                            className="h-7 px-2.5 text-xs"
-                            onClick={() =>
-                              void handleUpdateCard(msg.id, cardDraft)
-                            }
-                          >
-                            Apply Update
-                          </Button>
-                        </div>
+                            <RefreshCw className="size-3" />
+                            <span>Regenerate</span>
+                          </button>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
+
+                  {/* Inline editor for bullet write-back */}
+                  {editingBulletMsgId === msg.id && (
+                    <div className="space-y-2 rounded-lg border bg-background p-2.5">
+                      <label className="block text-[11px] font-medium text-muted-foreground">
+                        Bullet text to append
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={bulletDraft}
+                        onChange={(e) => setBulletDraft(e.target.value)}
+                        className="w-full rounded border bg-background p-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setEditingBulletMsgId(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={
+                            !bulletDraft.trim() || savingBulletMsgId === msg.id
+                          }
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() =>
+                            void handleAppendBullet(msg.id, bulletDraft)
+                          }
+                        >
+                          Save Bullet
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Inline editor for card text write-back */}
+                  {editingCardMsgId === msg.id && (
+                    <div className="space-y-2 rounded-lg border bg-background p-2.5">
+                      <label className="block text-[11px] font-medium text-muted-foreground">
+                        Updated card bullet syntax
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={cardDraft}
+                        onChange={(e) => setCardDraft(e.target.value)}
+                        className="w-full rounded border bg-background p-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      {cardDraftValidationError && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          {cardDraftValidationError}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setEditingCardMsgId(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={
+                            !cardDraft.trim() ||
+                            savingCardMsgId === msg.id ||
+                            cardDraftValidationError !== null
+                          }
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() =>
+                            void handleUpdateCard(msg.id, cardDraft)
+                          }
+                        >
+                          Apply Update
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             })
@@ -937,9 +1165,25 @@ export function TutorDrawer({
           )}
         </div>
 
-        {/* Footer: Quick-action chips, Stop button, & Composer */}
-        <div className="border-t bg-card/40 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2 shrink-0">
-          {!context.targetIsPrivate && quickActions.length > 0 && (
+        {showJumpToLatest && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-full border bg-popover px-3 py-1 text-[11px] font-medium text-foreground shadow-md hover:bg-accent cursor-pointer"
+            >
+              <ArrowDown className="size-3" />
+              <span>Jump to latest</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Footer: Quick-action chips (when thread active) & Composer */}
+      <div className="border-t bg-background/70 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] space-y-2 shrink-0">
+        {!context.targetIsPrivate &&
+          messages.length > 0 &&
+          quickActions.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {quickActions.map((chip) => (
                 <button
@@ -959,77 +1203,101 @@ export function TutorDrawer({
                   {chip.label}
                 </button>
               ))}
-
-              {isStreaming && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleStop}
-                  className="h-7 px-2.5 text-xs gap-1 ml-auto border-destructive/40 text-destructive hover:bg-destructive/10"
-                >
-                  <Square className="size-3 fill-current" />
-                  <span>Stop</span>
-                </Button>
-              )}
             </div>
           )}
 
-          {isStreaming && quickActions.length === 0 && (
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleStop}
-                className="h-7 px-2.5 text-xs gap-1 border-destructive/40 text-destructive hover:bg-destructive/10"
-              >
-                <Square className="size-3 fill-current" />
-                <span>Stop</span>
-              </Button>
-            </div>
-          )}
-
-          <form
-            onSubmit={(e) => void handleSubmitComposer(e)}
-            className="flex items-end gap-2"
-          >
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={input}
-              disabled={isStreaming || context.targetIsPrivate}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  void handleSubmitComposer()
-                }
-              }}
-              placeholder={
-                context.targetIsPrivate
-                  ? 'Disabled on #private bullets'
-                  : inputPlaceholder
+        <form
+          onSubmit={(e) => void handleSubmitComposer(e)}
+          className="rounded-xl border bg-background p-1.5 shadow-xs focus-within:ring-2 focus-within:ring-ring/40 transition-shadow flex items-end gap-1.5"
+        >
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={input}
+            disabled={isStreaming || context.targetIsPrivate}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                void handleSubmitComposer()
               }
-              aria-label="Message AI Tutor"
-              className="flex-1 resize-none rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-            />
+            }}
+            placeholder={
+              context.targetIsPrivate
+                ? 'Disabled on #private bullets'
+                : inputPlaceholder
+            }
+            aria-label="Message AI Tutor"
+            className="flex-1 max-h-32 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+          />
+          {isStreaming ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleStop}
+              className="h-8 px-2.5 text-xs gap-1 rounded-lg border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+            >
+              <Square className="size-3 fill-current" />
+              <span>Stop</span>
+            </Button>
+          ) : (
             <Button
               type="submit"
               size="icon"
               aria-label="Send message"
-              disabled={
-                isStreaming ||
-                context.targetIsPrivate ||
-                input.trim().length === 0
-              }
-              className="size-10 shrink-0"
+              disabled={context.targetIsPrivate || input.trim().length === 0}
+              className="size-8 rounded-lg shrink-0"
             >
-              <Send className="size-4" />
+              <Send className="size-3.5" />
             </Button>
-          </form>
+          )}
+        </form>
+      </div>
+    </aside>
+  )
+
+  if (isSidebar) {
+    return (
+      <>
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="fixed inset-0 z-40 bg-black/45 md:hidden"
+        />
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize AI sidebar"
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={getMaxSidebarWidth()}
+          aria-valuenow={sidebarWidth}
+          data-tutor-resize-handle=""
+          title="Drag to resize (double-click to reset)"
+          onPointerDown={handleResizePointerDown}
+          onDoubleClick={handleResetSidebarWidth}
+          className="hidden md:flex w-2 -mr-1 shrink-0 cursor-col-resize items-center justify-center group select-none z-20"
+        >
+          <span
+            className={cn(
+              'w-[3px] h-9 rounded-full transition-colors',
+              isResizing
+                ? 'bg-primary'
+                : 'bg-border/80 group-hover:bg-primary/60',
+            )}
+          />
         </div>
-      </aside>
+        {panelContent}
+      </>
+    )
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex justify-end items-end sm:items-stretch"
+      onClick={onClose}
+    >
+      {panelContent}
     </div>
   )
 }

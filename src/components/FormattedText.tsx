@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { LocalImage } from '@/components/LocalImage'
 import { MathFormula } from '@/components/MathFormula'
+import { splitClozeAnswerAndHint } from '@/lib/cardParser'
 import { getHighlightConfig } from '@/lib/highlights'
 import { parseInlineMarkdown, type InlineNode } from '@/lib/markdownParser'
 import { cn } from '@/lib/utils'
@@ -51,7 +52,13 @@ function renderNodes(
         )
 
       case 'cloze': {
-        const clozeChildren = renderNodes(parseInlineMarkdown(node.value), opts)
+        const { answer, hint } = splitClozeAnswerAndHint(node.value)
+        const clozeChildren = renderNodes(parseInlineMarkdown(answer), opts)
+        const hintBadge = hint ? (
+          <span className="ml-1 text-[0.82em] text-muted-foreground font-normal">
+            ({hint})
+          </span>
+        ) : null
         if (opts.interactive && opts.onOpenConfig) {
           return (
             <button
@@ -72,6 +79,7 @@ function renderNodes(
               )}
             >
               {clozeChildren}
+              {hintBadge}
             </button>
           )
         }
@@ -83,6 +91,7 @@ function renderNodes(
             className="inline rounded px-1 py-0.5 mx-0.5 bg-primary/15 text-foreground border border-primary/30 font-medium"
           >
             {clozeChildren}
+            {hintBadge}
           </span>
         )
       }

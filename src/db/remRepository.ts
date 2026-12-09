@@ -1,12 +1,14 @@
-import { syncCardsForRem } from '@/db/cardRepository'
+import { setCardsSuspendedByIds, syncCardsForRem } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import { garbageCollectOrphanedMedia } from '@/db/mediaRepository'
+import type { AiCardDoctorApplyMode } from '@/lib/ai/cardGen'
 import {
   extractCardDelimiter,
   rewriteCardDirection,
   swapCardSides,
 } from '@/lib/cardParser'
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
+import { isValidRemColor } from '@/lib/remAppearance'
 import { normalizeOcclusionData } from '@/lib/imageOcclusion'
 import {
   TABLE_ROW_LABEL_COL_ID,
@@ -40,6 +42,7 @@ import type {
   HighlightColor,
   ImageOcclusionData,
   Rem,
+  RemColor,
   RemReference,
   RemTableData,
   RemType,
@@ -528,6 +531,36 @@ export async function toggleRemPinned(id: string): Promise<void> {
   if (!rem) return
   await db.rems.update(id, {
     isPinned: !rem.isPinned,
+    updatedHlc: nextHlc(),
+  })
+}
+
+export async function updateRemAppearance(
+  id: string,
+  patch: { icon?: string | null; iconColor?: RemColor | null },
+): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (!rem || rem.deletedAt !== null) return
+
+  const nextIcon =
+    rem.type === 'document'
+      ? patch.icon === undefined
+        ? (rem.icon ?? null)
+        : typeof patch.icon === 'string' && patch.icon.trim()
+          ? patch.icon.trim()
+          : null
+      : null
+
+  const nextColor =
+    patch.iconColor === undefined
+      ? (rem.iconColor ?? null)
+      : patch.iconColor && isValidRemColor(patch.iconColor)
+        ? patch.iconColor
+        : null
+
+  await db.rems.update(id, {
+    icon: nextIcon,
+    iconColor: nextColor,
     updatedHlc: nextHlc(),
   })
 }
@@ -1618,4 +1651,248 @@ export async function emptyTrash(): Promise<void> {
   })
 
   await garbageCollectOrphanedMedia()
+}
+
+export interface GeneratedCardInsertSpec {
+  content: string
+  children?: string[]
+}
+
+export async function insertGeneratedCardRems(params: {
+  parentId: string
+  afterRemId?: string | null
+  replaceEmptyTarget?: boolean
+  cards: GeneratedCardInsertSpec[]
+}): Promise<Rem[]> {
+  const cleanedCards = params.cards
+    .map((c) => ({
+      content: c.content.trim(),
+      children: (c.children ?? []).map((ch) => ch.trim()).filter(Boolean),
+    }))
+    .filter((c) => c.content.length > 0)
+
+  if (cleanedCards.length === 0) return []
+
+  const siblings = sortRems(
+    await db.rems
+      .filter((r) => r.deletedAt === null && r.parentId === params.parentId)
+      .toArray(),
+  )
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  const toAdd: Rem[] = []
+  const createdTopRems: Rem[] = []
+  const syncChildIds: string[] = []
+  const syncParentIds: string[] = []
+
+  let startIdx = 0
+  let prevKey: string | null = null
+  let upperBound: string | null = null
+
+  if (params.afterRemId) {
+    const idx = siblings.findIndex((s) => s.id === params.afterRemId)
+    if (idx !== -1) {
+      const target = siblings[idx]
+      const nextSibling = idx + 1 < siblings.length ? siblings[idx + 1] : null
+      prevKey = target.orderKey
+      upperBound = nextSibling?.orderKey ?? null
+
+      if (params.replaceEmptyTarget && target.type === 'bullet' && target.content.trim() === '') {
+        const targetChildren = await db.rems
+          .filter((r) => r.deletedAt === null && r.parentId === target.id)
+          .toArray()
+        if (targetChildren.length === 0) {
+          const first = cleanedCards[0]
+          await db.rems.update(target.id, {
+            content: first.content,
+            tags: extractTags(first.content),
+            updatedHlc: hlc,
+          })
+          const updatedTarget: Rem = {
+            ...target,
+            content: first.content,
+            tags: extractTags(first.content),
+            updatedHlc: hlc,
+          }
+          createdTopRems.push(updatedTarget)
+          syncParentIds.push(target.id)
+
+          let childPrevKey: string | null = null
+          for (const childText of first.children) {
+            const childKey = computeKeyBetween(childPrevKey, null)
+            childPrevKey = childKey
+            const childRem: Rem = {
+              id: newId(),
+              parentId: target.id,
+              orderKey: childKey,
+              type: 'bullet',
+              content: childText,
+              portalTargetId: null,
+              isPinned: false,
+              collapsed: false,
+              tags: extractTags(childText),
+              createdAt: now,
+              updatedHlc: hlc,
+              deletedAt: null,
+            }
+            toAdd.push(childRem)
+            syncChildIds.push(childRem.id)
+          }
+
+          startIdx = 1
+        }
+      }
+    } else {
+      prevKey = siblings.length > 0 ? siblings[siblings.length - 1].orderKey : null
+    }
+  } else {
+    prevKey = siblings.length > 0 ? siblings[siblings.length - 1].orderKey : null
+  }
+
+  for (let i = startIdx; i < cleanedCards.length; i++) {
+    const spec = cleanedCards[i]
+    const orderKey = computeKeyBetween(prevKey, upperBound)
+    prevKey = orderKey
+
+    const remId = newId()
+    const newRem: Rem = {
+      id: remId,
+      parentId: params.parentId,
+      orderKey,
+      type: 'bullet',
+      content: spec.content,
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: extractTags(spec.content),
+      createdAt: now,
+      updatedHlc: hlc,
+      deletedAt: null,
+    }
+    toAdd.push(newRem)
+    createdTopRems.push(newRem)
+    syncParentIds.push(remId)
+
+    let childPrevKey: string | null = null
+    for (const childText of spec.children) {
+      const childKey = computeKeyBetween(childPrevKey, null)
+      childPrevKey = childKey
+      const childRem: Rem = {
+        id: newId(),
+        parentId: remId,
+        orderKey: childKey,
+        type: 'bullet',
+        content: childText,
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: extractTags(childText),
+        createdAt: now,
+        updatedHlc: hlc,
+        deletedAt: null,
+      }
+      toAdd.push(childRem)
+      syncChildIds.push(childRem.id)
+    }
+  }
+
+  if (toAdd.length > 0) {
+    await db.rems.bulkAdd(toAdd)
+  }
+
+  const parent = await db.rems.get(params.parentId)
+  if (parent?.collapsed) {
+    await db.rems.update(parent.id, {
+      collapsed: false,
+      updatedHlc: hlc,
+    })
+  }
+
+  for (const childId of syncChildIds) {
+    await syncCardsForRem(childId)
+    await syncRefsForRem(childId)
+  }
+  for (const parentRemId of syncParentIds) {
+    await syncCardsForRem(parentRemId)
+    await syncRefsForRem(parentRemId)
+  }
+  if (parent && parent.type === 'bullet') {
+    await syncCardsForRem(parent.id)
+    await syncAncestorChildCards(parent.parentId, parent.id)
+  }
+
+  return createdTopRems
+}
+
+export async function applyCardDoctorProposal(params: {
+  targetRemId: string
+  targetCardId: string
+  mode: AiCardDoctorApplyMode
+  cards: GeneratedCardInsertSpec[]
+}): Promise<{ createdRems: Rem[]; updatedRemId: string | null }> {
+  const cleanedCards = params.cards
+    .map((c) => ({
+      content: c.content.trim(),
+      children: (c.children ?? []).map((ch) => ch.trim()).filter(Boolean),
+    }))
+    .filter((c) => c.content.length > 0)
+
+  if (cleanedCards.length === 0) {
+    return { createdRems: [], updatedRemId: null }
+  }
+
+  const targetRem = await db.rems.get(params.targetRemId)
+  if (!targetRem || targetRem.deletedAt !== null) {
+    return { createdRems: [], updatedRemId: null }
+  }
+
+  const effectiveMode: AiCardDoctorApplyMode =
+    params.mode === 'replace' && (targetRem.table || targetRem.occlusion)
+      ? 'insert_and_suspend'
+      : params.mode
+
+  const insertParentId = targetRem.parentId ?? targetRem.id
+  const insertAfterId = targetRem.parentId ? targetRem.id : null
+
+  if (effectiveMode === 'insert_and_suspend') {
+    const createdRems = await insertGeneratedCardRems({
+      parentId: insertParentId,
+      afterRemId: insertAfterId,
+      cards: cleanedCards,
+    })
+    await setCardsSuspendedByIds([params.targetCardId], true)
+    return { createdRems, updatedRemId: null }
+  }
+
+  if (effectiveMode === 'insert_keep') {
+    const createdRems = await insertGeneratedCardRems({
+      parentId: insertParentId,
+      afterRemId: insertAfterId,
+      cards: cleanedCards,
+    })
+    return { createdRems, updatedRemId: null }
+  }
+
+  // Replace mode on standard/cloze/multiline bullet
+  const first = cleanedCards[0]
+  await updateRemContent(targetRem.id, first.content)
+  if (first.children.length > 0) {
+    await insertGeneratedCardRems({
+      parentId: targetRem.id,
+      cards: first.children.map((c) => ({ content: c })),
+    })
+    await syncCardsForRem(targetRem.id)
+  }
+
+  let createdRems: Rem[] = []
+  if (cleanedCards.length > 1 && targetRem.parentId) {
+    createdRems = await insertGeneratedCardRems({
+      parentId: targetRem.parentId,
+      afterRemId: targetRem.id,
+      cards: cleanedCards.slice(1),
+    })
+  }
+
+  return { createdRems, updatedRemId: targetRem.id }
 }

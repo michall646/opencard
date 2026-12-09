@@ -66,6 +66,19 @@ export interface DocumentContextInput {
   allRems: Rem[]
   remRefs?: RemReference[]
   examPlans?: ExamPlan[]
+  existingCards?: Card[]
+  now?: number
+  maxChars?: number
+  maxTokens?: number
+}
+
+export interface SelectionContextInput {
+  rootRem: Rem
+  selectedRemIds?: string[]
+  allRems: Rem[]
+  remRefs?: RemReference[]
+  examPlans?: ExamPlan[]
+  existingCards?: Card[]
   now?: number
   maxChars?: number
   maxTokens?: number
@@ -722,6 +735,16 @@ export function buildDocumentContext(
     truncated = truncated || r.truncated
   }
 
+  const existingPrompts = collectExistingPromptsSection(
+    input.existingCards,
+    subtreeIds,
+  )
+  if (existingPrompts) {
+    const r = appendSection(sections, len, existingPrompts, budget, true)
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
   const outlineMd = sanitizeTextForPrompt(
     exportRemTreeToMarkdown(publicRems, input.rootRem),
   ).trim()
@@ -749,5 +772,295 @@ export function buildDocumentContext(
     breadcrumbs,
     linkedTargetCount: cappedLinked.length,
     upcomingExams,
+  }
+}
+
+function collectExistingPromptsSection(
+  existingCards: Card[] | undefined,
+  scopeRemIds: Set<string>,
+): string {
+  if (!existingCards || existingCards.length === 0) return ''
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const card of existingCards) {
+    if (card.deletedAt !== null || !scopeRemIds.has(card.remId)) continue
+    const cleanPrompt = sanitizeTextForPrompt(card.prompt)
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!cleanPrompt) continue
+    const key = cleanPrompt.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    lines.push(`- ${cleanPrompt}`)
+    if (lines.length >= 25) break
+  }
+  if (lines.length === 0) return ''
+  return ['## Existing Flashcards (avoid duplicates)', ...lines].join('\n')
+}
+
+function formatSelectedSubtreeBullets(
+  publicRems: Rem[],
+  root: Rem,
+): string {
+  const lines: string[] = []
+  const seen = new Set<string>()
+
+  function walk(rem: Rem, depth: number) {
+    if (seen.has(rem.id)) return
+    seen.add(rem.id)
+    const indent = '  '.repeat(depth)
+    const clean = sanitizeTextForPrompt(rem.content).trim()
+    if (clean) {
+      lines.push(`${indent}- ${clean}`)
+    }
+    const children = getActiveChildren(publicRems, rem.id).filter(
+      (r) => r.type === 'bullet',
+    )
+    for (const child of children) {
+      walk(child, clean ? depth + 1 : depth)
+    }
+  }
+
+  if (root.type === 'document') {
+    const title = formatRemSummary(root)
+    lines.push(`# ${title}`)
+    const children = getActiveChildren(publicRems, root.id).filter(
+      (r) => r.type === 'bullet',
+    )
+    for (const child of children) {
+      walk(child, 0)
+    }
+  } else {
+    walk(root, 0)
+  }
+
+  return lines.join('\n')
+}
+
+export function buildSelectionContext(
+  input: SelectionContextInput,
+): BuiltDocumentContext {
+  const uniqueSelectedIds = Array.from(
+    new Set((input.selectedRemIds ?? []).filter(Boolean)),
+  )
+  if (uniqueSelectedIds.length === 0) {
+    return buildDocumentContext({
+      rootRem: input.rootRem,
+      allRems: input.allRems,
+      remRefs: input.remRefs,
+      examPlans: input.examPlans,
+      existingCards: input.existingCards,
+      now: input.now,
+      maxChars: input.maxChars,
+      maxTokens: input.maxTokens,
+    })
+  }
+
+  const now = input.now ?? Date.now()
+  const budget = resolveBudget(input.maxChars, input.maxTokens)
+  const { publicRems, excludedPrivateCount, privateIds } = filterPublicRems(
+    input.allRems,
+  )
+
+  const upcomingExams = getUpcomingExamsForRem(
+    input.rootRem.id,
+    publicRems,
+    input.examPlans ?? [],
+    now,
+  ).map((match) => ({
+    title: match.plan.title,
+    daysLeft: match.daysLeft,
+    intensity: match.plan.intensity,
+  }))
+
+  const allSelectedArePrivate = uniqueSelectedIds.every((id) =>
+    privateIds.has(id),
+  )
+  if (allSelectedArePrivate || privateIds.has(input.rootRem.id)) {
+    return {
+      text: PRIVATE_TARGET_MESSAGE,
+      estimatedTokens: 0,
+      truncated: false,
+      excludedPrivateCount,
+      targetIsPrivate: true,
+      breadcrumbs: [],
+      linkedTargetCount: 0,
+      upcomingExams,
+    }
+  }
+
+  const publicById = new Map(publicRems.map((r) => [r.id, r]))
+  const selectedPublicRems = uniqueSelectedIds
+    .map((id) => publicById.get(id) ?? null)
+    .filter((r): r is Rem => r !== null)
+
+  if (selectedPublicRems.length === 0) {
+    return buildDocumentContext({
+      rootRem: input.rootRem,
+      allRems: input.allRems,
+      remRefs: input.remRefs,
+      examPlans: input.examPlans,
+      existingCards: input.existingCards,
+      now: input.now,
+      maxChars: input.maxChars,
+      maxTokens: input.maxTokens,
+    })
+  }
+
+  const selectedIdSet = new Set(selectedPublicRems.map((r) => r.id))
+  const topSelectedRems = selectedPublicRems.filter((rem) => {
+    let curParent = rem.parentId
+    const visited = new Set<string>([rem.id])
+    while (curParent && !visited.has(curParent)) {
+      if (selectedIdSet.has(curParent)) return false
+      visited.add(curParent)
+      curParent = publicById.get(curParent)?.parentId ?? null
+    }
+    return true
+  })
+
+  const scopeSubtreeIds = new Set<string>()
+  for (const root of topSelectedRems) {
+    for (const id of collectSubtreeIds(publicRems, root.id)) {
+      scopeSubtreeIds.add(id)
+    }
+  }
+
+  const breadcrumbs = buildBreadcrumbs(publicRems, input.rootRem.id).map((b) =>
+    formatRemSummary(b),
+  )
+
+  const linkedTargets: Rem[] = []
+  const seenTargets = new Set<string>(scopeSubtreeIds)
+
+  for (const ref of input.remRefs ?? []) {
+    if (!scopeSubtreeIds.has(ref.sourceRemId)) continue
+    if (seenTargets.has(ref.targetRemId)) continue
+    const target = publicById.get(ref.targetRemId)
+    if (target) {
+      seenTargets.add(target.id)
+      linkedTargets.push(target)
+    }
+  }
+
+  for (const id of scopeSubtreeIds) {
+    const rem = publicById.get(id)
+    if (!rem) continue
+    for (const title of extractWikiLinkTitles(rem.content)) {
+      const resolved = resolveRemByTitle(publicRems, title)
+      if (resolved && !seenTargets.has(resolved.id)) {
+        seenTargets.add(resolved.id)
+        linkedTargets.push(resolved)
+      }
+    }
+  }
+
+  const cappedLinked = linkedTargets.slice(0, 6)
+  const sections: string[] = []
+  let len = 0
+  let truncated = false
+
+  if (breadcrumbs.length > 0) {
+    const r = appendSection(
+      sections,
+      len,
+      `## Path\n${breadcrumbs.join(' > ')}`,
+      budget,
+      true,
+    )
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
+  if (upcomingExams.length > 0) {
+    const r = appendSection(
+      sections,
+      len,
+      [
+        '## Upcoming Exams',
+        ...upcomingExams.map(
+          (e) => `- ${e.title}: ${e.daysLeft}d left (${e.intensity} intensity)`,
+        ),
+      ].join('\n'),
+      budget,
+      true,
+    )
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
+  if (cappedLinked.length > 0) {
+    const lines = ['## Linked [[WikiLink]] Notes']
+    for (const target of cappedLinked) {
+      lines.push(`- [[${formatRemSummary(target)}]]`)
+    }
+    const r = appendSection(sections, len, lines.join('\n'), budget, true)
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
+  const existingPrompts = collectExistingPromptsSection(
+    input.existingCards,
+    scopeSubtreeIds,
+  )
+  if (existingPrompts) {
+    const r = appendSection(sections, len, existingPrompts, budget, true)
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
+  const selectedMd = topSelectedRems
+    .map((r) => formatSelectedSubtreeBullets(publicRems, r))
+    .filter(Boolean)
+    .join('\n')
+  if (selectedMd) {
+    const r = appendSection(
+      sections,
+      len,
+      `## Selected Notes\n${selectedMd}`,
+      budget,
+      true,
+    )
+    len = r.nextLength
+    truncated = truncated || r.truncated
+  }
+
+  const final = trimToBudget(sections.join('\n\n'), budget)
+  truncated = truncated || final.truncated
+
+  return {
+    text: final.value,
+    estimatedTokens: estimateTokens(final.value),
+    truncated,
+    excludedPrivateCount,
+    targetIsPrivate: false,
+    breadcrumbs,
+    linkedTargetCount: cappedLinked.length,
+    upcomingExams,
+  }
+}
+
+export function toTutorContextFromDocument(
+  docCtx: BuiltDocumentContext,
+): BuiltAiContext {
+  return {
+    text: docCtx.text,
+    previewText: docCtx.text,
+    estimatedTokens: docCtx.estimatedTokens,
+    truncated: docCtx.truncated,
+    excludedPrivateCount: docCtx.excludedPrivateCount,
+    targetIsPrivate: docCtx.targetIsPrivate,
+    meta: {
+      breadcrumbs: docCtx.breadcrumbs,
+      siblingCount: 0,
+      childCount: 0,
+      linkedTargetCount: docCtx.linkedTargetCount,
+      knowledgeLabel: 'Unseen',
+      retrievabilityPct: null,
+      stabilityLabel: null,
+      lapses: 0,
+      reps: 0,
+      upcomingExams: docCtx.upcomingExams,
+    },
   }
 }

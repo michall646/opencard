@@ -136,6 +136,20 @@ export type HighlightColor =
   | 'purple'
   | 'orange'
 
+export type RemColor =
+  | 'slate'
+  | 'red'
+  | 'orange'
+  | 'amber'
+  | 'emerald'
+  | 'teal'
+  | 'sky'
+  | 'blue'
+  | 'indigo'
+  | 'purple'
+  | 'pink'
+  | 'rose'
+
 export interface ExamPlan {
   id: string
   title: string
@@ -159,6 +173,8 @@ export interface Rem {
   isPinned: boolean
   collapsed: boolean
   tags: string[]
+  icon?: string | null
+  iconColor?: RemColor | null
   highlightColor?: HighlightColor | null
   occlusion?: ImageOcclusionData | null
   table?: RemTableData | null

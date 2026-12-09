@@ -5,8 +5,6 @@ import {
   CalendarClock,
   CalendarDays,
   Cloud,
-  FileText,
-  Folder,
   GraduationCap,
   Hash,
   Layers,
@@ -19,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
+import { RemIcon } from '@/components/RemIcon'
 import { getCardsForTag } from '@/db/cardRepository'
 import {
   createRem,
@@ -42,6 +41,7 @@ interface CommandPaletteProps {
   onOpenSettings?: () => void
   onOpenSyncSettings?: () => void
   onStudyTag?: (tag: string) => void
+  onStartTeachBack?: () => void
 }
 
 interface QuickActionDef {
@@ -67,6 +67,7 @@ function CommandPaletteDialog({
   onOpenSettings,
   onOpenSyncSettings,
   onStudyTag,
+  onStartTeachBack,
 }: Omit<CommandPaletteProps, 'open'>) {
   const [query, setQuery] = useState(initialQuery)
 
@@ -213,6 +214,18 @@ function CommandPaletteDialog({
         },
       })
     }
+    if (onStartTeachBack) {
+      actions.push({
+        id: 'ai-teach-back',
+        label: 'Start Feynman Teach-Back',
+        keywords: 'feynman teach back ai coach weak cards exam tutor',
+        icon: <GraduationCap className="size-4 text-primary" />,
+        onSelect: () => {
+          onStartTeachBack()
+          onOpenChange(false)
+        },
+      })
+    }
     if (onOpenTrash) {
       actions.push({
         id: 'open-trash',
@@ -276,6 +289,7 @@ function CommandPaletteDialog({
     onOpenSyncSettings,
     onOpenTrash,
     onSelectRem,
+    onStartTeachBack,
     onToggleTheme,
   ])
 
@@ -470,11 +484,7 @@ function CommandPaletteDialog({
                     }}
                     className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                   >
-                    {item.type === 'folder' ? (
-                      <Folder className="size-4 text-muted-foreground shrink-0" />
-                    ) : (
-                      <FileText className="size-4 text-muted-foreground shrink-0" />
-                    )}
+                    <RemIcon rem={item} className="size-4 shrink-0" />
                     <span className="truncate">
                       {item.content || 'Untitled'}
                     </span>

@@ -23,6 +23,7 @@ import { ReviewView } from '@/components/ReviewView'
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { SyncStatusPopover } from '@/components/SyncStatusPopover'
+import { TeachBackModal } from '@/components/TeachBackModal'
 import { TrashModal } from '@/components/TrashModal'
 import { Button } from '@/components/ui/button'
 import { buildStudyQueue } from '@/db/cardRepository'
@@ -32,6 +33,8 @@ import {
   restoreRemSubtree,
 } from '@/db/remRepository'
 import { useLiveQuery, useLiveQueryWithStatus } from '@/db/useLiveQuery'
+import { useIsAiConfigured } from '@/lib/ai/config'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { formatHashRoute, parseHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
 import {
@@ -40,6 +43,7 @@ import {
   resolveIsDark,
   saveAppSettings,
   type AppSettings,
+  type ReviewOrder,
 } from '@/lib/settingsStore'
 import { getTopLevelTrashedRems } from '@/lib/sidebarTree'
 import { useAutoSync } from '@/lib/sync/useAutoSync'
@@ -58,6 +62,7 @@ type ActiveView =
       scopeTag?: string | null
       examPlan?: ExamPlan | null
       initialCram?: boolean
+      initialOrder?: ReviewOrder
       returnTo?: 'editor' | 'flashcards' | 'exam'
     }
   | {
@@ -67,7 +72,9 @@ type ActiveView =
     }
 
 export function App() {
+  const aiConfigured = useIsAiConfigured()
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
+  const [teachBackScope, setTeachBackScope] = useState<TeachBackScope | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [searchState, setSearchState] = useState<{
@@ -341,6 +348,7 @@ export function App() {
     scopeRemId: string | null,
     initialCram = false,
     returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
+    initialOrder?: ReviewOrder,
   ) {
     setView({
       kind: 'study',
@@ -348,6 +356,7 @@ export function App() {
       scopeTag: null,
       examPlan: null,
       initialCram,
+      initialOrder,
       returnTo,
     })
   }
@@ -392,6 +401,31 @@ export function App() {
 
   function handleOpenExam(tab: 'scheduler' | 'quiz' = 'scheduler') {
     setView({ kind: 'exam', tab })
+  }
+
+  function handleOpenTeachBack(scope?: TeachBackScope) {
+    if (scope) {
+      setTeachBackScope(scope)
+      return
+    }
+    if (view.kind === 'editor' && activeEditorRem) {
+      if (activeEditorRem.type === 'folder') {
+        setTeachBackScope({ kind: 'folder', remId: activeEditorRem.id })
+        return
+      }
+      if (activeEditorRem.type === 'document') {
+        setTeachBackScope({ kind: 'document', remId: activeEditorRem.id })
+        return
+      }
+    }
+    const upcomingPlan = [...activeExamPlans]
+      .filter((p) => p.examDate > Date.now() && p.scopeRemIds.length > 0)
+      .sort((a, b) => a.examDate - b.examDate)[0]
+    if (upcomingPlan) {
+      setTeachBackScope({ kind: 'exam_plan', examPlan: upcomingPlan })
+      return
+    }
+    setTeachBackScope({ kind: 'workspace' })
   }
 
   function toggleThemeQuick() {
@@ -586,6 +620,7 @@ export function App() {
             scopeTag={view.scopeTag ?? null}
             focusedExamPlan={view.examPlan ?? null}
             initialCram={view.initialCram ?? false}
+            initialOrder={view.initialOrder}
             onOpenRem={handleSelectRem}
             pomodoro={{
               running: pomodoro.running,
@@ -615,8 +650,8 @@ export function App() {
             settings={settings}
             activeTab={view.tab}
             onTabChange={(tab) => setView({ kind: 'flashcards', tab })}
-            onStartStudy={(scopeRemId, cram = false) =>
-              handleOpenStudy(scopeRemId, cram, 'flashcards')
+            onStartStudy={(scopeRemId, cram = false, order) =>
+              handleOpenStudy(scopeRemId, cram, 'flashcards', order)
             }
             onStudyExamPlan={(plan) =>
               setView({
@@ -630,6 +665,7 @@ export function App() {
             onOpenQuizForScope={(scopeRemIds) =>
               setView({ kind: 'exam', tab: 'quiz', scopeRemIds })
             }
+            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenRem={handleSelectRem}
             onOpenSchedulerSettings={() =>
               setSettingsState({ open: true, tab: 'scheduler' })
@@ -648,6 +684,7 @@ export function App() {
               settings.stats.trackingEnabled &&
               settings.stats.trackPomodoroAndExams
             }
+            appLanguage={settings.language}
             activeTab={view.tab}
             onTabChange={(tab) =>
               setView((cur) =>
@@ -656,6 +693,7 @@ export function App() {
             }
             initialQuizScopeIds={view.scopeRemIds}
             onStudyExamPlan={handleStudyExamPlan}
+            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onExit={() => setView({ kind: 'editor' })}
           />
         ) : activeEditorRem?.type === 'folder' ? (
@@ -667,8 +705,11 @@ export function App() {
             reviewLogs={reviewLogs}
             settings={settings}
             onSelectRem={handleSelectRem}
-            onStudyScope={handleOpenStudy}
+            onStudyScope={(remId, cram = false, order) =>
+              handleOpenStudy(remId, cram, 'editor', order)
+            }
             onStudyExamPlan={handleStudyExamPlan}
+            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenExam={() =>
               setView({ kind: 'flashcards', tab: 'exams' })
             }
@@ -683,8 +724,11 @@ export function App() {
             settings={settings}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
-            onStudyScope={handleOpenStudy}
+            onStudyScope={(remId, cram = false, order) =>
+              handleOpenStudy(remId, cram, 'editor', order)
+            }
             onStudyExamPlan={handleStudyExamPlan}
+            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenExam={() =>
               setView({ kind: 'flashcards', tab: 'exams' })
             }
@@ -719,6 +763,9 @@ export function App() {
           setSettingsState({ open: true, tab: 'syncing' })
         }
         onStudyTag={handleStudyTag}
+        onStartTeachBack={
+          aiConfigured ? () => handleOpenTeachBack() : undefined
+        }
       />
 
       {settingsState.open && (
@@ -754,6 +801,19 @@ export function App() {
             handleSelectRem(remId)
             setTrashOpen(false)
           }}
+        />
+      )}
+
+      {aiConfigured && teachBackScope !== null && (
+        <TeachBackModal
+          open
+          initialScope={teachBackScope}
+          allRems={allRems}
+          allCards={allCards}
+          examPlans={examPlans}
+          appLanguage={settings.language}
+          onClose={() => setTeachBackScope(null)}
+          onOpenRem={handleSelectRem}
         />
       )}
 

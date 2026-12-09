@@ -27,6 +27,123 @@ export interface ParsedCardSpec {
   tableMeta?: CardTableMeta | null
 }
 
+export type ClozeDisplaySegment =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'slot'
+      clozeIndex: number
+      slotIndex: number
+      answer: string
+      hint: string | null
+    }
+
+const CLOZE_CODE_MASK_REGEX = /```[\s\S]*?```|`[^`\n]+`/g
+const CLOZE_WIKI_MASK_REGEX = /\[\[[^\]]+\]\]/g
+
+export function splitClozeAnswerAndHint(inner: string): {
+  answer: string
+  hint: string | null
+} {
+  let masked = inner.replace(CLOZE_CODE_MASK_REGEX, (m) => ' '.repeat(m.length))
+  masked = maskMathSpans(masked)
+  masked = masked.replace(CLOZE_WIKI_MASK_REGEX, (m) => ' '.repeat(m.length))
+
+  const sepIdx = masked.indexOf('::')
+  if (sepIdx === -1) {
+    return { answer: inner.trim(), hint: null }
+  }
+  const answer = inner.slice(0, sepIdx).trim()
+  const hint = inner.slice(sepIdx + 2).trim()
+  if (!answer) {
+    return { answer: inner.trim(), hint: null }
+  }
+  return {
+    answer,
+    hint: hint.length > 0 ? hint : null,
+  }
+}
+
+function appendTextSegment(segments: ClozeDisplaySegment[], text: string): void {
+  if (!text) return
+  const prev = segments[segments.length - 1]
+  if (prev && prev.kind === 'text') {
+    prev.text += text
+  } else {
+    segments.push({ kind: 'text', text })
+  }
+}
+
+export function buildClozeSegments(
+  sourceText: string,
+  targetIndex: number,
+): ClozeDisplaySegment[] {
+  const segments: ClozeDisplaySegment[] = []
+  let pos = 0
+  let autoIndex = 0
+  let slotIndex = 0
+
+  while (pos < sourceText.length) {
+    const match = findNextClozeMatch(sourceText, pos)
+    if (!match) {
+      appendTextSegment(segments, sourceText.slice(pos))
+      break
+    }
+    appendTextSegment(segments, sourceText.slice(pos, match.start))
+    autoIndex += 1
+    const idx = match.index ?? autoIndex
+    const parsed = splitClozeAnswerAndHint(match.inner)
+    if (idx === targetIndex && parsed.answer) {
+      segments.push({
+        kind: 'slot',
+        clozeIndex: targetIndex,
+        slotIndex: slotIndex++,
+        answer: parsed.answer,
+        hint: parsed.hint,
+      })
+    } else {
+      appendTextSegment(segments, parsed.answer)
+    }
+    pos = match.end
+  }
+
+  return segments
+}
+
+export function buildClozeSegmentsFromPromptAnswer(
+  prompt: string,
+  answer: string,
+  clozeIndex?: number | null,
+): ClozeDisplaySegment[] {
+  const parts = prompt.split('[...]')
+  const slotCount = parts.length - 1
+  if (slotCount <= 0) {
+    return [{ kind: 'text', text: prompt }]
+  }
+
+  const answerParts =
+    slotCount === 1
+      ? [answer]
+      : answer.split(', ').length === slotCount
+        ? answer.split(', ')
+        : Array.from({ length: slotCount }, () => answer)
+
+  const segments: ClozeDisplaySegment[] = []
+  const idx = clozeIndex ?? 1
+  for (let i = 0; i < parts.length; i++) {
+    appendTextSegment(segments, parts[i])
+    if (i < slotCount) {
+      segments.push({
+        kind: 'slot',
+        clozeIndex: idx,
+        slotIndex: i,
+        answer: answerParts[i] ?? answer,
+        hint: null,
+      })
+    }
+  }
+  return segments
+}
+
 function renderClozePrompt(text: string, targetIndex: number): string {
   let out = ''
   let pos = 0
@@ -40,7 +157,12 @@ function renderClozePrompt(text: string, targetIndex: number): string {
     out += text.slice(pos, match.start)
     autoIndex += 1
     const idx = match.index ?? autoIndex
-    out += idx === targetIndex ? '[...]' : match.inner
+    const parsed = splitClozeAnswerAndHint(match.inner)
+    if (idx === targetIndex) {
+      out += parsed.hint ? `[${parsed.hint}]` : '[...]'
+    } else {
+      out += parsed.answer
+    }
     pos = match.end
   }
   return out
@@ -56,7 +178,7 @@ export function parseClozeCards(content: string): ParsedCardSpec[] {
     if (!match) break
     autoIndex += 1
     const idx = match.index ?? autoIndex
-    const answer = match.inner.trim()
+    const { answer } = splitClozeAnswerAndHint(match.inner)
     if (answer) {
       matches.push({ index: idx, answer })
     }

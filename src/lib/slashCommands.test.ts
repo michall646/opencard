@@ -27,4 +27,20 @@ describe('slashCommands', () => {
     const all = filterSlashCommands('')
     expect(all.length).toBeGreaterThan(15)
   })
+
+  it('hides /ai-cards when AI is not configured and exposes it when configured', () => {
+    expect(filterSlashCommands('ai-cards').some((c) => c.id === 'ai-cards')).toBe(
+      false,
+    )
+    expect(
+      filterSlashCommands('ai-cards', { aiConfigured: false }).some(
+        (c) => c.id === 'ai-cards',
+      ),
+    ).toBe(false)
+    expect(
+      filterSlashCommands('ai-cards', { aiConfigured: true }).some(
+        (c) => c.id === 'ai-cards',
+      ),
+    ).toBe(true)
+  })
 })

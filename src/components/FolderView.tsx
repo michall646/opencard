@@ -3,17 +3,27 @@ import {
   BookOpen,
   ChevronRight,
   FilePlus,
-  FileText,
   Folder,
   FolderPlus,
+  GraduationCap,
 } from 'lucide-react'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { RemAppearancePicker } from '@/components/RemAppearancePicker'
+import { RemIcon } from '@/components/RemIcon'
+import { StudySplitButton } from '@/components/StudySplitButton'
 import { Button } from '@/components/ui/button'
+import { useIsAiConfigured } from '@/lib/ai/config'
+import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
-import { createRem, updateRemContent } from '@/db/remRepository'
+import {
+  createRem,
+  updateRemAppearance,
+  updateRemContent,
+} from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import { t } from '@/lib/i18n'
-import type { AppSettings } from '@/lib/settingsStore'
+import { getRemColorConfig } from '@/lib/remAppearance'
+import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -30,8 +40,9 @@ interface FolderViewProps {
   reviewLogs: ReviewLog[]
   settings: AppSettings
   onSelectRem: (id: string) => void
-  onStudyScope: (remId: string, cram?: boolean) => void
+  onStudyScope: (remId: string, cram?: boolean, order?: ReviewOrder) => void
   onStudyExamPlan: (plan: ExamPlan) => void
+  onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenExam: () => void
 }
 
@@ -104,11 +115,17 @@ export function FolderView({
   onSelectRem,
   onStudyScope,
   onStudyExamPlan,
+  onStartTeachBack,
   onOpenExam,
 }: FolderViewProps) {
+  const aiConfigured = useIsAiConfigured()
   const [now, setNow] = useState(() => Date.now())
   const [creatingSubfolder, setCreatingSubfolder] = useState(false)
   const [subfolderTitle, setSubfolderTitle] = useState('')
+  const [appearancePicker, setAppearancePicker] = useState<{
+    remId: string
+    anchorEl: HTMLElement
+  } | null>(null)
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -310,13 +327,16 @@ export function FolderView({
                     disabled={isLast}
                     onClick={() => onSelectRem(crumb.id)}
                     className={cn(
-                      'rounded px-1 py-0.5 transition-colors',
+                      'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors',
                       isLast
                         ? 'text-foreground font-medium'
                         : 'hover:bg-accent hover:text-foreground cursor-pointer',
                     )}
                   >
-                    {crumb.content || 'Untitled'}
+                    {(crumb.type === 'folder' || crumb.type === 'document') && (
+                      <RemIcon rem={crumb} className="size-3.5 shrink-0" />
+                    )}
+                    <span>{crumb.content || 'Untitled'}</span>
                   </button>
                 </span>
               )
@@ -327,7 +347,27 @@ export function FolderView({
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <Folder className="size-6 text-muted-foreground shrink-0" />
+            <button
+              type="button"
+              data-testid="folder-appearance-trigger"
+              title="Change folder color"
+              aria-label="Change folder color"
+              onClick={(e) => {
+                const el = e.currentTarget
+                setAppearancePicker((cur) =>
+                  cur?.remId === folder.id
+                    ? null
+                    : { remId: folder.id, anchorEl: el },
+                )
+              }}
+              className={cn(
+                'size-9 sm:size-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                getRemColorConfig(folder.iconColor)?.badgeBgClass ??
+                  'border-transparent hover:border-border hover:bg-accent',
+              )}
+            >
+              <RemIcon rem={folder} className="size-5 sm:size-6" />
+            </button>
             <FolderTitleInput
               key={folder.id}
               remId={folder.id}
@@ -341,6 +381,23 @@ export function FolderView({
               onStudyExamPlan={onStudyExamPlan}
               onOpenExam={onOpenExam}
             />
+
+            {aiConfigured && onStartTeachBack && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="folder-teach-back-btn"
+                title="Practice explaining concepts from this folder with Feynman Teach-Back"
+                onClick={() =>
+                  onStartTeachBack({ kind: 'folder', remId: folder.id })
+                }
+                className="gap-1.5"
+              >
+                <GraduationCap className="size-3.5 text-primary" />
+                <span className="hidden sm:inline">Teach-Back</span>
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -382,39 +439,22 @@ export function FolderView({
                 <BookOpen className="size-3.5" />
                 <span className="tabular-nums">0 cards</span>
               </Button>
-            ) : dueCount > 0 ? (
-              <Button
-                variant="default"
-                size="sm"
-                className="gap-1.5"
-                title={`${dueCount} due out of ${totalCards} active flashcards in this folder`}
-                onClick={() => onStudyScope(folder.id, false)}
-              >
-                <BookOpen className="size-3.5" />
-                <span>{t(settings.language, 'editor.study')}</span>
-                <span className="rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums">
-                  <span className="sm:hidden">
-                    {dueCount}/{totalCards}
-                  </span>
-                  <span className="hidden sm:inline">
-                    {dueCount} due · {totalCards}
-                  </span>
-                </span>
-              </Button>
             ) : (
-              <Button
-                variant="outline"
+              <StudySplitButton
+                dueCount={dueCount}
+                totalCards={totalCards}
+                onStudy={(cram, order) => onStudyScope(folder.id, cram, order)}
+                label={t(settings.language, 'editor.study')}
+                practiceLabel="Practice"
                 size="sm"
-                className="gap-1.5"
-                title={`All ${totalCards} cards caught up — click to practice ahead`}
-                onClick={() => onStudyScope(folder.id, true)}
-              >
-                <BookOpen className="size-3.5" />
-                <span>Practice</span>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
-                  0 / {totalCards}
-                </span>
-              </Button>
+                showCounts
+                icon="book"
+                title={
+                  dueCount > 0
+                    ? `${dueCount} due out of ${totalCards} active flashcards in this folder`
+                    : `All ${totalCards} cards caught up — click to practice ahead`
+                }
+              />
             )}
           </div>
         </div>
@@ -530,11 +570,7 @@ export function FolderView({
                     className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {isChildFolder ? (
-                        <Folder className="size-4 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
-                      )}
+                      <RemIcon rem={child} className="size-4 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium truncate">
                           {child.content || 'Untitled'}
@@ -578,6 +614,16 @@ export function FolderView({
           )}
         </section>
       </div>
+
+      {appearancePicker && appearancePicker.remId === folder.id && (
+        <RemAppearancePicker
+          open
+          anchorEl={appearancePicker.anchorEl}
+          rem={folder}
+          onSelect={(patch) => void updateRemAppearance(folder.id, patch)}
+          onClose={() => setAppearancePicker(null)}
+        />
+      )}
     </main>
   )
 }

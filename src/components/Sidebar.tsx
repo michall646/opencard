@@ -4,17 +4,18 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
-  FileText,
-  Folder,
   FolderPlus,
   GraduationCap,
   Layers,
+  Palette,
   Pin,
   Plus,
   Search,
   Settings,
   Trash2,
 } from 'lucide-react'
+import { RemAppearancePicker } from '@/components/RemAppearancePicker'
+import { RemIcon } from '@/components/RemIcon'
 import { Button } from '@/components/ui/button'
 import {
   createRem,
@@ -23,6 +24,7 @@ import {
   softDeleteRem,
   toggleRemCollapsed,
   toggleRemPinned,
+  updateRemAppearance,
   updateRemContent,
 } from '@/db/remRepository'
 import { t } from '@/lib/i18n'
@@ -97,6 +99,16 @@ export function Sidebar({
     id: string | '__root__'
     placement: 'before' | 'inside' | 'after'
   } | null>(null)
+  const [appearanceTarget, setAppearanceTarget] = useState<{
+    remId: string
+    anchorEl: HTMLElement
+  } | null>(null)
+
+  const appearanceRem = appearanceTarget
+    ? allRems.find(
+        (r) => r.id === appearanceTarget.remId && r.deletedAt === null,
+      ) ?? null
+    : null
 
   const pinnedRems = allRems.filter(
     (r) =>
@@ -277,11 +289,7 @@ export function Sidebar({
                   <span className="w-3.5 shrink-0" />
                 )}
 
-                {isFolder ? (
-                  <Folder className="size-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
-                )}
+                <RemIcon rem={item} className="size-4 shrink-0" />
 
                 {renamingId === item.id ? (
                   <form
@@ -362,6 +370,26 @@ export function Sidebar({
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    title={isFolder ? 'Change folder color' : 'Change icon & color'}
+                    aria-label={
+                      isFolder
+                        ? `Change color for ${item.content || 'folder'}`
+                        : `Change icon and color for ${item.content || 'document'}`
+                    }
+                    className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground"
+                    onClick={(e) => {
+                      const el = e.currentTarget
+                      setAppearanceTarget((cur) =>
+                        cur?.remId === item.id
+                          ? null
+                          : { remId: item.id, anchorEl: el },
+                      )
+                    }}
+                  >
+                    <Palette className="size-3" />
+                  </button>
                   <button
                     type="button"
                     title={item.isPinned ? 'Unpin' : 'Pin'}
@@ -527,8 +555,9 @@ export function Sidebar({
                     : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
               >
-                <Pin className="size-3.5 shrink-0" />
-                <span className="truncate">{item.content || 'Untitled'}</span>
+                <RemIcon rem={item} className="size-3.5 shrink-0" />
+                <span className="truncate flex-1">{item.content || 'Untitled'}</span>
+                <Pin className="size-3 shrink-0 opacity-45" />
               </button>
             ))}
           </div>
@@ -678,6 +707,17 @@ export function Sidebar({
           <Settings className="size-3.5 text-muted-foreground shrink-0" />
         </button>
       </div>
+
+      {appearanceTarget && appearanceRem && (
+        <RemAppearancePicker
+          key={appearanceRem.id}
+          open
+          anchorEl={appearanceTarget.anchorEl}
+          rem={appearanceRem}
+          onSelect={(patch) => void updateRemAppearance(appearanceRem.id, patch)}
+          onClose={() => setAppearanceTarget(null)}
+        />
+      )}
     </aside>
   )
 }
