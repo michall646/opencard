@@ -1235,4 +1235,73 @@ describe('NotionDocumentEditor React integration', () => {
     })
     container.remove()
   })
+
+  it('respects insertToolbarMode: focused (default), always, and off', async () => {
+    window.localStorage.removeItem('opencard-bottom-toolbar-collapsed')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const outsideBtn = document.createElement('button')
+    document.body.appendChild(outsideBtn)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Focus test bullet' }),
+    ]
+
+    const renderWithMode = async (mode?: 'focused' | 'always' | 'off') => {
+      await act(async () => {
+        root.render(
+          <NotionDocumentEditor
+            rootRemId="doc1"
+            allRems={rems}
+            cardsByRem={new Map()}
+            insertToolbarMode={mode}
+            onZoomRem={vi.fn()}
+            onOpenReference={vi.fn()}
+            onOpenCardConfig={vi.fn()}
+            onOpenPortalPicker={vi.fn()}
+          />,
+        )
+      })
+    }
+
+    // 1. Default ('focused'): hidden while editor is unfocused
+    await renderWithMode()
+    let toolbar = container.querySelector('[data-bottom-insert-toolbar]')!
+    expect(toolbar).toBeTruthy()
+    expect(toolbar.getAttribute('data-mode')).toBe('focused')
+    expect(toolbar.getAttribute('data-visible')).toBe('false')
+
+    // Focusing editor shows toolbar immediately
+    const pm = container.querySelector('.ProseMirror') as HTMLElement
+    await act(async () => {
+      pm.focus()
+    })
+    expect(toolbar.getAttribute('data-visible')).toBe('true')
+
+    // Blurring hides toolbar after short 80ms debounce
+    await act(async () => {
+      outsideBtn.focus()
+      pm.dispatchEvent(new FocusEvent('blur', { bubbles: false }))
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    expect(toolbar.getAttribute('data-visible')).toBe('false')
+
+    // 2. 'always': visible even while unfocused
+    await renderWithMode('always')
+    toolbar = container.querySelector('[data-bottom-insert-toolbar]')!
+    expect(toolbar.getAttribute('data-mode')).toBe('always')
+    expect(toolbar.getAttribute('data-visible')).toBe('true')
+
+    // 3. 'off': not rendered in the DOM
+    await renderWithMode('off')
+    expect(container.querySelector('[data-bottom-insert-toolbar]')).toBeNull()
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+    outsideBtn.remove()
+  })
 })
