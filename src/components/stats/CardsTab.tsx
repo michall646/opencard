@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { CardDoctorModal } from '@/components/CardDoctorModal'
+import { CardKnowledgeMeter } from '@/components/CardKnowledgeMeter'
 import { FormattedText } from '@/components/FormattedText'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -519,44 +520,11 @@ export function CardsTab({
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0 self-center">
-                    <div
-                      title={knowledge.tooltip}
-                      aria-label={knowledge.tooltip}
-                      className="flex flex-col items-end gap-1 w-24 sm:w-28"
-                    >
-                      <div className="flex items-baseline gap-1.5">
-                        <span
-                          className={cn(
-                            'text-[11px] font-medium',
-                            card.suspended
-                              ? 'text-muted-foreground'
-                              : knowledge.labelClass,
-                          )}
-                        >
-                          {knowledge.label}
-                        </span>
-                        {knowledge.retrievabilityPct !== null && (
-                          <span className="text-[11px] tabular-nums text-muted-foreground">
-                            {knowledge.retrievabilityPct}%
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {[0, 1, 2, 3].map((idx) => (
-                          <span
-                            key={idx}
-                            className={cn(
-                              'h-1.5 w-4 rounded-full transition-colors',
-                              idx < knowledge.level
-                                ? card.suspended
-                                  ? 'bg-muted-foreground/35'
-                                  : knowledge.segmentClass
-                                : 'bg-muted',
-                            )}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <CardKnowledgeMeter
+                      knowledge={knowledge}
+                      suspended={card.suspended}
+                      className="w-24 sm:w-28"
+                    />
 
                     <div className="flex items-center gap-0.5 border-l border-border/60 pl-2">
                       {aiConfigured && isLeech && (

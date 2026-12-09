@@ -34,6 +34,7 @@ import { extractCardDelimiter } from '@/lib/cardParser'
 import { getHighlightConfig } from '@/lib/highlights'
 import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
+import type { BulletDotsMode } from '@/lib/settingsStore'
 import {
   createDefaultTable,
   parseDelimitedTable,
@@ -58,6 +59,7 @@ interface NotionDocumentEditorProps {
   rootRemId: string
   allRems: Rem[]
   cardsByRem: Map<string, Card[]>
+  bulletDots?: BulletDotsMode
   onZoomRem: (id: string) => void
   onOpenReference: (title: string) => void
   onOpenCardConfig: (remId: string, anchorRect: DOMRect) => void
@@ -97,6 +99,7 @@ export function NotionDocumentEditor({
   rootRemId,
   allRems,
   cardsByRem,
+  bulletDots = 'nested',
   onZoomRem,
   onOpenReference,
   onOpenCardConfig,
@@ -912,11 +915,15 @@ export function NotionDocumentEditor({
     executeSlashPick,
   ])
 
+  const openBlockMenuRemId = blockMenuState?.remId ?? null
+
   const hostApi = useMemo<EditorHostApi>(
     () => ({
       allRems,
       cardsByRem,
       draggingRemId,
+      bulletDots,
+      openBlockMenuRemId,
       onDragBlockStart: (remId) => setDraggingRemId(remId),
       onDragBlockEnd: () => setDraggingRemId(null),
       onMoveBlock: (sourceId, targetId, placement) => {
@@ -947,6 +954,8 @@ export function NotionDocumentEditor({
       allRems,
       cardsByRem,
       draggingRemId,
+      bulletDots,
+      openBlockMenuRemId,
       onOpenCardConfig,
       onOpenReference,
       onZoomRem,
@@ -992,7 +1001,10 @@ export function NotionDocumentEditor({
   }, [bubbleState, cardsByRem])
 
   return (
-    <div className="notion-tiptap relative">
+    <div
+      className="notion-tiptap relative"
+      data-bullet-dots={bulletDots}
+    >
       <EditorHostProvider value={hostApi}>
         <EditorContent editor={editor} />
       </EditorHostProvider>

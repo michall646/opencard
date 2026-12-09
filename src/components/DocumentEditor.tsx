@@ -772,7 +772,10 @@ export function DocumentEditor({
   const dueCount = docDueCards.length
 
   return (
-    <div className={cn('flex-1 flex min-h-0 overflow-hidden', fontClass, densityClass)}>
+    <div
+      data-editor-density={settings.appearance.density}
+      className={cn('flex-1 flex min-h-0 overflow-hidden', fontClass, densityClass)}
+    >
       <div
         ref={editorAreaRef}
         className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 py-6 pb-28 relative"
@@ -1198,6 +1201,7 @@ export function DocumentEditor({
             rootRemId={activeRem.id}
             allRems={allRems}
             cardsByRem={cardsByRem}
+            bulletDots={settings.appearance.bulletDots}
             onZoomRem={onSelectRem}
             onOpenReference={(title) => void handleOpenReference(title)}
             onOpenCardConfig={(remId, rect) =>
