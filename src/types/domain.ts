@@ -268,6 +268,8 @@ export type SyncOutboxEntity =
   | 'exams'
   | 'exam_plans'
   | 'pomo_logs'
+  | 'custom_themes'
+  | 'css_snippets'
 
 export interface SyncOutboxItem {
   id: string

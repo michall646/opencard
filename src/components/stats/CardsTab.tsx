@@ -559,7 +559,7 @@ export function CardsTab({
                         className={cn(
                           'size-7 text-muted-foreground/70 group-hover:text-muted-foreground',
                           card.suspended
-                            ? 'hover:text-emerald-500'
+                            ? 'hover:text-success'
                             : 'hover:text-foreground',
                         )}
                         title={

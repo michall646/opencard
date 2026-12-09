@@ -90,6 +90,7 @@ interface DocumentEditorProps {
   reviewLogs: ReviewLog[]
   pomoLogs?: PomodoroLog[]
   settings: AppSettings
+  effectiveDensity?: AppSettings['appearance']['density']
   activeRemId: string | null
   onSelectRem: (id: string) => void
   onStudyScope: (remId: string, cram?: boolean, order?: ReviewOrder) => void
@@ -170,6 +171,7 @@ export function DocumentEditor({
   reviewLogs,
   pomoLogs = [],
   settings,
+  effectiveDensity,
   activeRemId,
   onSelectRem,
   onStudyScope,
@@ -804,19 +806,16 @@ export function DocumentEditor({
     }
   }
 
-  const fontClass =
-    settings.appearance.font === 'serif'
-      ? 'font-serif'
-      : settings.appearance.font === 'mono'
-        ? 'font-mono'
-        : 'font-sans'
+  const resolvedDensity = effectiveDensity ?? settings.appearance.density
 
   const densityClass =
-    settings.appearance.density === 'compact'
-      ? 'text-sm'
-      : settings.appearance.density === 'large'
-        ? 'text-[17px]'
-        : ''
+    settings.appearance.baseFontSizePx !== null
+      ? ''
+      : resolvedDensity === 'compact'
+        ? 'text-sm'
+        : resolvedDensity === 'large'
+          ? 'text-[17px]'
+          : ''
 
   const configRem = configPopover
     ? allRems.find(
@@ -839,8 +838,8 @@ export function DocumentEditor({
 
   return (
     <div
-      data-editor-density={settings.appearance.density}
-      className={cn('flex-1 flex min-h-0 overflow-hidden', fontClass, densityClass)}
+      data-editor-density={resolvedDensity}
+      className={cn('flex-1 flex min-h-0 overflow-hidden', densityClass)}
     >
       <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
         <div
@@ -902,7 +901,10 @@ export function DocumentEditor({
             </button>
           </div>
         )}
-        <div className="max-w-3xl mx-auto space-y-5">
+        <div
+          className="w-full mx-auto space-y-5"
+          style={{ maxWidth: 'var(--editor-max-width, 48rem)' }}
+        >
           {breadcrumbs.length > 1 && (
             <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               {breadcrumbs.map((crumb, index) => {

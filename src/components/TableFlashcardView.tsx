@@ -1,18 +1,22 @@
 import { FormattedText } from '@/components/FormattedText'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import { cn } from '@/lib/utils'
-import type { Card } from '@/types/domain'
+import type { Card, RemColor } from '@/types/domain'
 
 interface TableFlashcardViewProps {
   card: Card
   revealed: boolean
   compact?: boolean
+  accentColor?: RemColor | null
 }
 
 export function TableFlashcardView({
   card,
   revealed,
   compact = false,
+  accentColor = null,
 }: TableFlashcardViewProps) {
+  const colorCfg = getRemColorConfig(accentColor)
   const meta = card.tableMeta
   if (!meta) {
     return (
@@ -63,7 +67,8 @@ export function TableFlashcardView({
             <span
               aria-hidden="true"
               className={cn(
-                'inline-block rounded-full bg-muted-foreground/80 shrink-0',
+                'inline-block rounded-full shrink-0',
+                colorCfg?.swatchClass ?? 'bg-muted-foreground/80',
                 compact ? 'size-1.5' : 'size-2',
               )}
             />

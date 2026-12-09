@@ -75,7 +75,7 @@ function renderNodes(
                 'inline rounded px-1 py-0.5 mx-0.5 font-medium transition-colors cursor-pointer',
                 opts.isSuspended
                   ? 'bg-muted text-muted-foreground line-through'
-                  : 'bg-primary/15 text-foreground hover:bg-primary/25 border border-primary/30',
+                  : 'cloze-mark-default hover:opacity-90 border',
               )}
             >
               {clozeChildren}
@@ -88,7 +88,7 @@ function renderNodes(
             key={idx}
             data-raw-start={node.rawStart}
             data-raw-end={node.rawEnd}
-            className="inline rounded px-1 py-0.5 mx-0.5 bg-primary/15 text-foreground border border-primary/30 font-medium"
+            className="inline rounded px-1 py-0.5 mx-0.5 cloze-mark-default border font-medium"
           >
             {clozeChildren}
             {hintBadge}

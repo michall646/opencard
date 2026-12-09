@@ -142,14 +142,13 @@ export function SyncSettingsPanel({
           <span
             className={cn(
               'rounded border px-2 py-0.5 text-[11px] font-medium capitalize',
-              syncStatus === 'synced' &&
-                'border-emerald-500/40 text-emerald-500',
+              syncStatus === 'synced' && 'border-success/40 text-success',
               syncStatus === 'error' &&
                 'border-destructive/40 text-destructive',
               (syncStatus === 'pending' ||
                 syncStatus === 'unlinked' ||
                 syncStatus === 'offline') &&
-                'border-amber-500/40 text-amber-500',
+                'border-warning/40 text-warning',
               (syncStatus === 'syncing' || syncStatus === 'local') &&
                 'text-muted-foreground',
             )}
@@ -629,26 +628,26 @@ export function SyncSettingsPanel({
         syncStatus === 'unlinked') && (
         <div className="border-t pt-3 space-y-1 text-xs">
           {(localMsg || lastError) && (
-            <p className={cn(lastError ? 'text-destructive' : 'text-emerald-500')}>
+            <p className={cn(lastError ? 'text-destructive' : 'text-success')}>
               {lastError || localMsg}
             </p>
           )}
           {!lastError && syncStatus === 'unlinked' && (
-            <p className="text-amber-500">
+            <p className="text-warning">
               {activeProvider === 'local-file'
                 ? 'Browser file handle resets on reload — click Link Existing File to resume autosync.'
                 : 'Active sync provider needs configuration before autosync can run.'}
             </p>
           )}
           {!lastError && syncStatus === 'offline' && (
-            <p className="text-amber-500">
+            <p className="text-warning">
               {hasPendingChanges
                 ? 'Offline with unsynced changes — autosync will run when back online.'
                 : 'Offline — waiting for network connection.'}
             </p>
           )}
           {!lastError && syncStatus === 'pending' && (
-            <p className="text-amber-500">
+            <p className="text-warning">
               Unsynced changes detected — autosyncing shortly.
             </p>
           )}

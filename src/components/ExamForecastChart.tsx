@@ -78,9 +78,9 @@ export function ExamForecastChart({
                 <div
                   key={day.dayIndex}
                   title={`${day.label}: Exam Day`}
-                  className="flex flex-col items-center justify-end h-full shrink-0 px-1.5 border-l border-emerald-500/40"
+                  className="flex flex-col items-center justify-end h-full shrink-0 px-1.5 border-l border-success/40"
                 >
-                  <div className="flex flex-col items-center gap-0.5 text-emerald-500 pb-1">
+                  <div className="flex flex-col items-center gap-0.5 text-success pb-1">
                     <Flag className="size-3.5" />
                     <span className="text-[9px] font-medium">Exam</span>
                   </div>
@@ -100,7 +100,7 @@ export function ExamForecastChart({
                 key={day.dayIndex}
                 className={cn(
                   'group relative flex-1 min-w-[22px] shrink-0 h-full flex flex-col justify-end items-center rounded-t px-0.5',
-                  day.isFinalReview && 'bg-violet-500/10',
+                  day.isFinalReview && 'bg-chart-4/10',
                 )}
                 title={`${day.label}${day.isFinalReview ? ' (Final Review)' : ''}: ${day.count} total (${day.newCount} new · ${day.reviewCount} reviews)`}
               >
@@ -123,8 +123,8 @@ export function ExamForecastChart({
                           className={cn(
                             'w-full transition-all',
                             day.isFinalReview
-                              ? 'bg-violet-500 group-hover:bg-violet-400'
-                              : 'bg-amber-400/90 group-hover:bg-amber-400',
+                              ? 'bg-chart-4 group-hover:opacity-90'
+                              : 'bg-chart-3/90 group-hover:bg-chart-3',
                           )}
                         />
                       )}
@@ -134,8 +134,8 @@ export function ExamForecastChart({
                           className={cn(
                             'w-full transition-all',
                             day.isFinalReview
-                              ? 'bg-violet-300/80'
-                              : 'bg-amber-600/75 group-hover:bg-amber-600',
+                              ? 'bg-chart-4/65'
+                              : 'bg-chart-3/60 group-hover:bg-chart-3/80',
                           )}
                         />
                       )}
@@ -152,22 +152,22 @@ export function ExamForecastChart({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground border-t pt-1.5">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-xs bg-amber-600/75" />
+            <span className="size-2 rounded-xs bg-chart-3/60" />
             New
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-xs bg-amber-400/90" />
+            <span className="size-2 rounded-xs bg-chart-3/90" />
             Reviews
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-xs bg-violet-500" />
+            <span className="size-2 rounded-xs bg-chart-4" />
             Final Review
           </span>
         </div>
         <div className="flex items-center gap-2 tabular-nums">
           <span>{days[0]?.label}</span>
           <span>→</span>
-          <span className="text-emerald-500 font-medium">
+          <span className="text-success font-medium">
             {days[days.length - 1]?.label}
           </span>
         </div>

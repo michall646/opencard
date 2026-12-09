@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
 import { stripBlockPrefix } from '@/lib/markdownParser'
+import { getRemColorConfig } from '@/lib/remAppearance'
 import {
   groupOrderedSteps,
   parseStructuredItems,
   type StructuredCardVariant,
 } from '@/lib/structuredCard'
 import { cn } from '@/lib/utils'
-import type { StructuredCardItem } from '@/types/domain'
+import type { RemColor, StructuredCardItem } from '@/types/domain'
 
 interface StructuredCardListProps {
   items?: StructuredCardItem[] | null
@@ -19,6 +20,7 @@ interface StructuredCardListProps {
   hiddenPreview?: boolean
   checkable?: boolean
   compact?: boolean
+  accentColor?: RemColor | null
   onRevealNextGroup?: () => void
 }
 
@@ -41,13 +43,16 @@ function IndentGuides({ depth, offsetRem = 0.2 }: { depth: number; offsetRem?: n
   )
 }
 
-function GeometricBullet({ depth }: { depth: number }) {
+function GeometricBullet({ depth, dotClass }: { depth: number; dotClass?: string }) {
   if (depth === 0) {
     return (
       <span
         aria-hidden="true"
         data-bullet-depth="0"
-        className="mt-[0.55em] size-1.5 rounded-full bg-primary/75 shrink-0 select-none"
+        className={cn(
+          'mt-[0.55em] size-1.5 rounded-full shrink-0 select-none',
+          dotClass ?? 'bg-primary/75',
+        )}
       />
     )
   }
@@ -78,8 +83,11 @@ export function StructuredCardList({
   hiddenPreview = false,
   checkable = false,
   compact = false,
+  accentColor = null,
   onRevealNextGroup,
 }: StructuredCardListProps) {
+  const colorCfg = getRemColorConfig(accentColor)
+  const topBulletDotClass = colorCfg ? cn(colorCfg.swatchClass, 'opacity-85') : undefined
   const resolved = useMemo(
     () => parseStructuredItems(items, fallbackText),
     [items, fallbackText],
@@ -153,7 +161,12 @@ export function StructuredCardList({
                 if (rowIdx === 0) {
                   return (
                     <div key={row.remId} className="flex items-start gap-2.5">
-                      <span className="size-5 rounded-full bg-primary/12 text-primary font-mono text-[11px] font-semibold tabular-nums flex items-center justify-center mt-0.5 shrink-0">
+                      <span
+                        className={cn(
+                          'size-5 rounded-full font-mono text-[11px] font-semibold tabular-nums flex items-center justify-center mt-0.5 shrink-0',
+                          colorCfg?.stepBadgeClass ?? 'bg-primary/12 text-primary',
+                        )}
+                      >
                         {group.stepNumber}
                       </span>
                       <span
@@ -178,7 +191,7 @@ export function StructuredCardList({
                     style={{ paddingLeft: `${subDepth * 1.25 + 1.5}rem` }}
                   >
                     <IndentGuides depth={subDepth} offsetRem={0.625} />
-                    <GeometricBullet depth={subDepth} />
+                    <GeometricBullet depth={subDepth} dotClass={topBulletDotClass} />
                     <span className="min-w-0 flex-1">
                       <FormattedText
                         text={stripBlockPrefix(row.text)}
@@ -283,7 +296,8 @@ export function StructuredCardList({
                     className={cn(
                       'inline-flex items-center gap-2.5 rounded-md px-1.5 py-0.5 -ml-1.5 transition-colors cursor-pointer',
                       isChecked
-                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        ? (colorCfg?.checkedRowClass ??
+                            'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')
                         : 'hover:bg-accent/50',
                     )}
                   >
@@ -291,7 +305,8 @@ export function StructuredCardList({
                       className={cn(
                         'size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
                         isChecked
-                          ? 'border-emerald-500 bg-emerald-500 text-white'
+                          ? (colorCfg?.checkedBoxClass ??
+                              'border-emerald-500 bg-emerald-500 text-white')
                           : 'border-muted-foreground/45 bg-background',
                       )}
                     >
@@ -301,7 +316,9 @@ export function StructuredCardList({
                       className={cn(
                         'inline-block h-2.5 rounded-full transition-colors',
                         widthClass,
-                        isChecked ? 'bg-emerald-500/35' : 'bg-muted/80',
+                        isChecked
+                          ? (colorCfg?.checkedBarClass ?? 'bg-emerald-500/35')
+                          : 'bg-muted/80',
                       )}
                     />
                   </button>
@@ -312,7 +329,7 @@ export function StructuredCardList({
                     title="Click to reveal next point"
                     className="flex items-center gap-2.5 py-0.5 text-left hover:opacity-85 transition-opacity cursor-pointer"
                   >
-                    <GeometricBullet depth={item.depth} />
+                    <GeometricBullet depth={item.depth} dotClass={topBulletDotClass} />
                     <span
                       className={cn(
                         'inline-block h-2.5 rounded-full bg-muted/80',
@@ -322,7 +339,7 @@ export function StructuredCardList({
                   </button>
                 ) : (
                   <div className="flex items-center gap-2.5 py-0.5">
-                    <GeometricBullet depth={item.depth} />
+                    <GeometricBullet depth={item.depth} dotClass={topBulletDotClass} />
                     <span
                       className={cn(
                         'inline-block h-2.5 rounded-full bg-muted/80',
@@ -354,14 +371,17 @@ export function StructuredCardList({
                   onClick={() => toggleChecked(item.remId)}
                   className={cn(
                     'flex items-start gap-2.5 text-left w-full rounded-md px-1.5 py-0.5 -mx-1.5 transition-colors cursor-pointer',
-                    isChecked ? 'bg-emerald-500/10' : 'hover:bg-accent/40',
+                    isChecked
+                      ? (colorCfg?.checkedRowBgClass ?? 'bg-emerald-500/10')
+                      : 'hover:bg-accent/40',
                   )}
                 >
                   <span
                     className={cn(
                       'mt-1 size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
                       isChecked
-                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                        ? (colorCfg?.checkedBoxClass ??
+                            'border-emerald-500 bg-emerald-500 text-white')
                         : 'border-muted-foreground/45 bg-background',
                     )}
                   >
@@ -387,7 +407,7 @@ export function StructuredCardList({
                 </button>
               ) : (
                 <>
-                  <GeometricBullet depth={item.depth} />
+                  <GeometricBullet depth={item.depth} dotClass={topBulletDotClass} />
                   <span
                     className={cn(
                       'min-w-0 flex-1',

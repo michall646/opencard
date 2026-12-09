@@ -17,6 +17,7 @@ import {
 import { useRef } from 'react'
 import { AiSettingsTab } from '@/components/AiSettingsTab'
 import { AnkiImportModal } from '@/components/AnkiImportModal'
+import { AppearanceSettingsTab } from '@/components/AppearanceSettingsTab'
 import { SchedulerSettingsTab } from '@/components/SchedulerSettingsTab'
 import { StatsSettingsTab } from '@/components/StatsSettingsTab'
 import { SyncSettingsPanel } from '@/components/SyncSettingsPanel'
@@ -37,21 +38,14 @@ import {
   type ParsedAnkiImport,
 } from '@/lib/importWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
-import {
-  BULLET_DOTS_OPTIONS,
-  INSERT_TOOLBAR_OPTIONS,
-  OUTLINER_INDENT_VARS,
-  type AppSettings,
-  type BulletDotsMode,
-  type EditorDensity,
-  type EditorFont,
-  type InsertToolbarMode,
-  type OutlinerIndent,
-  type SupportedLocale,
-  type ThemeMode,
-} from '@/lib/settingsStore'
+import type { AppSettings, SupportedLocale } from '@/lib/settingsStore'
 import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import {
+  loadActiveCssSnippets,
+  loadActiveCustomThemes,
+} from '@/lib/theme/themeStore'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
@@ -85,6 +79,11 @@ interface SettingsModalProps {
   onRunSync: () => Promise<SyncResult | void>
   onResetComplete: (newDocId: string) => void
   onSelectRem?: (id: string) => void
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
+  systemPrefersDark?: boolean
+  urlSafeMode?: boolean
+  onExitUrlSafeMode?: () => void
 }
 
 const ACCENT_COLORS = [
@@ -116,6 +115,11 @@ export function SettingsModal({
   onRunSync,
   onResetComplete,
   onSelectRem,
+  customThemes,
+  cssSnippets,
+  systemPrefersDark = false,
+  urlSafeMode = false,
+  onExitUrlSafeMode,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -209,7 +213,7 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl h-[82vh] max-h-[640px] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col sm:flex-row"
+        className="w-full max-w-4xl h-[85vh] max-h-[720px] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col sm:flex-row"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left Navigation */}
@@ -405,247 +409,20 @@ export function SettingsModal({
             )}
 
             {tab === 'appearance' && (
-              <div className="space-y-5">
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Theme
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        ['dark', 'Dark'],
-                        ['light', 'Light'],
-                        ['system', 'System'],
-                      ] as Array<[ThemeMode, string]>
-                    ).map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...settings,
-                            appearance: { ...settings.appearance, theme: val },
-                          })
-                        }
-                        className={cn(
-                          'rounded-md border py-2 text-xs font-medium transition-colors cursor-pointer',
-                          settings.appearance.theme === val
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground hover:bg-accent',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Editor Font
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        ['sans', 'Sans'],
-                        ['serif', 'Serif'],
-                        ['mono', 'Mono'],
-                      ] as Array<[EditorFont, string]>
-                    ).map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...settings,
-                            appearance: { ...settings.appearance, font: val },
-                          })
-                        }
-                        className={cn(
-                          'rounded-md border py-2 text-xs font-medium transition-colors cursor-pointer',
-                          settings.appearance.font === val
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground hover:bg-accent',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Editor Density
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        ['compact', 'Compact'],
-                        ['comfortable', 'Comfortable'],
-                        ['large', 'Large'],
-                      ] as Array<[EditorDensity, string]>
-                    ).map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...settings,
-                            appearance: { ...settings.appearance, density: val },
-                          })
-                        }
-                        className={cn(
-                          'rounded-md border py-2 text-xs font-medium transition-colors cursor-pointer',
-                          settings.appearance.density === val
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground hover:bg-accent',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Outliner Indentation
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      ['compact', 'standard', 'wide'] as OutlinerIndent[]
-                    ).map((val) => {
-                      const preset = OUTLINER_INDENT_VARS[val]
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({
-                              ...settings,
-                              appearance: {
-                                ...settings.appearance,
-                                indentWidth: val,
-                              },
-                            })
-                          }
-                          className={cn(
-                            'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
-                            settings.appearance.indentWidth === val
-                              ? 'bg-primary text-primary-foreground border-primary'
-                              : 'bg-background text-muted-foreground hover:bg-accent',
-                          )}
-                        >
-                          <span>{preset.label}</span>
-                          <span
-                            className={cn(
-                              'text-[10px] font-normal',
-                              settings.appearance.indentWidth === val
-                                ? 'text-primary-foreground/80'
-                                : 'text-muted-foreground/80',
-                            )}
-                          >
-                            {preset.description}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Bullet Dots
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['off', 'nested', 'always'] as BulletDotsMode[]).map(
-                      (val) => {
-                        const option = BULLET_DOTS_OPTIONS[val]
-                        return (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSettings({
-                                ...settings,
-                                appearance: {
-                                  ...settings.appearance,
-                                  bulletDots: val,
-                                },
-                              })
-                            }
-                            className={cn(
-                              'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
-                              settings.appearance.bulletDots === val
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'bg-background text-muted-foreground hover:bg-accent',
-                            )}
-                          >
-                            <span>{option.label}</span>
-                            <span
-                              className={cn(
-                                'text-[10px] font-normal',
-                                settings.appearance.bulletDots === val
-                                  ? 'text-primary-foreground/80'
-                                  : 'text-muted-foreground/80',
-                              )}
-                            >
-                              {option.description}
-                            </span>
-                          </button>
-                        )
-                      },
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Bottom Insert Toolbar
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['focused', 'always', 'off'] as InsertToolbarMode[]).map(
-                      (val) => {
-                        const option = INSERT_TOOLBAR_OPTIONS[val]
-                        return (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSettings({
-                                ...settings,
-                                appearance: {
-                                  ...settings.appearance,
-                                  insertToolbarMode: val,
-                                },
-                              })
-                            }
-                            className={cn(
-                              'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
-                              settings.appearance.insertToolbarMode === val
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'bg-background text-muted-foreground hover:bg-accent',
-                            )}
-                          >
-                            <span>{option.label}</span>
-                            <span
-                              className={cn(
-                                'text-[10px] font-normal',
-                                settings.appearance.insertToolbarMode === val
-                                  ? 'text-primary-foreground/80'
-                                  : 'text-muted-foreground/80',
-                              )}
-                            >
-                              {option.description}
-                            </span>
-                          </button>
-                        )
-                      },
-                    )}
-                  </div>
-                </div>
-              </div>
+              <AppearanceSettingsTab
+                appearance={settings.appearance}
+                onChangeAppearance={(nextAppearance) =>
+                  onUpdateSettings({
+                    ...settings,
+                    appearance: nextAppearance,
+                  })
+                }
+                customThemes={customThemes ?? loadActiveCustomThemes()}
+                cssSnippets={cssSnippets ?? loadActiveCssSnippets()}
+                systemPrefersDark={systemPrefersDark}
+                urlSafeMode={urlSafeMode}
+                onExitUrlSafeMode={onExitUrlSafeMode}
+              />
             )}
 
             {tab === 'scheduler' && (
@@ -768,6 +545,8 @@ export function SettingsModal({
                           examPlans,
                           reviewLogs,
                           pomoLogs,
+                          customThemes: customThemes ?? loadActiveCustomThemes(),
+                          cssSnippets: cssSnippets ?? loadActiveCssSnippets(),
                         })
                         triggerFileDownload(
                           'opencard-backup.json',
@@ -900,11 +679,15 @@ export function SettingsModal({
                         try {
                           const text = await file.text()
                           const res = await importJsonBackup(text, 'merge')
+                          const extras: string[] = []
+                          if (res.mediaAssets > 0) extras.push(`${res.mediaAssets} images`)
+                          if (res.customThemes > 0) extras.push(`${res.customThemes} themes`)
+                          if (res.cssSnippets > 0) extras.push(`${res.cssSnippets} snippets`)
                           setImportFeedback({
                             kind: 'success',
                             message:
-                              res.mediaAssets > 0
-                                ? `Merged ${res.rems} rems, ${res.cards} cards, ${res.reviewLogs} reviews, and ${res.mediaAssets} images.`
+                              extras.length > 0
+                                ? `Merged ${res.rems} rems, ${res.cards} cards, ${res.reviewLogs} reviews, and ${extras.join(', ')}.`
                                 : `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
                           })
                         } catch (err) {
@@ -1001,7 +784,7 @@ export function SettingsModal({
                         'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs',
                         importFeedback.kind === 'error'
                           ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                          : 'border-success/40 bg-success/10 text-success',
                       )}
                     >
                       <span>{importFeedback.message}</span>

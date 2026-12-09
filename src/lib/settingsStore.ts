@@ -1,3 +1,11 @@
+import { isValidCssColor } from '@/lib/theme/colorUtils'
+import { legacyEditorFontToFontId } from '@/lib/theme/fonts'
+import {
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+} from '@/lib/theme/presets'
+import type { ThemeQuickOptions } from '@/lib/theme/types'
+
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type EditorFont = 'sans' | 'serif' | 'mono'
 export type EditorDensity = 'compact' | 'comfortable' | 'large'
@@ -129,7 +137,18 @@ export interface AppSettings {
   }
   appearance: {
     theme: ThemeMode
+    lightThemeId: string
+    darkThemeId: string
     font: EditorFont
+    uiFont: string
+    editorFont: string
+    monoFont: string
+    allowOnlineFonts: boolean
+    baseFontSizePx: number | null
+    lineHeight: number | null
+    editorMaxWidthPx: number
+    snippetsSafeMode: boolean
+    themeOptionsById: Record<string, ThemeQuickOptions>
     density: EditorDensity
     indentWidth: OutlinerIndent
     bulletDots: BulletDotsMode
@@ -151,7 +170,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   appearance: {
     theme: 'dark',
+    lightThemeId: DEFAULT_LIGHT_THEME_ID,
+    darkThemeId: DEFAULT_DARK_THEME_ID,
     font: 'sans',
+    uiFont: 'system-sans',
+    editorFont: 'system-sans',
+    monoFont: 'system-mono',
+    allowOnlineFonts: false,
+    baseFontSizePx: null,
+    lineHeight: null,
+    editorMaxWidthPx: 768,
+    snippetsSafeMode: false,
+    themeOptionsById: {},
     density: 'comfortable',
     indentWidth: 'standard',
     bulletDots: 'nested',
@@ -328,6 +358,94 @@ export function inspectCustomWeights(raw: string): {
   return { empty: false, valid: true, count: parsed.length, label: ver }
 }
 
+function normalizeThemeMode(value: unknown): ThemeMode {
+  if (value === 'dark' || value === 'light' || value === 'system') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.theme
+}
+
+function normalizeEditorFont(value: unknown): EditorFont {
+  if (value === 'sans' || value === 'serif' || value === 'mono') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.font
+}
+
+function normalizeEditorDensity(value: unknown): EditorDensity {
+  if (value === 'compact' || value === 'comfortable' || value === 'large') {
+    return value
+  }
+  return DEFAULT_SETTINGS.appearance.density
+}
+
+function normalizeFontId(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && value.trim()) {
+    return value.trim().slice(0, 120)
+  }
+  return fallback
+}
+
+function normalizeBaseFontSizePx(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(12, Math.min(22, Math.round(value)))
+  }
+  return null
+}
+
+function normalizeLineHeight(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(1.2, Math.min(2.2, Number(value.toFixed(2))))
+  }
+  return null
+}
+
+function normalizeEditorMaxWidthPx(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_SETTINGS.appearance.editorMaxWidthPx
+  }
+  if (value === 0) return 0
+  return Math.max(520, Math.min(1400, Math.round(value)))
+}
+
+function normalizeThemeOptionsById(
+  value: unknown,
+): Record<string, ThemeQuickOptions> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {}
+  }
+  const out: Record<string, ThemeQuickOptions> = {}
+  for (const [id, raw] of Object.entries(value)) {
+    if (!id.trim() || typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      continue
+    }
+    const obj = raw as Record<string, unknown>
+    const entry: ThemeQuickOptions = {}
+    if (typeof obj.accentColor === 'string' && isValidCssColor(obj.accentColor)) {
+      entry.accentColor = obj.accentColor.trim()
+    }
+    if (
+      typeof obj.radius === 'string' &&
+      /^\d+(?:\.\d+)?(?:px|rem|em)?$/i.test(obj.radius.trim())
+    ) {
+      entry.radius = obj.radius.trim()
+    }
+    if (
+      obj.sidebarStyle === 'default' ||
+      obj.sidebarStyle === 'flat' ||
+      obj.sidebarStyle === 'tinted'
+    ) {
+      entry.sidebarStyle = obj.sidebarStyle
+    }
+    if (Object.keys(entry).length > 0) {
+      out[id] = entry
+    }
+  }
+  return out
+}
+
 function normalizeOutlinerIndent(value: unknown): OutlinerIndent {
   if (value === 'compact' || value === 'standard' || value === 'wide') {
     return value
@@ -379,15 +497,50 @@ export function loadAppSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return DEFAULT_SETTINGS
     const parsed = JSON.parse(raw) as Partial<AppSettings>
+    const rawApp = parsed.appearance as Partial<AppSettings['appearance']> | undefined
+    const legacyFont = normalizeEditorFont(rawApp?.font)
+    const resolvedEditorFont =
+      typeof rawApp?.editorFont === 'string' && rawApp.editorFont.trim()
+        ? rawApp.editorFont.trim().slice(0, 120)
+        : rawApp?.font !== undefined
+          ? legacyEditorFontToFontId(legacyFont)
+          : DEFAULT_SETTINGS.appearance.editorFont
+
     return {
       profile: { ...DEFAULT_SETTINGS.profile, ...parsed.profile },
       appearance: {
         ...DEFAULT_SETTINGS.appearance,
-        ...parsed.appearance,
-        indentWidth: normalizeOutlinerIndent(parsed.appearance?.indentWidth),
-        bulletDots: normalizeBulletDots(parsed.appearance?.bulletDots),
+        ...rawApp,
+        theme: normalizeThemeMode(rawApp?.theme),
+        lightThemeId: normalizeFontId(
+          rawApp?.lightThemeId,
+          DEFAULT_SETTINGS.appearance.lightThemeId,
+        ),
+        darkThemeId: normalizeFontId(
+          rawApp?.darkThemeId,
+          DEFAULT_SETTINGS.appearance.darkThemeId,
+        ),
+        font: legacyFont,
+        uiFont: normalizeFontId(
+          rawApp?.uiFont,
+          DEFAULT_SETTINGS.appearance.uiFont,
+        ),
+        editorFont: resolvedEditorFont,
+        monoFont: normalizeFontId(
+          rawApp?.monoFont,
+          DEFAULT_SETTINGS.appearance.monoFont,
+        ),
+        allowOnlineFonts: Boolean(rawApp?.allowOnlineFonts),
+        baseFontSizePx: normalizeBaseFontSizePx(rawApp?.baseFontSizePx),
+        lineHeight: normalizeLineHeight(rawApp?.lineHeight),
+        editorMaxWidthPx: normalizeEditorMaxWidthPx(rawApp?.editorMaxWidthPx),
+        snippetsSafeMode: Boolean(rawApp?.snippetsSafeMode),
+        themeOptionsById: normalizeThemeOptionsById(rawApp?.themeOptionsById),
+        density: normalizeEditorDensity(rawApp?.density),
+        indentWidth: normalizeOutlinerIndent(rawApp?.indentWidth),
+        bulletDots: normalizeBulletDots(rawApp?.bulletDots),
         insertToolbarMode: normalizeInsertToolbarMode(
-          parsed.appearance?.insertToolbarMode,
+          rawApp?.insertToolbarMode,
         ),
       },
       scheduler: {

@@ -260,9 +260,9 @@ export function FlashcardsHome({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {!settings.stats.trackingEnabled && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+              <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <PauseCircle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <PauseCircle className="size-4 text-warning shrink-0" />
                   <span className="truncate text-muted-foreground">
                     Study statistics tracking is paused. Reviews still update FSRS scheduling.
                   </span>
@@ -351,7 +351,7 @@ export function FlashcardsHome({
                         className={cn(
                           'size-3.5',
                           stats.streakDays > 0
-                            ? 'text-amber-500'
+                            ? 'text-warning'
                             : 'text-muted-foreground/60',
                         )}
                       />
@@ -562,7 +562,7 @@ export function FlashcardsHome({
                   <div className="h-2 w-full rounded-full bg-muted overflow-hidden flex">
                     {stats.matureCount > 0 && (
                       <div
-                        className="h-full bg-emerald-500/80"
+                        className="h-full bg-success/80"
                         style={{
                           width: `${(stats.matureCount / unsuspendedTotal) * 100}%`,
                         }}
@@ -570,7 +570,7 @@ export function FlashcardsHome({
                     )}
                     {stats.learningCount > 0 && (
                       <div
-                        className="h-full bg-amber-500/75"
+                        className="h-full bg-warning/80"
                         style={{
                           width: `${(stats.learningCount / unsuspendedTotal) * 100}%`,
                         }}
@@ -588,11 +588,11 @@ export function FlashcardsHome({
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-emerald-500/80" />
+                      <span className="size-2 rounded-full bg-success/80" />
                       Mature {stats.matureCount}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-amber-500/75" />
+                      <span className="size-2 rounded-full bg-warning/80" />
                       Learning {stats.learningCount}
                     </span>
                     <span className="inline-flex items-center gap-1.5">

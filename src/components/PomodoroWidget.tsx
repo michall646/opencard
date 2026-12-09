@@ -79,9 +79,9 @@ export function PomodoroWidget({
               'size-1.5 rounded-full',
               phase === 'focus'
                 ? running
-                  ? 'bg-emerald-500 animate-pulse'
+                  ? 'bg-success animate-pulse'
                   : 'bg-primary'
-                : 'bg-amber-500',
+                : 'bg-warning',
             )}
           />
           <Timer className="size-3.5 text-muted-foreground hidden sm:inline" />

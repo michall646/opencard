@@ -9,6 +9,7 @@ import {
   Hash,
   Layers,
   Moon,
+  Palette,
   Plus,
   Search,
   Settings,
@@ -23,6 +24,7 @@ import {
   createRem,
   getOrCreateDailyNote,
 } from '@/db/remRepository'
+import type { ThemeDefinition } from '@/lib/theme/types'
 import type { Card, Rem } from '@/types/domain'
 
 interface CommandPaletteProps {
@@ -33,6 +35,9 @@ interface CommandPaletteProps {
   initialQuery?: string
   dark: boolean
   onToggleTheme: () => void
+  themes?: ThemeDefinition[]
+  activeThemeId?: string
+  onSelectTheme?: (theme: ThemeDefinition) => void
   onSelectRem: (id: string) => void
   onOpenFlashcards?: () => void
   onOpenExams?: () => void
@@ -59,6 +64,9 @@ function CommandPaletteDialog({
   initialQuery = '',
   dark,
   onToggleTheme,
+  themes = [],
+  activeThemeId,
+  onSelectTheme,
   onSelectRem,
   onOpenFlashcards,
   onOpenExams,
@@ -318,6 +326,20 @@ function CommandPaletteDialog({
             a.keywords.includes(q),
         )
 
+    const matchedThemes =
+      !isTagQuery && onSelectTheme && themes.length > 0
+        ? themes
+            .filter(
+              (th) =>
+                !q ||
+                th.name.toLowerCase().includes(q) ||
+                (th.description?.toLowerCase().includes(q) ?? false) ||
+                th.colorScheme.includes(q) ||
+                'theme'.includes(q),
+            )
+            .slice(0, q ? 16 : 6)
+        : []
+
     const matchedTags = tagEntries
       .filter((entry) => !tagQuery || entry.tag.includes(tagQuery))
       .slice(0, q ? 15 : 8)
@@ -357,16 +379,18 @@ function CommandPaletteDialog({
     return {
       studyTagMatch,
       matchedActions,
+      matchedThemes,
       matchedTags,
       matchedDocs,
       matchedBullets,
       totalMatchedBullets: allMatchedBullets.length,
     }
-  }, [query, quickActions, tagEntries, documents, bullets, onStudyTag])
+  }, [query, quickActions, themes, onSelectTheme, tagEntries, documents, bullets, onStudyTag])
 
   const hasNoResults =
     !filtered.studyTagMatch &&
     filtered.matchedActions.length === 0 &&
+    filtered.matchedThemes.length === 0 &&
     filtered.matchedTags.length === 0 &&
     filtered.matchedDocs.length === 0 &&
     filtered.matchedBullets.length === 0
@@ -441,6 +465,46 @@ function CommandPaletteDialog({
                     <span>{action.label}</span>
                   </Command.Item>
                 ))}
+              </Command.Group>
+            )}
+
+            {filtered.matchedThemes.length > 0 && onSelectTheme && (
+              <Command.Group
+                heading="Themes"
+                className="text-[11px] font-medium text-muted-foreground px-1"
+              >
+                {filtered.matchedThemes.map((th) => {
+                  const isActive = th.id === activeThemeId
+                  return (
+                    <Command.Item
+                      key={`theme-${th.id}`}
+                      value={`theme-${th.id}`}
+                      onSelect={() => {
+                        onSelectTheme(th)
+                        onOpenChange(false)
+                      }}
+                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Palette className="size-3.5 text-muted-foreground shrink-0" />
+                        <span className="flex items-center gap-0.5 shrink-0">
+                          <span
+                            className="size-2.5 rounded-full border border-border/60"
+                            style={{ backgroundColor: th.colors.background }}
+                          />
+                          <span
+                            className="size-2.5 rounded-full border border-border/60"
+                            style={{ backgroundColor: th.colors.primary }}
+                          />
+                        </span>
+                        <span className="truncate">{th.name}</span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground shrink-0 capitalize">
+                        {isActive ? 'Active' : th.colorScheme}
+                      </span>
+                    </Command.Item>
+                  )
+                })}
               </Command.Group>
             )}
 

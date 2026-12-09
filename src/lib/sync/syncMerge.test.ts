@@ -8,6 +8,8 @@ import {
   mergeSnapshots,
   shouldAcceptRemoteRecord,
 } from '@/lib/sync/syncMerge'
+import { getBuiltinTheme } from '@/lib/theme/presets'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import type { WorkspaceDelta, WorkspaceSnapshot } from '@/lib/sync/types'
 import type { Rem } from '@/types/domain'
 
@@ -219,5 +221,74 @@ describe('syncMerge', () => {
     const diff = buildDeltaFromSnapshots(next, base, 'phone', 'd-diff')
     expect(isDeltaEmpty(diff)).toBe(false)
     expect(diff.rems.map((r) => r.id)).toEqual(['r2'])
+  })
+
+  it('merges customThemes and cssSnippets via HLC + tombstones and updates snapshot hash', () => {
+    const baseTheme: CustomThemeRecord = {
+      ...getBuiltinTheme('nord-dark')!,
+      id: 't1',
+      name: 'Nord Old',
+      builtIn: false,
+      createdAt: 1,
+      updatedHlc: '000000010-aaaa',
+      deletedAt: null,
+    }
+    const newerTheme: CustomThemeRecord = {
+      ...baseTheme,
+      name: 'Nord New',
+      updatedHlc: '000000020-bbbb',
+    }
+    const snippet: CssSnippetRecord = {
+      id: 's1',
+      name: 'Snippet 1',
+      css: 'body {}',
+      enabled: true,
+      order: 0,
+      createdAt: 1,
+      updatedHlc: '000000015-aaaa',
+      deletedAt: null,
+    }
+
+    const local: WorkspaceSnapshot = {
+      app: 'openCard',
+      version: 1,
+      updatedAt: 100,
+      deviceId: 'laptop',
+      rems: [],
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+      customThemes: [baseTheme],
+      cssSnippets: [snippet],
+    }
+
+    const remote: WorkspaceSnapshot = {
+      app: 'openCard',
+      version: 1,
+      updatedAt: 200,
+      deviceId: 'phone',
+      rems: [],
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+      customThemes: [newerTheme],
+      cssSnippets: [{ ...snippet, updatedHlc: '000000030-bbbb', deletedAt: 500 }],
+    }
+
+    const merged = mergeSnapshots(local, remote)
+    expect(merged.customThemes?.[0]?.name).toBe('Nord New')
+    expect(merged.cssSnippets?.[0]?.deletedAt).toBe(500)
+    expect(hashSnapshot(local)).not.toBe(hashSnapshot(merged))
+
+    const delta = buildDeltaFromSnapshots(remote, local, 'phone', 'd1')
+    expect(isDeltaEmpty(delta)).toBe(false)
+    expect(delta.customThemes).toHaveLength(1)
+    expect(delta.cssSnippets).toHaveLength(1)
+
+    const applied = applyDeltaToSnapshot(local, delta)
+    expect(applied.customThemes?.[0]?.name).toBe('Nord New')
+    expect(applied.cssSnippets?.[0]?.deletedAt).toBe(500)
   })
 })

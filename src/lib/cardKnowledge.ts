@@ -49,23 +49,23 @@ export function getCardKnowledge(
   ) {
     level = 1
     label = 'Learning'
-    segmentClass = 'bg-amber-500'
-    labelClass = 'text-amber-600 dark:text-amber-400'
+    segmentClass = 'bg-warning'
+    labelClass = 'text-warning'
   } else if (card.stability < 14) {
     level = 2
     label = 'Familiar'
-    segmentClass = 'bg-sky-500'
-    labelClass = 'text-sky-600 dark:text-sky-400'
+    segmentClass = 'bg-info'
+    labelClass = 'text-info'
   } else if (card.stability < 45) {
     level = 3
     label = 'Strong'
-    segmentClass = 'bg-emerald-500'
-    labelClass = 'text-emerald-600 dark:text-emerald-400'
+    segmentClass = 'bg-success'
+    labelClass = 'text-success'
   } else {
     level = 4
     label = 'Mastered'
-    segmentClass = 'bg-emerald-500'
-    labelClass = 'text-emerald-600 dark:text-emerald-400'
+    segmentClass = 'bg-success'
+    labelClass = 'text-success'
   }
 
   const tooltip =

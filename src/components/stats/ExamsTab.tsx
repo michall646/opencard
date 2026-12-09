@@ -412,7 +412,7 @@ export function ExamsTab({
                                 : meta.tone === 'urgent'
                                   ? 'bg-destructive'
                                   : meta.tone === 'active'
-                                    ? 'bg-amber-500'
+                                    ? 'bg-warning'
                                     : 'bg-muted-foreground/50',
                             )}
                           />
@@ -466,7 +466,7 @@ export function ExamsTab({
                           meta.tone === 'urgent'
                             ? 'bg-destructive'
                             : meta.tone === 'active'
-                              ? 'bg-amber-500'
+                              ? 'bg-warning'
                               : 'bg-muted-foreground/50',
                         )}
                       />
@@ -483,7 +483,7 @@ export function ExamsTab({
 
                     <div className="flex items-center gap-2 shrink-0 text-xs tabular-nums">
                       {plan.scopeRemIds.length === 0 && (
-                        <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                        <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning">
                           Needs scope
                         </span>
                       )}
@@ -498,7 +498,7 @@ export function ExamsTab({
                           meta.tone === 'urgent'
                             ? 'text-destructive font-medium'
                             : meta.tone === 'active'
-                              ? 'text-amber-600 dark:text-amber-400 font-medium'
+                              ? 'text-warning font-medium'
                               : 'text-muted-foreground',
                         )}
                       >
@@ -665,7 +665,7 @@ export function ExamsTab({
                       selectedStats.statusMeta.tone === 'urgent'
                         ? 'text-destructive font-medium'
                         : selectedStats.statusMeta.tone === 'active'
-                          ? 'text-amber-600 dark:text-amber-400 font-medium'
+                          ? 'text-warning font-medium'
                           : '',
                     )}
                   >
@@ -804,7 +804,7 @@ export function ExamsTab({
                 Included Notes
               </div>
               {selectedPlan.scopeRemIds.length === 0 ? (
-                <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
+                <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-warning">
                   <span>
                     No folder or document assigned. Assign a scope to activate
                     exam pacing.

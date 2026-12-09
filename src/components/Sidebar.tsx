@@ -458,7 +458,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-64 flex-col border-r bg-card/50">
+    <aside className="flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="flex items-center gap-2 font-semibold text-sm tracking-tight">
           <Layers className="size-4" />

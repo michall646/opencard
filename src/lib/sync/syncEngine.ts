@@ -24,6 +24,14 @@ import type {
   WorkspaceDelta,
   WorkspaceSnapshot,
 } from '@/lib/sync/types'
+import {
+  loadAllCssSnippetRecords,
+  loadAllCustomThemeRecords,
+  notifyThemeStoreChange,
+  writeCssSnippetRecordsRaw,
+  writeCustomThemeRecordsRaw,
+} from '@/lib/theme/themeStore'
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import { newId, nextHlc } from '@/lib/tree'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
@@ -52,6 +60,8 @@ export async function exportLocalSnapshot(
   const mediaAssets = opts.includeMedia
     ? await exportReferencedMediaAssets(rems, cards)
     : undefined
+  const customThemes = loadAllCustomThemeRecords()
+  const cssSnippets = loadAllCssSnippetRecords()
 
   return {
     app: 'openCard',
@@ -64,6 +74,8 @@ export async function exportLocalSnapshot(
     examPlans,
     pomoLogs,
     ...(mediaAssets && mediaAssets.length > 0 ? { mediaAssets } : {}),
+    ...(customThemes.length > 0 ? { customThemes } : {}),
+    ...(cssSnippets.length > 0 ? { cssSnippets } : {}),
   }
 }
 
@@ -89,6 +101,15 @@ export async function writeMergedSnapshotToDb(
       },
     )
   })
+  if (snapshot.customThemes || snapshot.cssSnippets) {
+    if (snapshot.customThemes) {
+      writeCustomThemeRecordsRaw(snapshot.customThemes)
+    }
+    if (snapshot.cssSnippets) {
+      writeCssSnippetRecordsRaw(snapshot.cssSnippets)
+    }
+    notifyThemeStoreChange()
+  }
   if (snapshot.mediaAssets && snapshot.mediaAssets.length > 0) {
     await importSerializedMediaAssets(snapshot.mediaAssets)
   }
@@ -110,6 +131,8 @@ export async function readOutboxDelta(): Promise<{
   const deletedExamPlanIds: string[] = []
   const deletedReviewLogIds: string[] = []
   const deletedPomoLogIds: string[] = []
+  const customThemeIds: string[] = []
+  const cssSnippetIds: string[] = []
 
   for (const item of items) {
     switch (item.entity) {
@@ -140,6 +163,12 @@ export async function readOutboxDelta(): Promise<{
           pomoLogIds.push(item.recordId)
         }
         break
+      case 'custom_themes':
+        if (item.operation === 'upsert') customThemeIds.push(item.recordId)
+        break
+      case 'css_snippets':
+        if (item.operation === 'upsert') cssSnippetIds.push(item.recordId)
+        break
       default:
         break
     }
@@ -163,6 +192,17 @@ export async function readOutboxDelta(): Promise<{
       : Promise.resolve<Array<PomodoroLog | undefined>>([]),
   ])
 
+  const customThemeSet = new Set(customThemeIds)
+  const cssSnippetSet = new Set(cssSnippetIds)
+  const deltaCustomThemes: CustomThemeRecord[] =
+    customThemeSet.size > 0
+      ? loadAllCustomThemeRecords().filter((t) => customThemeSet.has(t.id))
+      : []
+  const deltaCssSnippets: CssSnippetRecord[] =
+    cssSnippetSet.size > 0
+      ? loadAllCssSnippetRecords().filter((s) => cssSnippetSet.has(s.id))
+      : []
+
   const deviceId = getDeviceId()
   const delta: WorkspaceDelta = {
     app: 'openCard',
@@ -179,6 +219,8 @@ export async function readOutboxDelta(): Promise<{
     ...(deletedExamPlanIds.length > 0 ? { deletedExamPlanIds } : {}),
     ...(deletedReviewLogIds.length > 0 ? { deletedReviewLogIds } : {}),
     ...(deletedPomoLogIds.length > 0 ? { deletedPomoLogIds } : {}),
+    ...(deltaCustomThemes.length > 0 ? { customThemes: deltaCustomThemes } : {}),
+    ...(deltaCssSnippets.length > 0 ? { cssSnippets: deltaCssSnippets } : {}),
   }
 
   return {
@@ -300,6 +342,16 @@ export async function applyRemoteChangesToDb(params: {
     )
   })
 
+  if (pulled && (finalSnapshot.customThemes || finalSnapshot.cssSnippets)) {
+    if (finalSnapshot.customThemes) {
+      writeCustomThemeRecordsRaw(finalSnapshot.customThemes)
+    }
+    if (finalSnapshot.cssSnippets) {
+      writeCssSnippetRecordsRaw(finalSnapshot.cssSnippets)
+    }
+    notifyThemeStoreChange()
+  }
+
   if (params.baseSnapshot?.mediaAssets?.length) {
     await importSerializedMediaAssets(params.baseSnapshot.mediaAssets)
   }
@@ -411,6 +463,12 @@ export async function mergeIncomingSnapshotJson(
     pomoLogs: Array.isArray(parsed.pomoLogs) ? parsed.pomoLogs : [],
     ...(Array.isArray(parsed.mediaAssets)
       ? { mediaAssets: parsed.mediaAssets }
+      : {}),
+    ...(Array.isArray(parsed.customThemes)
+      ? { customThemes: parsed.customThemes }
+      : {}),
+    ...(Array.isArray(parsed.cssSnippets)
+      ? { cssSnippets: parsed.cssSnippets }
       : {}),
   }
 

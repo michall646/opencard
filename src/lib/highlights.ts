@@ -12,50 +12,44 @@ export const HIGHLIGHT_COLORS: ReadonlyArray<HighlightColorConfig> = [
   {
     id: 'yellow',
     label: 'Yellow',
-    swatchClass: 'bg-amber-400',
-    inlineClass:
-      'bg-amber-300/45 text-amber-950 dark:bg-amber-400/25 dark:text-amber-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-amber-400/12 dark:bg-amber-400/10',
+    swatchClass: 'hl-swatch-yellow',
+    inlineClass: 'hl-inline-yellow',
+    bulletClass: 'hl-bullet-yellow',
   },
   {
     id: 'red',
     label: 'Red',
-    swatchClass: 'bg-rose-400',
-    inlineClass:
-      'bg-rose-300/45 text-rose-950 dark:bg-rose-500/25 dark:text-rose-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-rose-500/10 dark:bg-rose-500/10',
+    swatchClass: 'hl-swatch-red',
+    inlineClass: 'hl-inline-red',
+    bulletClass: 'hl-bullet-red',
   },
   {
     id: 'green',
     label: 'Green',
-    swatchClass: 'bg-emerald-400',
-    inlineClass:
-      'bg-emerald-300/45 text-emerald-950 dark:bg-emerald-500/25 dark:text-emerald-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-emerald-500/10 dark:bg-emerald-500/10',
+    swatchClass: 'hl-swatch-green',
+    inlineClass: 'hl-inline-green',
+    bulletClass: 'hl-bullet-green',
   },
   {
     id: 'blue',
     label: 'Blue',
-    swatchClass: 'bg-sky-400',
-    inlineClass:
-      'bg-sky-300/45 text-sky-950 dark:bg-sky-500/25 dark:text-sky-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-sky-500/10 dark:bg-sky-500/10',
+    swatchClass: 'hl-swatch-blue',
+    inlineClass: 'hl-inline-blue',
+    bulletClass: 'hl-bullet-blue',
   },
   {
     id: 'purple',
     label: 'Purple',
-    swatchClass: 'bg-violet-400',
-    inlineClass:
-      'bg-violet-300/45 text-violet-950 dark:bg-violet-500/25 dark:text-violet-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-violet-500/10 dark:bg-violet-500/10',
+    swatchClass: 'hl-swatch-purple',
+    inlineClass: 'hl-inline-purple',
+    bulletClass: 'hl-bullet-purple',
   },
   {
     id: 'orange',
     label: 'Orange',
-    swatchClass: 'bg-orange-400',
-    inlineClass:
-      'bg-orange-300/45 text-orange-950 dark:bg-orange-500/25 dark:text-orange-200 rounded px-1 py-0.5 box-decoration-clone',
-    bulletClass: 'bg-orange-500/10 dark:bg-orange-500/10',
+    swatchClass: 'hl-swatch-orange',
+    inlineClass: 'hl-inline-orange',
+    bulletClass: 'hl-bullet-orange',
   },
 ]
 

@@ -97,37 +97,37 @@ export function SyncStatusBadge({
         'h-8 gap-1.5 text-xs',
         status === 'error' && 'border-destructive/40 text-destructive',
         (status === 'pending' || status === 'unlinked') &&
-          'border-amber-500/40',
+          'border-warning/40',
       )}
       title={tooltip}
       aria-label={`${label} — ${tooltip}`}
       onClick={onClick}
     >
       {status === 'syncing' ? (
-        <RefreshCw className="size-3.5 animate-spin text-sky-500" />
+        <RefreshCw className="size-3.5 animate-spin text-info" />
       ) : status === 'error' ? (
         <CloudAlert className="size-3.5 text-destructive" />
       ) : status === 'unlinked' ? (
-        <Link2Off className="size-3.5 text-amber-500" />
+        <Link2Off className="size-3.5 text-warning" />
       ) : status === 'offline' ? (
         <span className="relative inline-flex items-center">
           <CloudOff
             className={cn(
               'size-3.5',
-              hasPendingChanges ? 'text-amber-500' : 'text-muted-foreground',
+              hasPendingChanges ? 'text-warning' : 'text-muted-foreground',
             )}
           />
           {hasPendingChanges && (
-            <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-amber-500" />
+            <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning" />
           )}
         </span>
       ) : status === 'pending' ? (
         <span className="relative inline-flex items-center">
-          <CloudUpload className="size-3.5 text-amber-500" />
-          <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-amber-500 animate-pulse" />
+          <CloudUpload className="size-3.5 text-warning" />
+          <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning animate-pulse" />
         </span>
       ) : status === 'synced' ? (
-        <Cloud className="size-3.5 text-emerald-500" />
+        <Cloud className="size-3.5 text-success" />
       ) : (
         <Cloud className="size-3.5 text-muted-foreground" />
       )}

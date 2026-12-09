@@ -150,12 +150,12 @@ function formatRetentionDelta(
   if (diff >= 0) {
     return {
       text: `+${diff}% vs ${target}% target`,
-      tone: 'text-emerald-600 dark:text-emerald-400',
+      tone: 'text-success',
     }
   }
   return {
     text: `${diff}% vs ${target}% target`,
-    tone: 'text-amber-600 dark:text-amber-400',
+    tone: 'text-warning',
   }
 }
 
@@ -369,9 +369,9 @@ export function StatisticsTab({
     <div className="space-y-5">
       {/* Privacy Paused Banner */}
       {!trackingEnabled && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <PauseCircle className="size-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <PauseCircle className="size-4 text-warning shrink-0 mt-0.5" />
             <div className="space-y-0.5 text-xs">
               <div className="font-medium text-foreground">
                 Study statistics & activity tracking is paused
@@ -477,7 +477,7 @@ export function StatisticsTab({
               </div>
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  className="h-full rounded-full bg-success transition-all"
                   style={{
                     width: `${Math.min(100, Math.round((stats.summary.todayCards / dailyCardGoal) * 100))}%`,
                   }}
@@ -522,7 +522,7 @@ export function StatisticsTab({
                     className={cn(
                       'size-4',
                       stats.summary.currentStreakDays > 0
-                        ? 'text-amber-500'
+                        ? 'text-warning'
                         : 'text-muted-foreground/50',
                     )}
                   />
@@ -948,7 +948,7 @@ export function StatisticsTab({
         {stats.globalHardestCards.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs font-semibold flex items-center gap-1.5">
-              <AlertTriangle className="size-3.5 text-amber-500" />
+              <AlertTriangle className="size-3.5 text-warning" />
               <span>Hardest Cards in Scope (Top {stats.globalHardestCards.length})</span>
             </h3>
             <div className="rounded-xl border divide-y bg-background/50 overflow-hidden">
@@ -966,7 +966,7 @@ export function StatisticsTab({
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-[11px] text-muted-foreground tabular-nums">
-                    <span className="text-rose-600 dark:text-rose-400 font-medium">
+                    <span className="text-destructive font-medium">
                       {card.lapses} {card.lapses === 1 ? 'lapse' : 'lapses'}
                     </span>
                     <span>{card.reps} reps</span>

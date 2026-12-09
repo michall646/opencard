@@ -93,4 +93,40 @@ describe('ImageOcclusionCanvas', () => {
       root.unmount()
     })
   })
+
+  it('syncs revealed mask and label colors to accentColor and defaults to emerald', async () => {
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ImageOcclusionCanvas
+          occlusion={baseOcclusion}
+          revealed={true}
+          accentColor="indigo"
+        />,
+      )
+    })
+
+    const revealedIndigo = container.querySelector('[data-occlusion-mask="m1"]') as HTMLElement
+    expect(revealedIndigo.getAttribute('data-accent-color')).toBe('indigo')
+    expect(revealedIndigo.className).toContain('border-indigo-500')
+    expect(revealedIndigo.querySelector('span')?.className).toContain('bg-indigo-600/90')
+
+    await act(async () => {
+      root.render(
+        <ImageOcclusionCanvas
+          occlusion={baseOcclusion}
+          revealed={true}
+          accentColor={null}
+        />,
+      )
+    })
+
+    const revealedDefault = container.querySelector('[data-occlusion-mask="m1"]') as HTMLElement
+    expect(revealedDefault.getAttribute('data-accent-color')).toBeNull()
+    expect(revealedDefault.className).toContain('border-emerald-500')
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
 })

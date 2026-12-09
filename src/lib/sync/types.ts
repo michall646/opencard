@@ -1,3 +1,4 @@
+import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import type {
   Card,
   ExamPlan,
@@ -18,6 +19,8 @@ export interface WorkspaceSnapshot {
   examPlans: ExamPlan[]
   pomoLogs: PomodoroLog[]
   mediaAssets?: SerializedMediaAsset[]
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
 }
 
 export interface WorkspaceDelta {
@@ -35,6 +38,8 @@ export interface WorkspaceDelta {
   deletedExamPlanIds?: string[]
   deletedReviewLogIds?: string[]
   deletedPomoLogIds?: string[]
+  customThemes?: CustomThemeRecord[]
+  cssSnippets?: CssSnippetRecord[]
 }
 
 export interface OutboxEntryRef {
