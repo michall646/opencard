@@ -38,7 +38,7 @@ import { getHighlightConfig } from '@/lib/highlights'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
-import type { BulletDotsMode } from '@/lib/settingsStore'
+import type { BulletDotsMode, InsertToolbarMode } from '@/lib/settingsStore'
 import {
   createDefaultTable,
   parseDelimitedTable,
@@ -64,6 +64,7 @@ interface NotionDocumentEditorProps {
   allRems: Rem[]
   cardsByRem: Map<string, Card[]>
   bulletDots?: BulletDotsMode
+  insertToolbarMode?: InsertToolbarMode
   toolbarPortalTarget?: HTMLElement | null
   onZoomRem: (id: string) => void
   onOpenReference: (title: string) => void
@@ -138,6 +139,7 @@ export function NotionDocumentEditor({
   allRems,
   cardsByRem,
   bulletDots = 'nested',
+  insertToolbarMode = 'focused',
   toolbarPortalTarget,
   onZoomRem,
   onOpenReference,
@@ -1177,6 +1179,7 @@ export function NotionDocumentEditor({
       {editor && (
         <BottomInsertToolbar
           editor={editor}
+          mode={insertToolbarMode}
           onExecuteCommand={(id) => executeEditorCommand(id)}
           aiConfigured={aiConfigured}
           hasAiCardGenerator={Boolean(onOpenAiCardGenerator)}

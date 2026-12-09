@@ -614,4 +614,69 @@ describe('settings, i18n & precision scheduler', () => {
       }
     }
   })
+
+  it('defaults insertToolbarMode to focused, validates legacy/invalid values, and persists all modes', () => {
+    const originalStorage = (globalThis as { localStorage?: Storage })
+      .localStorage
+    const store = new Map<string, string>()
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      },
+      key: () => null,
+      length: 0,
+    } as Storage
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: mockStorage,
+      configurable: true,
+    })
+
+    try {
+      expect(DEFAULT_SETTINGS.appearance.insertToolbarMode).toBe('focused')
+
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: { theme: 'dark', font: 'sans', density: 'comfortable' },
+        }),
+      )
+      expect(loadAppSettings().appearance.insertToolbarMode).toBe('focused')
+
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({
+          appearance: { insertToolbarMode: 'hover_only' },
+        }),
+      )
+      expect(loadAppSettings().appearance.insertToolbarMode).toBe('focused')
+
+      for (const mode of ['focused', 'always', 'off'] as const) {
+        saveAppSettings({
+          ...DEFAULT_SETTINGS,
+          appearance: {
+            ...DEFAULT_SETTINGS.appearance,
+            insertToolbarMode: mode,
+          },
+        })
+        expect(loadAppSettings().appearance.insertToolbarMode).toBe(mode)
+      }
+    } finally {
+      if (originalStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: originalStorage,
+          configurable: true,
+        })
+      }
+    }
+  })
 })
