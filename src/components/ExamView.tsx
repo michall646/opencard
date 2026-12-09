@@ -1280,7 +1280,10 @@ export function ExamView({
 
               <div
                 className={cn(
-                  'text-lg sm:text-xl font-medium leading-relaxed',
+                  'text-lg sm:text-xl leading-relaxed',
+                  currentItemCard?.cardType === 'cloze'
+                    ? 'font-normal'
+                    : 'font-medium',
                   currentItemCard?.cardType !== 'cloze' &&
                     (!currentItemCard ||
                       !isChildCardType(currentItemCard.cardType)) &&

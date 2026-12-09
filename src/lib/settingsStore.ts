@@ -290,7 +290,6 @@ function normalizeOutlinerIndent(value: unknown): OutlinerIndent {
 function normalizeReviewOrder(value: unknown): ReviewOrder {
   if (
     value === 'random' ||
-    value === 'document_order' ||
     value === 'due_oldest' ||
     value === 'shortest_interval'
   ) {

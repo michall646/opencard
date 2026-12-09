@@ -274,7 +274,7 @@ export function RemAppearancePicker({
                 No matching icons
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="max-h-[240px] overflow-y-auto pr-0.5 space-y-2.5">
                 {iconsByCategory.map((group) => (
                   <div key={group.category} className="space-y-1">
                     <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground px-0.5">

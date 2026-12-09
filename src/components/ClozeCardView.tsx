@@ -61,7 +61,7 @@ export function ClozeCardView({
               data-cloze-slot="hidden"
               data-cloze-index={seg.clozeIndex}
               data-cloze-hint={seg.hint ?? undefined}
-              className="inline-flex items-baseline gap-1 rounded-md border border-dashed border-primary/55 bg-primary/10 px-2 py-0.5 mx-0.5 text-[0.88em] font-medium text-primary select-none align-baseline"
+              className="inline-flex items-baseline gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 px-1.5 py-0.5 mx-0.5 text-[0.9em] font-normal text-primary/90 select-none align-baseline"
             >
               {seg.hint ? (
                 <span className="italic">{seg.hint}</span>
@@ -88,7 +88,7 @@ export function ClozeCardView({
             data-cloze-slot="revealed"
             data-cloze-index={seg.clozeIndex}
             title={slotCount > 1 ? `Cloze c${seg.clozeIndex}` : undefined}
-            className="inline rounded-md border border-emerald-500/45 bg-emerald-500/15 dark:bg-emerald-500/20 px-2 py-0.5 mx-0.5 font-semibold text-emerald-700 dark:text-emerald-300 study-cloze-reveal"
+            className="inline rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 px-1.5 py-0.5 mx-0.5 font-normal text-emerald-700 dark:text-emerald-300 study-cloze-reveal"
           >
             <FormattedText
               text={seg.answer}

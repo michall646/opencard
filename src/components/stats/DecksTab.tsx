@@ -6,17 +6,22 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
-  Play,
   Search,
 } from 'lucide-react'
 import { RemIcon } from '@/components/RemIcon'
+import { StudySplitButton } from '@/components/StudySplitButton'
 import { Button } from '@/components/ui/button'
 import type { DeckKnowledgeStat } from '@/lib/detailedStats'
+import type { ReviewOrder } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
 
 export interface DecksTabProps {
   decks: DeckKnowledgeStat[]
-  onStartStudy: (scopeRemId: string | null, cram?: boolean) => void
+  onStartStudy: (
+    scopeRemId: string | null,
+    cram?: boolean,
+    order?: ReviewOrder,
+  ) => void
   onViewDeckStats: (remId: string) => void
   onOpenRem?: (remId: string) => void
 }
@@ -332,20 +337,17 @@ export function DecksTab({
                               </Button>
 
                               {deck.activeCards > 0 && (
-                                <Button
-                                  type="button"
-                                  variant={hasDue ? 'default' : 'ghost'}
-                                  size="sm"
-                                  className={cn(
-                                    'h-7 min-w-[4.75rem] px-2.5 text-xs gap-1 justify-center',
-                                    !hasDue &&
-                                      'text-muted-foreground hover:text-foreground',
-                                  )}
-                                  onClick={() => onStartStudy(deck.remId, !hasDue)}
-                                >
-                                  <Play className="size-3 fill-current" />
-                                  <span>{hasDue ? 'Study' : 'Practice'}</span>
-                                </Button>
+                                <StudySplitButton
+                                  dueCount={deck.dueCount}
+                                  totalCards={deck.activeCards}
+                                  onStudy={(cram, order) =>
+                                    onStartStudy(deck.remId, cram, order)
+                                  }
+                                  label="Study"
+                                  practiceLabel="Practice"
+                                  size="xs"
+                                  icon="play"
+                                />
                               )}
                             </div>
                           </div>

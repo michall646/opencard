@@ -485,7 +485,7 @@ describe('settings, i18n & precision scheduler', () => {
     }
   })
 
-  it('defaults reviewOrder to random and normalizes document_order and invalid values in loadAppSettings', () => {
+  it('defaults reviewOrder to random and normalizes persisted vs invalid/session values in loadAppSettings', () => {
     expect(DEFAULT_SETTINGS.scheduler.reviewOrder).toBe('random')
 
     const originalStorage = (globalThis as { localStorage?: Storage })
@@ -513,7 +513,6 @@ describe('settings, i18n & precision scheduler', () => {
 
     try {
       for (const mode of [
-        'document_order',
         'random',
         'due_oldest',
         'shortest_interval',
@@ -524,6 +523,12 @@ describe('settings, i18n & precision scheduler', () => {
         )
         expect(loadAppSettings().scheduler.reviewOrder).toBe(mode)
       }
+
+      store.set(
+        'opencard-settings-v1',
+        JSON.stringify({ scheduler: { reviewOrder: 'document_order' } }),
+      )
+      expect(loadAppSettings().scheduler.reviewOrder).toBe('random')
 
       store.set(
         'opencard-settings-v1',

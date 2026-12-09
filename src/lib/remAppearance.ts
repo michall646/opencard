@@ -1,34 +1,60 @@
 import {
   Atom,
+  Award,
+  Binary,
+  Bone,
   BookOpen,
   Bookmark,
   Brain,
+  Briefcase,
   Calculator,
   ClipboardList,
   Code2,
   Compass,
   Cpu,
+  Database,
   Dna,
+  FileCode,
   FileText,
   Flame,
   FlaskConical,
+  FolderKanban,
   Globe,
   GraduationCap,
   HeartPulse,
+  Highlighter,
+  History,
+  Hourglass,
+  Key,
   Landmark,
   Languages,
+  Layers,
+  Leaf,
   Library,
   Lightbulb,
+  ListChecks,
   Microscope,
   Music,
   NotebookPen,
+  Orbit,
   Palette,
+  PenTool,
+  Pill,
+  Puzzle,
+  Rocket,
   Scale,
   ScrollText,
+  Shield,
+  Sigma,
   Sparkles,
   Star,
   Stethoscope,
+  StickyNote,
+  Syringe,
   Target,
+  Terminal,
+  TrendingUp,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 import type { RemColor } from '@/types/domain'
@@ -156,6 +182,7 @@ export const REM_ICON_CATEGORIES = [
 export type RemIconCategory = (typeof REM_ICON_CATEGORIES)[number]
 
 export type RemIconId =
+  // Study & Notes (14)
   | 'file-text'
   | 'book-open'
   | 'graduation-cap'
@@ -164,6 +191,13 @@ export type RemIconId =
   | 'clipboard-list'
   | 'library'
   | 'scroll-text'
+  | 'file-code'
+  | 'folder-kanban'
+  | 'pen-tool'
+  | 'highlighter'
+  | 'list-checks'
+  | 'sticky-note'
+  // STEM & Medicine (20)
   | 'brain'
   | 'flask-conical'
   | 'atom'
@@ -174,6 +208,17 @@ export type RemIconId =
   | 'microscope'
   | 'heart-pulse'
   | 'cpu'
+  | 'pill'
+  | 'syringe'
+  | 'bone'
+  | 'leaf'
+  | 'orbit'
+  | 'sigma'
+  | 'terminal'
+  | 'database'
+  | 'binary'
+  | 'zap'
+  // Humanities & General (22)
   | 'globe'
   | 'languages'
   | 'landmark'
@@ -186,6 +231,16 @@ export type RemIconId =
   | 'star'
   | 'sparkles'
   | 'compass'
+  | 'history'
+  | 'hourglass'
+  | 'briefcase'
+  | 'trending-up'
+  | 'award'
+  | 'puzzle'
+  | 'rocket'
+  | 'shield'
+  | 'key'
+  | 'layers'
 
 export interface RemIconOption {
   id: RemIconId
@@ -252,6 +307,48 @@ export const REM_ICON_OPTIONS: RemIconOption[] = [
     category: 'Study & Notes',
     keywords: ['essay', 'paper', 'manuscript', 'document'],
     icon: ScrollText,
+  },
+  {
+    id: 'file-code',
+    label: 'Code Note',
+    category: 'Study & Notes',
+    keywords: ['script', 'snippet', 'dev', 'syntax'],
+    icon: FileCode,
+  },
+  {
+    id: 'folder-kanban',
+    label: 'Project Board',
+    category: 'Study & Notes',
+    keywords: ['kanban', 'sprint', 'study plan', 'modules'],
+    icon: FolderKanban,
+  },
+  {
+    id: 'pen-tool',
+    label: 'Illustration / Notes',
+    category: 'Study & Notes',
+    keywords: ['diagram', 'sketch', 'draw', 'essay'],
+    icon: PenTool,
+  },
+  {
+    id: 'highlighter',
+    label: 'Highlights',
+    category: 'Study & Notes',
+    keywords: ['review', 'key points', 'summary', 'markup'],
+    icon: Highlighter,
+  },
+  {
+    id: 'list-checks',
+    label: 'Exam Checklist',
+    category: 'Study & Notes',
+    keywords: ['rubric', 'verified', 'practice', 'todo'],
+    icon: ListChecks,
+  },
+  {
+    id: 'sticky-note',
+    label: 'Quick Note',
+    category: 'Study & Notes',
+    keywords: ['memo', 'reminder', 'cheat sheet', 'flash'],
+    icon: StickyNote,
   },
 
   // STEM & Medicine
@@ -325,6 +422,76 @@ export const REM_ICON_OPTIONS: RemIconOption[] = [
     keywords: ['architecture', 'electronics', 'computer', 'ai'],
     icon: Cpu,
   },
+  {
+    id: 'pill',
+    label: 'Pharmacology',
+    category: 'STEM & Medicine',
+    keywords: ['drugs', 'medication', 'pharmacy', 'rx'],
+    icon: Pill,
+  },
+  {
+    id: 'syringe',
+    label: 'Immunology / Vaccines',
+    category: 'STEM & Medicine',
+    keywords: ['injection', 'clinical', 'vaccine', 'blood'],
+    icon: Syringe,
+  },
+  {
+    id: 'bone',
+    label: 'Anatomy / MSK',
+    category: 'STEM & Medicine',
+    keywords: ['orthopedics', 'skeleton', 'musculoskeletal', 'joint'],
+    icon: Bone,
+  },
+  {
+    id: 'leaf',
+    label: 'Botany / Ecology',
+    category: 'STEM & Medicine',
+    keywords: ['plants', 'environment', 'photosynthesis', 'nature'],
+    icon: Leaf,
+  },
+  {
+    id: 'orbit',
+    label: 'Astronomy / Mechanics',
+    category: 'STEM & Medicine',
+    keywords: ['space', 'astrophysics', 'planets', 'gravity'],
+    icon: Orbit,
+  },
+  {
+    id: 'sigma',
+    label: 'Statistics / Series',
+    category: 'STEM & Medicine',
+    keywords: ['probability', 'sum', 'calculus', 'proof'],
+    icon: Sigma,
+  },
+  {
+    id: 'terminal',
+    label: 'CLI / Linux',
+    category: 'STEM & Medicine',
+    keywords: ['shell', 'bash', 'systems', 'devops'],
+    icon: Terminal,
+  },
+  {
+    id: 'database',
+    label: 'Databases / SQL',
+    category: 'STEM & Medicine',
+    keywords: ['storage', 'data', 'backend', 'queries'],
+    icon: Database,
+  },
+  {
+    id: 'binary',
+    label: 'Discrete Math / Bits',
+    category: 'STEM & Medicine',
+    keywords: ['logic', 'boolean', 'encoding', 'algorithms'],
+    icon: Binary,
+  },
+  {
+    id: 'zap',
+    label: 'Electromagnetism / Energy',
+    category: 'STEM & Medicine',
+    keywords: ['electricity', 'circuits', 'power', 'action potential'],
+    icon: Zap,
+  },
 
   // Humanities & General
   {
@@ -343,9 +510,9 @@ export const REM_ICON_OPTIONS: RemIconOption[] = [
   },
   {
     id: 'landmark',
-    label: 'History',
+    label: 'Civilization / Civics',
     category: 'Humanities & General',
-    keywords: ['civilization', 'architecture', 'politics', 'economics'],
+    keywords: ['government', 'architecture', 'politics', 'economics'],
     icon: Landmark,
   },
   {
@@ -410,6 +577,76 @@ export const REM_ICON_OPTIONS: RemIconOption[] = [
     category: 'Humanities & General',
     keywords: ['overview', 'navigation', 'index', 'map'],
     icon: Compass,
+  },
+  {
+    id: 'history',
+    label: 'History / Timeline',
+    category: 'Humanities & General',
+    keywords: ['past', 'chronology', 'era', 'events'],
+    icon: History,
+  },
+  {
+    id: 'hourglass',
+    label: 'Deadlines / Pacing',
+    category: 'Humanities & General',
+    keywords: ['time', 'timer', 'schedule', 'countdown'],
+    icon: Hourglass,
+  },
+  {
+    id: 'briefcase',
+    label: 'Business / Finance',
+    category: 'Humanities & General',
+    keywords: ['management', 'career', 'work', 'consulting'],
+    icon: Briefcase,
+  },
+  {
+    id: 'trending-up',
+    label: 'Economics / Growth',
+    category: 'Humanities & General',
+    keywords: ['markets', 'stats', 'analytics', 'progress'],
+    icon: TrendingUp,
+  },
+  {
+    id: 'award',
+    label: 'Honors / Certifications',
+    category: 'Humanities & General',
+    keywords: ['medal', 'prize', 'achievement', 'board exam'],
+    icon: Award,
+  },
+  {
+    id: 'puzzle',
+    label: 'Logic / Case Study',
+    category: 'Humanities & General',
+    keywords: ['problem solving', 'differential', 'riddle', 'strategy'],
+    icon: Puzzle,
+  },
+  {
+    id: 'rocket',
+    label: 'Launch / Quick Start',
+    category: 'Humanities & General',
+    keywords: ['fast', 'startup', 'project', 'boost'],
+    icon: Rocket,
+  },
+  {
+    id: 'shield',
+    label: 'Security / Defense',
+    category: 'Humanities & General',
+    keywords: ['cybersecurity', 'immunity', 'protection', 'privacy'],
+    icon: Shield,
+  },
+  {
+    id: 'key',
+    label: 'Key Concepts',
+    category: 'Humanities & General',
+    keywords: ['unlock', 'password', 'crypto', 'core'],
+    icon: Key,
+  },
+  {
+    id: 'layers',
+    label: 'Architecture / Decks',
+    category: 'Humanities & General',
+    keywords: ['stack', 'structure', 'flashcards', 'modules'],
+    icon: Layers,
   },
 ]
 

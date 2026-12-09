@@ -9,11 +9,11 @@ import {
   Layers,
   LayoutDashboard,
   PauseCircle,
-  Play,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
 import { RemIcon } from '@/components/RemIcon'
+import { StudySplitButton } from '@/components/StudySplitButton'
 import { CardsTab } from '@/components/stats/CardsTab'
 import { DecksTab } from '@/components/stats/DecksTab'
 import { ExamsTab } from '@/components/stats/ExamsTab'
@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { computeDetailedStats } from '@/lib/detailedStats'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { computeFlashcardStats } from '@/lib/flashcardStats'
-import type { AppSettings } from '@/lib/settingsStore'
+import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -52,7 +52,11 @@ export interface FlashcardsHomeProps {
   initialTab?: FlashcardsTab
   activeTab?: FlashcardsTab
   onTabChange?: (tab: FlashcardsTab) => void
-  onStartStudy: (scopeRemId: string | null, cram?: boolean) => void
+  onStartStudy: (
+    scopeRemId: string | null,
+    cram?: boolean,
+    order?: ReviewOrder,
+  ) => void
   onStudyExamPlan: (plan: ExamPlan) => void
   onOpenQuizForScope: (scopeRemIds: string[]) => void
   onStartTeachBack?: (scope: TeachBackScope) => void
@@ -308,26 +312,17 @@ export function FlashcardsHome({
                   )}
                 </div>
 
-                {stats.totalDue > 0 ? (
-                  <Button
+                {stats.totalCards > 0 && (
+                  <StudySplitButton
+                    dueCount={stats.totalDue}
+                    totalCards={stats.totalCards}
+                    onStudy={(cram, order) => onStartStudy(null, cram, order)}
+                    label="Study Now"
+                    practiceLabel="Practice Ahead"
                     size="lg"
-                    className="gap-2 shrink-0 px-6"
-                    onClick={() => onStartStudy(null, false)}
-                  >
-                    <Play className="size-4 fill-current" />
-                    <span>Study Now</span>
-                  </Button>
-                ) : (
-                  stats.totalCards > 0 && (
-                    <Button
-                      variant="outline"
-                      className="gap-2 shrink-0"
-                      onClick={() => onStartStudy(null, true)}
-                    >
-                      <Play className="size-3.5" />
-                      <span>Practice Ahead</span>
-                    </Button>
-                  )
+                    icon="play"
+                    className="shrink-0"
+                  />
                 )}
               </div>
 

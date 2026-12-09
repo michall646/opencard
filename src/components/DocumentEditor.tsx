@@ -27,6 +27,7 @@ import { CardConfigPopover } from '@/components/CardConfigPopover'
 import { ExamIndicator } from '@/components/ExamIndicator'
 import { RemAppearancePicker } from '@/components/RemAppearancePicker'
 import { RemIcon } from '@/components/RemIcon'
+import { StudySplitButton } from '@/components/StudySplitButton'
 import { TutorDrawer, type TutorScopeOption } from '@/components/TutorDrawer'
 import { ImageOcclusionModal } from '@/components/editor/ImageOcclusionModal'
 import { NotionDocumentEditor } from '@/components/editor/NotionDocumentEditor'
@@ -63,7 +64,7 @@ import {
 import { t } from '@/lib/i18n'
 import { findBacklinks } from '@/lib/referenceParser'
 import { getRemColorConfig } from '@/lib/remAppearance'
-import type { AppSettings } from '@/lib/settingsStore'
+import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -89,7 +90,7 @@ interface DocumentEditorProps {
   settings: AppSettings
   activeRemId: string | null
   onSelectRem: (id: string) => void
-  onStudyScope: (remId: string, cram?: boolean) => void
+  onStudyScope: (remId: string, cram?: boolean, order?: ReviewOrder) => void
   onStudyExamPlan: (plan: ExamPlan) => void
   onStartTeachBack?: (scope: TeachBackScope) => void
   onOpenExam: () => void
@@ -1019,39 +1020,24 @@ export function DocumentEditor({
                   <BookOpen className="size-3.5" />
                   <span className="tabular-nums">0 cards</span>
                 </Button>
-              ) : dueCount > 0 ? (
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="gap-1.5"
-                  title={`${dueCount} due out of ${totalCards} active flashcards in this note`}
-                  onClick={() => onStudyScope(activeRem.id, false)}
-                >
-                  <BookOpen className="size-3.5" />
-                  <span>{t(settings.language, 'editor.study')}</span>
-                  <span className="rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums">
-                    <span className="sm:hidden">
-                      {dueCount}/{totalCards}
-                    </span>
-                    <span className="hidden sm:inline">
-                      {dueCount} due · {totalCards}
-                    </span>
-                  </span>
-                </Button>
               ) : (
-                <Button
-                  variant="outline"
+                <StudySplitButton
+                  dueCount={dueCount}
+                  totalCards={totalCards}
+                  onStudy={(cram, order) =>
+                    onStudyScope(activeRem.id, cram, order)
+                  }
+                  label={t(settings.language, 'editor.study')}
+                  practiceLabel="Practice"
                   size="sm"
-                  className="gap-1.5"
-                  title={`All ${totalCards} cards caught up — click to practice ahead`}
-                  onClick={() => onStudyScope(activeRem.id, true)}
-                >
-                  <BookOpen className="size-3.5" />
-                  <span>Practice</span>
-                  <span className="text-[11px] text-muted-foreground tabular-nums">
-                    0 / {totalCards}
-                  </span>
-                </Button>
+                  showCounts
+                  icon="book"
+                  title={
+                    dueCount > 0
+                      ? `${dueCount} due out of ${totalCards} active flashcards in this note`
+                      : `All ${totalCards} cards caught up — click to practice ahead`
+                  }
+                />
               )}
 
               {portalPickerOpen && (

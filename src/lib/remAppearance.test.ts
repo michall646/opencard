@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Rem } from '@/types/domain'
 import {
+  REM_ICON_OPTIONS,
   filterRemIcons,
   getRemColorConfig,
   getRemIconOption,
@@ -93,13 +94,20 @@ describe('rem appearance (#44)', () => {
     expect(getRemColorConfig('emerald')?.iconClass).toContain('text-emerald')
     expect(getRemColorConfig('invalid')).toBeNull()
 
+    expect(REM_ICON_OPTIONS.length).toBeGreaterThanOrEqual(50)
     expect(isValidRemIconId('dna')).toBe(true)
+    expect(isValidRemIconId('pill')).toBe(true)
+    expect(isValidRemIconId('sigma')).toBe(true)
+    expect(isValidRemIconId('rocket')).toBe(true)
     expect(isValidRemIconId('unknown-icon')).toBe(false)
     expect(getRemIconOption('dna')?.label).toBe('Biology / Genetics')
     expect(getRemIconOption(null)).toBeNull()
 
     const bioMatches = filterRemIcons('genetics')
     expect(bioMatches.map((m) => m.id)).toContain('dna')
+    expect(filterRemIcons('pharmacy').map((m) => m.id)).toContain('pill')
+    expect(filterRemIcons('calculus').map((m) => m.id)).toContain('sigma')
+    expect(filterRemIcons('startup').map((m) => m.id)).toContain('rocket')
     const stemMatches = filterRemIcons('stem')
     expect(stemMatches.length).toBeGreaterThan(5)
   })

@@ -273,22 +273,19 @@ export function SchedulerSettingsTab({
           <SegmentedOptionRow<ReviewOrder>
             value={scheduler.reviewOrder}
             onSelect={(val) => update({ reviewOrder: val })}
-            gridClassName="grid-cols-2 sm:grid-cols-4"
+            gridClassName="grid-cols-3"
             options={[
               ['random', 'Random'],
-              ['document_order', 'In Order'],
               ['due_oldest', 'Most Overdue'],
               ['shortest_interval', 'Shortest Interval'],
             ]}
           />
           <span className="block text-[11px] text-muted-foreground">
-            {scheduler.reviewOrder === 'document_order'
-              ? 'Studies cards sequentially following your folder, document, and bullet outline.'
-              : scheduler.reviewOrder === 'random'
-                ? 'Shuffles cards per study session so review order stays unpredictable.'
-                : scheduler.reviewOrder === 'due_oldest'
-                  ? 'Prioritizes cards that have been overdue the longest.'
-                  : 'Starts with shorter-interval cards first.'}
+            {scheduler.reviewOrder === 'random'
+              ? 'Shuffles cards per study session so review order stays unpredictable.'
+              : scheduler.reviewOrder === 'due_oldest'
+                ? 'Prioritizes cards that have been overdue the longest.'
+                : 'Starts with shorter-interval cards first.'}
           </span>
         </div>
 

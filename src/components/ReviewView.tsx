@@ -224,6 +224,7 @@ interface ReviewViewProps {
   scopeTag?: string | null
   focusedExamPlan?: ExamPlan | null
   initialCram?: boolean
+  initialOrder?: ReviewOrder
   onOpenRem?: (remId: string) => void
   pomodoro?: {
     running: boolean
@@ -257,6 +258,7 @@ export function ReviewView({
   scopeTag = null,
   focusedExamPlan = null,
   initialCram = false,
+  initialOrder,
   onOpenRem,
   pomodoro,
   onExit,
@@ -265,7 +267,7 @@ export function ReviewView({
   const aiConfig = useAiConfig()
   const [cramMode, setCramMode] = useState(initialCram)
   const [sessionOrder, setSessionOrder] = useState<ReviewOrder>(
-    () => settings.scheduler.reviewOrder,
+    () => initialOrder ?? settings.scheduler.reviewOrder,
   )
   const [sessionSeed, setSessionSeed] = useState<string>(() => newId())
   const [lockedCardId, setLockedCardId] = useState<string | null>(null)
@@ -1861,7 +1863,7 @@ export function ReviewView({
                         )}
                       </div>
                     ) : currentCard.cardType === 'cloze' ? (
-                      <div className="text-lg sm:text-xl font-medium leading-relaxed">
+                      <div className="text-lg sm:text-xl font-normal leading-relaxed">
                         <ClozeCardView
                           sourceText={currentRem?.content}
                           prompt={currentCard.prompt}
