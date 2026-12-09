@@ -70,7 +70,7 @@ describe('getUpcomingExamsForRem', () => {
     makeRem('doc-other', null, 'document'),
   ]
 
-  it('matches scoped folder, direct document, and workspace-wide plans, ignoring inactive or past plans', () => {
+  it('matches scoped folder and direct document plans while ignoring empty-scope, inactive, or past plans', () => {
     const plans: ExamPlan[] = [
       makePlan({
         id: 'past',
@@ -92,8 +92,8 @@ describe('getUpcomingExamsForRem', () => {
         scopeRemIds: ['doc-other'],
       }),
       makePlan({
-        id: 'global-same-day',
-        title: 'Global Exam',
+        id: 'legacy-empty-scope',
+        title: 'Legacy Empty Scope Exam',
         examDate: now + 5 * DAY,
         scopeRemIds: [],
       }),
@@ -115,11 +115,9 @@ describe('getUpcomingExamsForRem', () => {
     expect(matches.map((m) => m.plan.id)).toEqual([
       'doc-sooner',
       'folder-same-day',
-      'global-same-day',
     ])
-    expect(matches[0]).toMatchObject({ daysLeft: 2, isWorkspaceWide: false })
-    expect(matches[1]).toMatchObject({ daysLeft: 5, isWorkspaceWide: false })
-    expect(matches[2]).toMatchObject({ daysLeft: 5, isWorkspaceWide: true })
+    expect(matches[0]).toMatchObject({ daysLeft: 2 })
+    expect(matches[1]).toMatchObject({ daysLeft: 5 })
   })
 })
 

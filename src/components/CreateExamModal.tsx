@@ -3,7 +3,7 @@ import { CalendarClock, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
-import { getCardsInScope } from '@/db/cardRepository'
+import { getExamPlanCards } from '@/db/cardRepository'
 import { createExamPlan } from '@/db/examPlanRepository'
 import { parseEndOfDayLocal } from '@/lib/examCalendar'
 import { todayIsoDate } from '@/lib/tree'
@@ -72,7 +72,7 @@ export function CreateExamModal({
   }, [open, onClose])
 
   const scopeCards = useMemo(
-    () => getCardsInScope(allRems, allCards, scopeIds),
+    () => getExamPlanCards(allRems, allCards, scopeIds),
     [allRems, allCards, scopeIds],
   )
 
@@ -95,7 +95,7 @@ export function CreateExamModal({
       : scopeCards.length
 
   async function handleCreate() {
-    if (!dateKey || saving) return
+    if (!dateKey || scopeIds.length === 0 || saving) return
     setSaving(true)
     try {
       const created = await createExamPlan({
@@ -249,13 +249,19 @@ export function CreateExamModal({
                 selectedIds={scopeIds}
                 onChange={setScopeIds}
                 expanded
-                label="Select folders or documents (leave empty for all notes)"
+                required
+                label="Select folders or documents"
               />
 
               <div className="rounded-lg border bg-card/50 px-3 py-2 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                <span>
+                <span
+                  className={cn(
+                    scopeIds.length === 0 &&
+                      'text-amber-600 dark:text-amber-400 font-medium',
+                  )}
+                >
                   {scopeIds.length === 0
-                    ? 'Entire workspace'
+                    ? 'No folders or documents selected'
                     : `${scopeIds.length} ${scopeIds.length === 1 ? 'item' : 'items'} selected`}
                 </span>
                 <span className="font-medium text-foreground">
@@ -346,7 +352,7 @@ export function CreateExamModal({
             <Button
               type="button"
               size="sm"
-              disabled={step === 1 && !dateKey}
+              disabled={(step === 1 && !dateKey) || (step === 2 && scopeIds.length === 0)}
               className="gap-1"
               onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
             >
@@ -357,7 +363,7 @@ export function CreateExamModal({
             <Button
               type="button"
               size="sm"
-              disabled={saving || !dateKey}
+              disabled={saving || !dateKey || scopeIds.length === 0}
               className="gap-1.5"
               onClick={() => void handleCreate()}
             >

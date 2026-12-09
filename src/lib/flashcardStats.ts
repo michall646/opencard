@@ -1,4 +1,8 @@
-import { buildStudyQueue, getLogicalDayStartMs } from '@/db/cardRepository'
+import {
+  getLogicalDayStartMs,
+  getScopeQueueStatus,
+  type QueueDeferralReason,
+} from '@/db/cardRepository'
 import type { SchedulerSettings } from '@/lib/settingsStore'
 import { collectSubtreeIds } from '@/lib/tree'
 import type { Card, ExamPlan, Rem, RemColor, ReviewLog } from '@/types/domain'
@@ -9,10 +13,14 @@ export interface DeckStat {
   icon?: string | null
   iconColor?: RemColor | null
   totalCards: number
+  activeCards: number
   dueCount: number
   dueNewCount: number
   dueReviewCount: number
   matureCount: number
+  deferredByExamCount: number
+  deferredByDailyLimitCount: number
+  deferralReason: QueueDeferralReason
 }
 
 export interface DailyActivityPoint {
@@ -25,6 +33,9 @@ export interface FlashcardStats {
   totalDue: number
   dueNewCount: number
   dueReviewCount: number
+  deferredByExamCount: number
+  deferredByDailyLimitCount: number
+  deferralReason: QueueDeferralReason
   reviewedToday: number
   accuracyToday: number | null
   studyMinutesToday: number
@@ -66,7 +77,7 @@ export function computeFlashcardStats(params: {
   const dayStartHour = scheduler.dayStartHour ?? 4
   const todayStartMs = getLogicalDayStartMs(now, dayStartHour)
 
-  const queue = buildStudyQueue({
+  const queueStatus = getScopeQueueStatus({
     allRems,
     allCards,
     activeExamPlans,
@@ -79,6 +90,7 @@ export function computeFlashcardStats(params: {
     todayReviewLogs: reviewLogs,
     now,
   })
+  const queue = queueStatus.queue
 
   const dueNewCount = queue.filter((c) => c.reps === 0).length
   const dueReviewCount = queue.length - dueNewCount
@@ -152,7 +164,7 @@ export function computeFlashcardStats(params: {
     const docCards = activeCards.filter((c) => subtree.has(c.remId))
     if (docCards.length === 0) continue
 
-    const docQueue = buildStudyQueue({
+    const docQueueStatus = getScopeQueueStatus({
       allRems,
       allCards,
       scopeRemId: doc.id,
@@ -166,6 +178,7 @@ export function computeFlashcardStats(params: {
       todayReviewLogs: reviewLogs,
       now,
     })
+    const docQueue = docQueueStatus.queue
 
     const docDueNew = docQueue.filter((c) => c.reps === 0).length
     const docMature = docCards.filter(
@@ -178,10 +191,14 @@ export function computeFlashcardStats(params: {
       icon: doc.icon ?? null,
       iconColor: doc.iconColor ?? null,
       totalCards: docCards.length,
+      activeCards: docQueueStatus.totalActiveCards,
       dueCount: docQueue.length,
       dueNewCount: docDueNew,
       dueReviewCount: docQueue.length - docDueNew,
       matureCount: docMature,
+      deferredByExamCount: docQueueStatus.deferredByExamCount,
+      deferredByDailyLimitCount: docQueueStatus.deferredByDailyLimitCount,
+      deferralReason: docQueueStatus.deferralReason,
     })
   }
 
@@ -196,6 +213,9 @@ export function computeFlashcardStats(params: {
     totalDue: queue.length,
     dueNewCount,
     dueReviewCount,
+    deferredByExamCount: queueStatus.deferredByExamCount,
+    deferredByDailyLimitCount: queueStatus.deferredByDailyLimitCount,
+    deferralReason: queueStatus.deferralReason,
     reviewedToday,
     accuracyToday,
     studyMinutesToday,

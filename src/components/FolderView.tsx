@@ -14,7 +14,11 @@ import { StudySplitButton } from '@/components/StudySplitButton'
 import { Button } from '@/components/ui/button'
 import { useIsAiConfigured } from '@/lib/ai/config'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
-import { buildStudyQueue, getCardsInScope } from '@/db/cardRepository'
+import {
+  getCardsInScope,
+  getScopeQueueStatus,
+  type QueueDeferralReason,
+} from '@/db/cardRepository'
 import {
   createRem,
   updateRemAppearance,
@@ -183,9 +187,9 @@ export function FolderView({
     return count
   }, [allCards, folderSubtreeIds])
 
-  const folderDueCards = useMemo(
+  const folderQueueStatus = useMemo(
     () =>
-      buildStudyQueue({
+      getScopeQueueStatus({
         allRems,
         allCards,
         scopeRemId: folder.id,
@@ -231,7 +235,14 @@ export function FolderView({
   const childSummaries = useMemo(() => {
     const map = new Map<
       string,
-      { docCount: number; totalCards: number; dueCount: number }
+      {
+        docCount: number
+        totalCards: number
+        dueCount: number
+        deferralReason: QueueDeferralReason
+        deferredByExamCount: number
+        deferredByDailyLimitCount: number
+      }
     >()
     for (const child of directChildren) {
       const subIds = collectSubtreeIds(allRems, child.id)
@@ -246,7 +257,7 @@ export function FolderView({
             ).length
           : 0
       const totalCards = getCardsInScope(allRems, allCards, [child.id]).length
-      const dueCount = buildStudyQueue({
+      const status = getScopeQueueStatus({
         allRems,
         allCards,
         scopeRemId: child.id,
@@ -259,9 +270,16 @@ export function FolderView({
         dayStartHour: settings.scheduler.dayStartHour,
         todayReviewLogs: reviewLogs,
         now,
-      }).length
+      })
 
-      map.set(child.id, { docCount, totalCards, dueCount })
+      map.set(child.id, {
+        docCount,
+        totalCards,
+        dueCount: status.dueCount,
+        deferralReason: status.deferralReason,
+        deferredByExamCount: status.deferredByExamCount,
+        deferredByDailyLimitCount: status.deferredByDailyLimitCount,
+      })
     }
     return map
   }, [
@@ -310,7 +328,10 @@ export function FolderView({
   }
 
   const totalCards = folderActiveCards.length
-  const dueCount = folderDueCards.length
+  const dueCount = folderQueueStatus.dueCount
+  const deferralReason = folderQueueStatus.deferralReason
+  const deferredByExamCount = folderQueueStatus.deferredByExamCount
+  const deferredByDailyLimitCount = folderQueueStatus.deferredByDailyLimitCount
 
   return (
     <main className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-24">
@@ -445,14 +466,31 @@ export function FolderView({
                 totalCards={totalCards}
                 onStudy={(cram, order) => onStudyScope(folder.id, cram, order)}
                 label={t(settings.language, 'editor.study')}
-                practiceLabel="Practice"
+                practiceLabel={
+                  deferralReason === 'exam_scheduled'
+                    ? 'Scheduled'
+                    : deferralReason === 'daily_limit'
+                      ? 'Daily limit'
+                      : 'Practice'
+                }
+                practiceCountLabel={
+                  deferralReason === 'exam_scheduled'
+                    ? `${deferredByExamCount} queued`
+                    : deferralReason === 'daily_limit'
+                      ? `${deferredByDailyLimitCount} left`
+                      : undefined
+                }
                 size="sm"
                 showCounts
                 icon="book"
                 title={
                   dueCount > 0
                     ? `${dueCount} due out of ${totalCards} active flashcards in this folder`
-                    : `All ${totalCards} cards caught up — click to practice ahead`
+                    : deferralReason === 'exam_scheduled'
+                      ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+                      : deferralReason === 'daily_limit'
+                        ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
+                        : `All ${totalCards} cards caught up — click to practice ahead`
                 }
               />
             )}
@@ -560,6 +598,9 @@ export function FolderView({
                   docCount: 0,
                   totalCards: 0,
                   dueCount: 0,
+                  deferralReason: 'caught_up' as const,
+                  deferredByExamCount: 0,
+                  deferredByDailyLimitCount: 0,
                 }
                 const isChildFolder = child.type === 'folder'
 
@@ -584,11 +625,21 @@ export function FolderView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {summary.dueCount > 0 && (
+                      {summary.dueCount > 0 ? (
                         <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums">
                           {summary.dueCount} due
                         </span>
-                      )}
+                      ) : summary.totalCards > 0 &&
+                        summary.deferralReason === 'exam_scheduled' ? (
+                        <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                          {summary.deferredByExamCount} queued
+                        </span>
+                      ) : summary.totalCards > 0 &&
+                        summary.deferralReason === 'daily_limit' ? (
+                        <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
+                          Daily limit
+                        </span>
+                      ) : null}
 
                       {summary.totalCards > 0 && (
                         <Button

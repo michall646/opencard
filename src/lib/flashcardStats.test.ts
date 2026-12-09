@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { computeFlashcardStats } from './flashcardStats'
 import { DEFAULT_SETTINGS } from './settingsStore'
-import type { Card, Rem, ReviewLog } from '@/types/domain'
+import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 function makeRem(id: string, parentId: string | null, type: 'document' | 'bullet', content: string): Rem {
   return {
@@ -122,5 +122,82 @@ describe('computeFlashcardStats', () => {
     expect(stats.reviewedToday).toBe(0)
     expect(stats.accuracyToday).toBeNull()
     expect(stats.streakDays).toBe(2)
+  })
+
+  it('distinguishes exam-deferred and daily-limit-deferred decks from caught up', () => {
+    const now = new Date(2026, 6, 26, 12, 0, 0).getTime()
+    const examDate = new Date(2026, 7, 9, 23, 59, 59, 999).getTime()
+
+    const rems: Rem[] = [
+      makeRem('doc-exam', null, 'document', 'Anatomy'),
+      makeRem('b-e1', 'doc-exam', 'bullet', 'Q1'),
+      makeRem('b-e2', 'doc-exam', 'bullet', 'Q2'),
+      makeRem('doc-limit', null, 'document', 'History'),
+      makeRem('b-l1', 'doc-limit', 'bullet', 'Q3'),
+      makeRem('b-l2', 'doc-limit', 'bullet', 'Q4'),
+    ]
+
+    const cards: Card[] = [
+      makeCard({
+        id: 'ce1',
+        remId: 'b-e1',
+        fsrsState: 'learning',
+        reps: 1,
+        dueAt: now + 86_400_000,
+        lastReviewedAt: now - 1000,
+      }),
+      makeCard({ id: 'ce2', remId: 'b-e2', fsrsState: 'new', reps: 0, dueAt: now }),
+      makeCard({
+        id: 'cl1',
+        remId: 'b-l1',
+        fsrsState: 'learning',
+        reps: 1,
+        dueAt: now + 86_400_000,
+        lastReviewedAt: now - 1000,
+      }),
+      makeCard({ id: 'cl2', remId: 'b-l2', fsrsState: 'new', reps: 0, dueAt: now }),
+    ]
+
+    const logs: ReviewLog[] = [
+      { id: 'le1', cardId: 'ce1', rating: 3, elapsedMs: 1000, reviewedAt: now - 1000, stateBefore: 'new', stateAfter: 'learning' },
+      { id: 'll1', cardId: 'cl1', rating: 3, elapsedMs: 1000, reviewedAt: now - 1000, stateBefore: 'new', stateAfter: 'learning' },
+    ]
+
+    const examPlans: ExamPlan[] = [
+      {
+        id: 'ex-1',
+        title: 'Anatomy Midterm',
+        examDate,
+        scopeRemIds: ['doc-exam'],
+        intensity: 'intensive',
+        isActive: true,
+        createdAt: now - 10_000,
+      },
+    ]
+
+    const stats = computeFlashcardStats({
+      allRems: rems,
+      allCards: cards,
+      reviewLogs: logs,
+      activeExamPlans: examPlans,
+      scheduler: { ...DEFAULT_SETTINGS.scheduler, dailyNewLimit: 2, dailyReviewLimit: 200 },
+      now,
+    })
+
+    const anatomyDeck = stats.decks.find((d) => d.remId === 'doc-exam')
+    const historyDeck = stats.decks.find((d) => d.remId === 'doc-limit')
+
+    expect(anatomyDeck).toMatchObject({
+      dueCount: 0,
+      deferredByExamCount: 1,
+      deferralReason: 'exam_scheduled',
+    })
+    expect(historyDeck).toMatchObject({
+      dueCount: 0,
+      deferredByDailyLimitCount: 1,
+      deferralReason: 'daily_limit',
+    })
+    expect(stats.totalDue).toBe(0)
+    expect(stats.deferralReason).toBe('daily_limit')
   })
 })

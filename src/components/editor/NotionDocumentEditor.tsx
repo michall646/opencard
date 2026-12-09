@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FileText, Hash } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { BlockActionsMenu } from '@/components/editor/BlockActionsMenu'
 import { EditorHostProvider } from '@/components/editor/EditorHostContext'
 import type { EditorHostApi } from '@/components/editor/useEditorHost'
@@ -31,7 +32,9 @@ import {
 } from '@/db/remRepository'
 import { useIsAiConfigured } from '@/lib/ai/config'
 import { extractCardDelimiter } from '@/lib/cardParser'
+import type { RectLike } from '@/lib/floatingPosition'
 import { getHighlightConfig } from '@/lib/highlights'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 import type { BulletDotsMode } from '@/lib/settingsStore'
@@ -92,7 +95,40 @@ interface ActivePopupState {
   from: number
   to: number
   remId: string | null
-  coords: { top: number; left: number }
+  anchorRect: RectLike
+}
+
+function EditorAnchoredPopup({
+  anchorRect,
+  children,
+}: {
+  anchorRect: RectLike
+  children: React.ReactNode
+}) {
+  const { floatingRef, style } = useFloatingPosition({
+    open: true,
+    anchorRect,
+    preferredPlacement: 'bottom',
+    align: 'start',
+    offset: 6,
+    margin: 8,
+    maxHeightCap: 288,
+    fallbackWidth: 288,
+    fallbackHeight: 260,
+  })
+
+  return (
+    <FloatingPortal>
+      <div
+        ref={floatingRef}
+        style={style}
+        onMouseDown={(e) => e.preventDefault()}
+        className="z-50 w-72 rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl"
+      >
+        {children}
+      </div>
+    </FloatingPortal>
+  )
 }
 
 export function NotionDocumentEditor({
@@ -152,6 +188,7 @@ export function NotionDocumentEditor({
   const [dismissedSlashPos, setDismissedSlashPos] = useState<number | null>(null)
   const [bubbleState, setBubbleState] = useState<{
     position: { top: number; left: number }
+    anchorRect: RectLike
     selectionRange: { from: number; to: number }
     touchedBlockIds: string[]
     hasCards: boolean
@@ -532,17 +569,25 @@ export function NotionDocumentEditor({
 
         const startCoords = view.coordsAtPos(from)
         const endCoords = view.coordsAtPos(to)
-        const midLeft = Math.max(
-          160,
-          Math.min(
-            (startCoords.left + endCoords.left) / 2,
-            window.innerWidth - 160,
-          ),
-        )
-        const top = Math.max(48, Math.min(startCoords.top, endCoords.top) - 10)
+        const anchorLeft = Math.min(startCoords.left, endCoords.left)
+        const anchorRight = Math.max(startCoords.right, endCoords.right)
+        const anchorTop = Math.min(startCoords.top, endCoords.top)
+        const anchorBottom = Math.max(startCoords.bottom, endCoords.bottom)
+        const selectionAnchorRect: RectLike = {
+          top: anchorTop,
+          bottom: anchorBottom,
+          left: anchorLeft,
+          right: anchorRight,
+          width: Math.max(0, anchorRight - anchorLeft),
+          height: Math.max(0, anchorBottom - anchorTop),
+        }
 
         setBubbleState({
-          position: { top, left: midLeft },
+          position: {
+            top: anchorTop - 10,
+            left: (anchorLeft + anchorRight) / 2,
+          },
+          anchorRect: selectionAnchorRect,
           selectionRange: { from, to },
           touchedBlockIds: touchedIds,
           hasCards: totalCards > 0,
@@ -586,9 +631,13 @@ export function NotionDocumentEditor({
         from: blockStart + wiki.startIndex,
         to: $from.pos,
         remId,
-        coords: {
-          top: Math.min(coords.bottom + 6, window.innerHeight - 260),
-          left: Math.max(12, Math.min(coords.left, window.innerWidth - 300)),
+        anchorRect: {
+          top: coords.top,
+          bottom: coords.bottom,
+          left: coords.left,
+          right: coords.right,
+          width: Math.max(0, coords.right - coords.left),
+          height: Math.max(0, coords.bottom - coords.top),
         },
       })
       setPopupIndex(0)
@@ -609,9 +658,13 @@ export function NotionDocumentEditor({
         from: pmFrom,
         to: $from.pos,
         remId,
-        coords: {
-          top: Math.min(coords.bottom + 6, window.innerHeight - 300),
-          left: Math.max(12, Math.min(coords.left, window.innerWidth - 300)),
+        anchorRect: {
+          top: coords.top,
+          bottom: coords.bottom,
+          left: coords.left,
+          right: coords.right,
+          width: Math.max(0, coords.right - coords.left),
+          height: Math.max(0, coords.bottom - coords.top),
         },
       })
       setPopupIndex(0)
@@ -1043,6 +1096,7 @@ export function NotionDocumentEditor({
         <FloatingBubbleMenu
           editor={editor}
           position={bubbleState.position}
+          anchorRect={bubbleState.anchorRect}
           selectionRange={bubbleState.selectionRange}
           touchedBlockIds={bubbleState.touchedBlockIds}
           hasBasicDelimiterCards={bubbleState.hasBasicDelimiterCards}
@@ -1144,11 +1198,7 @@ export function NotionDocumentEditor({
 
       {/* WikiLink Autocomplete Popover */}
       {popup?.kind === 'wiki' && wikiCandidates.length > 0 && (
-        <div
-          style={{ top: popup.coords.top, left: popup.coords.left }}
-          onMouseDown={(e) => e.preventDefault()}
-          className="fixed z-50 w-72 max-w-[90vw] rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl"
-        >
+        <EditorAnchoredPopup anchorRect={popup.anchorRect}>
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Link to Rem
           </div>
@@ -1172,16 +1222,12 @@ export function NotionDocumentEditor({
               <span className="truncate">{cand.content}</span>
             </button>
           ))}
-        </div>
+        </EditorAnchoredPopup>
       )}
 
       {/* Slash Command Popover */}
       {popup?.kind === 'slash' && slashCandidates.length > 0 && (
-        <div
-          style={{ top: popup.coords.top, left: popup.coords.left }}
-          onMouseDown={(e) => e.preventDefault()}
-          className="fixed z-50 w-72 max-w-[90vw] rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl max-h-72 overflow-y-auto"
-        >
+        <EditorAnchoredPopup anchorRect={popup.anchorRect}>
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Slash Commands
           </div>
@@ -1223,7 +1269,7 @@ export function NotionDocumentEditor({
               </button>
             )
           })}
-        </div>
+        </EditorAnchoredPopup>
       )}
     </div>
   )

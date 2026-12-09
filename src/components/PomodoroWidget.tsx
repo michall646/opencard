@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play, RotateCcw, Timer } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { Button } from '@/components/ui/button'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import type { PomodoroController } from '@/lib/usePomodoro'
 import { cn } from '@/lib/utils'
 
@@ -15,6 +17,16 @@ export function PomodoroWidget({
 }: PomodoroWidgetProps) {
   const [open, setOpen] = useState(false)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const { floatingRef, style } = useFloatingPosition({
+    open,
+    anchorRef: popoverRef,
+    preferredPlacement: 'bottom',
+    align: 'end',
+    offset: 8,
+    margin: 10,
+    fallbackWidth: 288,
+    fallbackHeight: 340,
+  })
 
   const {
     config,
@@ -30,19 +42,28 @@ export function PomodoroWidget({
   } = controller
 
   useEffect(() => {
+    if (!open) return
     function handleOutsideClick(e: MouseEvent) {
+      const target = e.target as Node
       if (
-        popoverRef.current &&
-        !popoverRef.current.contains(e.target as Node)
+        !popoverRef.current?.contains(target) &&
+        !floatingRef.current?.contains(target)
       ) {
         setOpen(false)
       }
     }
-    if (open) {
-      document.addEventListener('mousedown', handleOutsideClick)
-      return () => document.removeEventListener('mousedown', handleOutsideClick)
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpen(false)
+      }
     }
-  }, [open])
+    document.addEventListener('mousedown', handleOutsideClick)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open, floatingRef])
 
   return (
     <div className="relative" ref={popoverRef}>
@@ -78,7 +99,12 @@ export function PomodoroWidget({
       </div>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl z-50 space-y-4">
+        <FloatingPortal>
+          <div
+            ref={floatingRef}
+            style={style}
+            className="w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl z-50 space-y-4"
+          >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Pomodoro Timer
@@ -184,7 +210,8 @@ export function PomodoroWidget({
                 : `${todayStats.sessions} session${todayStats.sessions === 1 ? '' : 's'}`}
             </span>
           </div>
-        </div>
+          </div>
+        </FloatingPortal>
       )}
     </div>
   )

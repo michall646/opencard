@@ -30,7 +30,7 @@ import { ExamForecastChart } from '@/components/ExamForecastChart'
 import { ScopePicker } from '@/components/ScopePicker'
 import {
   buildStudyQueue,
-  getCardsInScope,
+  getExamPlanCards,
   recordCardReview,
 } from '@/db/cardRepository'
 import { db } from '@/db/database'
@@ -192,7 +192,7 @@ export function ExamView({
   )
 
   const formScopeCards = useMemo(
-    () => getCardsInScope(allRems, allCards, planScopeIds),
+    () => getExamPlanCards(allRems, allCards, planScopeIds),
     [allRems, allCards, planScopeIds],
   )
 
@@ -293,7 +293,7 @@ export function ExamView({
 
   async function handleCreatePlan(e: React.FormEvent) {
     e.preventDefault()
-    if (!planDateStr) return
+    if (!planDateStr || planScopeIds.length === 0) return
     await createExamPlan({
       title: planTitle || 'Upcoming Exam',
       examDate: parseEndOfDay(planDateStr),
@@ -742,9 +742,11 @@ export function ExamView({
 
               <ScopePicker
                 allRems={allRems}
+                allCards={allCards}
                 selectedIds={planScopeIds}
                 onChange={setPlanScopeIds}
-                label="Folders / Documents (leave empty for entire workspace)"
+                required
+                label="Folders / Documents"
               />
 
               <ExamForecastChart
@@ -754,7 +756,11 @@ export function ExamView({
                 now={renderNow}
               />
 
-              <Button type="submit" className="gap-1.5">
+              <Button
+                type="submit"
+                disabled={!planDateStr || planScopeIds.length === 0}
+                className="gap-1.5"
+              >
                 <Plus className="size-4" />
                 <span>Create Exam Schedule</span>
               </Button>
@@ -776,7 +782,7 @@ export function ExamView({
                   const daysLeft = Math.ceil(
                     (plan.examDate - renderNow) / 86_400_000,
                   )
-                  const scopeCards = getCardsInScope(
+                  const scopeCards = getExamPlanCards(
                     allRems,
                     allCards,
                     plan.scopeRemIds,
@@ -883,6 +889,13 @@ export function ExamView({
                         now={renderNow}
                         compact
                       />
+
+                      {plan.scopeRemIds.length === 0 && (
+                        <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                          No scope assigned — assign folders or documents in
+                          Flashcards → Exams.
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-2">
                         <Button

@@ -23,6 +23,7 @@ interface StudySplitButtonProps {
   onStudy: (cram: boolean, order?: ReviewOrder) => void
   label?: string
   practiceLabel?: string
+  practiceCountLabel?: string
   size?: 'xs' | 'sm' | 'lg'
   showCounts?: boolean
   icon?: 'book' | 'play'
@@ -39,6 +40,7 @@ export function StudySplitButton({
   onStudy,
   label = 'Study',
   practiceLabel = 'Practice',
+  practiceCountLabel,
   size = 'sm',
   showCounts = false,
   icon = 'book',
@@ -199,7 +201,7 @@ export function StudySplitButton({
         )}
         {showCounts && isPracticeOnly && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
-            0 / {totalCards}
+            {practiceCountLabel ?? `0 / ${totalCards}`}
           </span>
         )}
       </button>

@@ -191,7 +191,7 @@ export function App() {
 
   const soonestExamDaysLeft = useMemo(() => {
     const upcoming = activeExamPlans
-      .filter((p) => p.examDate > nowClock)
+      .filter((p) => p.examDate > nowClock && p.scopeRemIds.length > 0)
       .sort((a, b) => a.examDate - b.examDate)
     if (upcoming.length === 0) return null
     return Math.max(

@@ -297,10 +297,28 @@ export function DecksTab({
                               {knownPct}% known
                             </span>
 
-                            <div className="w-20 flex justify-end">
+                            <div className="w-24 flex justify-end">
                               {hasDue ? (
                                 <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap">
                                   {deck.dueCount} due
+                                </span>
+                              ) : deck.deferralReason === 'exam_scheduled' ? (
+                                <span
+                                  title={`${deck.deferredByExamCount} cards queued for later exam prep days`}
+                                  className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap"
+                                >
+                                  {deck.deferredByExamCount} queued
+                                </span>
+                              ) : deck.deferralReason === 'daily_limit' ? (
+                                <span
+                                  title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
+                                  className="text-[11px] text-muted-foreground whitespace-nowrap"
+                                >
+                                  Daily limit
+                                </span>
+                              ) : deck.deferralReason === 'all_suspended' ? (
+                                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                                  Suspended
                                 </span>
                               ) : (
                                 <span className="text-[11px] text-muted-foreground whitespace-nowrap">

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Card, Rem } from '@/types/domain'
+import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 const { remStore, cardStore } = vi.hoisted(() => ({
   remStore: new Map<string, Rem>(),
@@ -57,7 +57,10 @@ vi.mock('@/db/database', () => ({
 
 import {
   buildStudyQueue,
+  findSoonestExamForRem,
   getCardsForTag,
+  getExamPlanCards,
+  getScopeQueueStatus,
   setCardsSuspendedByIds,
   setOcclusionGroupsSuspended,
   syncCardsForRem,
@@ -817,5 +820,177 @@ describe('tag-scoped cards & study queue', () => {
         'c-occ-2',
       ])
     })
+  })
+})
+
+describe('exam scope enforcement, per-scope pacing, and deferral status', () => {
+  const now = new Date(2026, 6, 26, 12, 0, 0).getTime()
+  const examDate = new Date(2026, 7, 9, 23, 59, 59, 999).getTime() // 14 days out -> 8 learning days
+
+  const rems: Rem[] = [
+    makeRem({ id: 'folder-bio', type: 'folder', content: 'Biology' }),
+    makeRem({ id: 'doc-a', parentId: 'folder-bio', type: 'document', content: 'Old Notes' }),
+    makeRem({ id: 'doc-b', parentId: 'folder-bio', type: 'document', content: 'New Pasted Notes' }),
+    makeRem({ id: 'b-a1', parentId: 'doc-a', content: 'A1 :: 1' }),
+    makeRem({ id: 'b-a2', parentId: 'doc-a', content: 'A2 :: 2' }),
+    makeRem({ id: 'b-a3', parentId: 'doc-a', content: 'A3 :: 3' }),
+    makeRem({ id: 'b-a4', parentId: 'doc-a', content: 'A4 :: 4' }),
+    makeRem({ id: 'b-a5', parentId: 'doc-a', content: 'A5 :: 5' }),
+    makeRem({ id: 'b-a6', parentId: 'doc-a', content: 'A6 :: 6' }),
+    makeRem({ id: 'b-a7', parentId: 'doc-a', content: 'A7 :: 7' }),
+    makeRem({ id: 'b-a8', parentId: 'doc-a', content: 'A8 :: 8' }),
+    makeRem({ id: 'b-b1', parentId: 'doc-b', content: 'B1 :: 1' }),
+    makeRem({ id: 'b-b2', parentId: 'doc-b', content: 'B2 :: 2' }),
+  ]
+
+  const legacyEmptyPlan: ExamPlan = {
+    id: 'exam-legacy',
+    title: 'Legacy Workspace Exam',
+    examDate,
+    scopeRemIds: [],
+    intensity: 'intensive',
+    isActive: true,
+    createdAt: now - 10_000,
+  }
+
+  const folderPlan: ExamPlan = {
+    id: 'exam-bio',
+    title: 'Bio Exam',
+    examDate,
+    scopeRemIds: ['folder-bio'],
+    intensity: 'intensive',
+    isActive: true,
+    createdAt: now - 5_000,
+  }
+
+  it('ignores legacy empty-scope exam plans in findSoonestExamForRem, getExamPlanCards, and buildStudyQueue', () => {
+    const cards = [
+      makeCard('c-b1', 'b-b1', now),
+      makeCard('c-b2', 'b-b2', now),
+    ]
+
+    expect(getExamPlanCards(rems, cards, [])).toEqual([])
+    expect(findSoonestExamForRem('b-b1', rems, [legacyEmptyPlan], now)).toBeNull()
+
+    const queue = buildStudyQueue({
+      allRems: rems,
+      allCards: cards,
+      scopeRemId: 'doc-b',
+      activeExamPlans: [legacyEmptyPlan],
+      now: now + 1000,
+    })
+    expect(queue.map((c) => c.id)).toEqual(['c-b1', 'c-b2'])
+  })
+
+  it('paces newly pasted cards inside doc-b without starvation from older unseen cards in doc-a', () => {
+    const olderTime = now - 86_400_000
+    const cards: Card[] = [
+      makeCard('ca1', 'b-a1', olderTime),
+      makeCard('ca2', 'b-a2', olderTime + 100),
+      makeCard('ca3', 'b-a3', olderTime + 200),
+      makeCard('ca4', 'b-a4', olderTime + 300),
+      makeCard('ca5', 'b-a5', olderTime + 400),
+      makeCard('ca6', 'b-a6', olderTime + 500),
+      makeCard('ca7', 'b-a7', olderTime + 600),
+      makeCard('ca8', 'b-a8', olderTime + 700),
+      makeCard('cb1', 'b-b1', now),
+      makeCard('cb2', 'b-b2', now + 100),
+    ]
+
+    // Scoped document queue should not be zeroed out by older cards in doc-a
+    const docBQueue = buildStudyQueue({
+      allRems: rems,
+      allCards: cards,
+      scopeRemId: 'doc-b',
+      activeExamPlans: [folderPlan],
+      now: now + 1000,
+    })
+    expect(docBQueue.length).toBeGreaterThan(0)
+    expect(docBQueue.every((c) => c.remId === 'b-b1' || c.remId === 'b-b2')).toBe(true)
+
+    // Whole-exam queue still preserves overall daily pacing across all 10 cards (ceil(10/8) = 2)
+    const focusedQueue = buildStudyQueue({
+      allRems: rems,
+      allCards: cards,
+      focusedExamPlan: folderPlan,
+      now: now + 1000,
+    })
+    expect(focusedQueue).toHaveLength(2)
+  })
+
+  it('distinguishes exam_scheduled, daily_limit, all_suspended, and caught_up in getScopeQueueStatus', () => {
+    // 1. exam_scheduled: 1 card studied today meets ceil(2/8)=1 daily quota, leaving 1 unseen card queued
+    const examCards: Card[] = [
+      {
+        ...makeCard('cb1', 'b-b1', now - 1000),
+        reps: 1,
+        fsrsState: 'learning',
+        lastReviewedAt: now - 500,
+        dueAt: now + 86_400_000,
+      },
+      makeCard('cb2', 'b-b2', now),
+    ]
+    const examLogs: ReviewLog[] = [
+      {
+        id: 'log-1',
+        cardId: 'cb1',
+        rating: 3,
+        elapsedMs: 1200,
+        reviewedAt: now - 500,
+        stateBefore: 'new',
+        stateAfter: 'learning',
+      },
+    ]
+    const examStatus = getScopeQueueStatus({
+      allRems: rems,
+      allCards: examCards,
+      scopeRemId: 'doc-b',
+      activeExamPlans: [folderPlan],
+      todayReviewLogs: examLogs,
+      now,
+    })
+    expect(examStatus.dueCount).toBe(0)
+    expect(examStatus.deferredByExamCount).toBe(1)
+    expect(examStatus.deferralReason).toBe('exam_scheduled')
+
+    // 2. daily_limit: dailyNewLimit reached while unseen card remains (no active exam)
+    const limitStatus = getScopeQueueStatus({
+      allRems: rems,
+      allCards: examCards,
+      scopeRemId: 'doc-b',
+      dailyNewLimit: 1,
+      todayReviewLogs: examLogs,
+      now,
+    })
+    expect(limitStatus.dueCount).toBe(0)
+    expect(limitStatus.deferredByDailyLimitCount).toBe(1)
+    expect(limitStatus.deferralReason).toBe('daily_limit')
+
+    // 3. all_suspended
+    const suspendedStatus = getScopeQueueStatus({
+      allRems: rems,
+      allCards: [{ ...makeCard('cb1', 'b-b1', now), suspended: true }],
+      scopeRemId: 'doc-b',
+      now,
+    })
+    expect(suspendedStatus.deferralReason).toBe('all_suspended')
+
+    // 4. caught_up: all cards reviewed and due in the future
+    const caughtUpStatus = getScopeQueueStatus({
+      allRems: rems,
+      allCards: [
+        {
+          ...makeCard('cb1', 'b-b1', now),
+          reps: 2,
+          fsrsState: 'review',
+          dueAt: now + 86_400_000,
+          lastReviewedAt: now - 10_000,
+        },
+      ],
+      scopeRemId: 'doc-b',
+      now,
+    })
+    expect(caughtUpStatus.dueCount).toBe(0)
+    expect(caughtUpStatus.deferralReason).toBe('caught_up')
   })
 })

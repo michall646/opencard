@@ -13,6 +13,8 @@ interface ScopePickerProps {
   label?: string
   placeholder?: string
   expanded?: boolean
+  required?: boolean
+  emptyHint?: string
 }
 
 type TypeFilter = 'all' | 'folder' | 'document'
@@ -22,9 +24,11 @@ export function ScopePicker({
   allCards,
   selectedIds,
   onChange,
-  label = 'Scope (empty = all notes)',
+  label = 'Folders & Documents',
   placeholder = 'Search folders or documents...',
   expanded = false,
+  required = false,
+  emptyHint = 'Select at least one folder or document.',
 }: ScopePickerProps) {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
@@ -107,6 +111,11 @@ export function ScopePicker({
           <span className="text-xs font-medium text-muted-foreground">
             {label}
           </span>
+          {required && (
+            <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+              (required)
+            </span>
+          )}
           {selectedIds.length > 0 && (
             <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-foreground">
               {selectedIds.length}
@@ -123,6 +132,12 @@ export function ScopePicker({
           </button>
         )}
       </div>
+
+      {required && selectedIds.length === 0 && (
+        <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+          {emptyHint}
+        </div>
+      )}
 
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

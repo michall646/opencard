@@ -40,7 +40,7 @@ describe('SyncStatusPopover', () => {
     })
 
     // Popover initially closed
-    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
 
     // Click badge to open popover
     const badgeBtn = container.querySelector(
@@ -52,7 +52,7 @@ describe('SyncStatusPopover', () => {
       badgeBtn!.click()
     })
 
-    const dialog = container.querySelector('[role="dialog"]')
+    const dialog = document.body.querySelector('[role="dialog"]')
     expect(dialog).not.toBeNull()
     expect(dialog!.textContent).toContain('Synced')
     expect(dialog!.textContent).toContain('GitHub')
@@ -82,7 +82,7 @@ describe('SyncStatusPopover', () => {
       settingsBtn!.click()
     })
     expect(onOpenSyncSettings).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
 
     await act(async () => {
       root.unmount()

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { Button } from '@/components/ui/button'
 import type { UpcomingExamMatch } from '@/lib/docContext'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { ExamPlan } from '@/types/domain'
 
@@ -18,14 +20,25 @@ export function ExamIndicator({
 }: ExamIndicatorProps) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const { floatingRef, style } = useFloatingPosition({
+    open,
+    anchorRef: containerRef,
+    preferredPlacement: 'bottom',
+    align: 'end',
+    offset: 8,
+    margin: 10,
+    fallbackWidth: 256,
+    fallbackHeight: 220,
+  })
 
   useEffect(() => {
     if (!open) return
 
     function handlePointerDown(e: MouseEvent) {
+      const target = e.target as Node
       if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current?.contains(target) &&
+        !floatingRef.current?.contains(target)
       ) {
         setOpen(false)
       }
@@ -43,7 +56,7 @@ export function ExamIndicator({
       document.removeEventListener('mousedown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open])
+  }, [open, floatingRef])
 
   if (exams.length === 0) return null
 
@@ -78,13 +91,16 @@ export function ExamIndicator({
       </Button>
 
       {open && (
-        <div
-          role="dialog"
-          aria-label="Upcoming exams"
-          className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg z-40 space-y-2.5"
-        >
+        <FloatingPortal>
+          <div
+            ref={floatingRef}
+            style={style}
+            role="dialog"
+            aria-label="Upcoming exams"
+            className="w-64 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg z-40 space-y-2.5"
+          >
           <div className="space-y-2.5 divide-y">
-            {exams.map(({ plan, daysLeft, isWorkspaceWide }, idx) => (
+            {exams.map(({ plan, daysLeft }, idx) => (
               <div
                 key={plan.id}
                 className={cn('space-y-1.5', idx > 0 && 'pt-2.5')}
@@ -95,7 +111,6 @@ export function ExamIndicator({
                 <div className="text-[11px] text-muted-foreground tabular-nums capitalize">
                   {daysLeft}d left · {new Date(plan.examDate).toLocaleDateString()}{' '}
                   · {plan.intensity}
-                  {isWorkspaceWide ? ' · All notes' : ''}
                 </div>
                 <Button
                   type="button"
@@ -127,7 +142,8 @@ export function ExamIndicator({
               All Exams
             </Button>
           </div>
-        </div>
+          </div>
+        </FloatingPortal>
       )}
     </div>
   )

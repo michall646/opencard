@@ -50,4 +50,32 @@ describe('examScheduler', () => {
     expect(allocation.newQuotaIds.size).toBe(Math.ceil(268 / 8))
     expect(allocation.dueReviewIds.size).toBe(0)
   })
+
+  it('deducts newStudiedToday from today quota and allows extraNewLimit to unlock more', () => {
+    const now = new Date(2026, 6, 26, 10, 0, 0).getTime()
+    const examDate = new Date(2026, 7, 9, 23, 59, 59, 999).getTime() // 14 prep days -> 8 learning days
+    // 16 total unseen: 2 already studied today -> 14 remaining unseen, daily quota = ceil(16 / 8) = 2 -> 0 remaining today
+    const remainingUnseen = Array.from({ length: 14 }, (_, i) =>
+      makeCard(String(i), now, { dueAt: now }),
+    )
+
+    const metQuota = selectDailyExamCards({
+      cards: remainingUnseen,
+      examDate,
+      intensity: 'intensive',
+      now,
+      newStudiedToday: 2,
+    })
+    expect(metQuota.newQuotaIds.size).toBe(0)
+
+    const withExtra = selectDailyExamCards({
+      cards: remainingUnseen,
+      examDate,
+      intensity: 'intensive',
+      now,
+      newStudiedToday: 2,
+      extraNewLimit: 5,
+    })
+    expect(withExtra.newQuotaIds.size).toBe(5)
+  })
 })

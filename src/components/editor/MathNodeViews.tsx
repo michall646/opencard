@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { Check, Sigma, Trash2 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { MathFormula } from '@/components/MathFormula'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 
 export function MathInlineView(props: NodeViewProps) {
@@ -12,6 +14,16 @@ export function MathInlineView(props: NodeViewProps) {
   const [draftDisplay, setDraftDisplay] = useState(display)
   const editorContainerRef = useRef<HTMLSpanElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const { floatingRef, style } = useFloatingPosition({
+    open: editing,
+    anchorRef: editorContainerRef,
+    preferredPlacement: 'bottom',
+    align: 'start',
+    offset: 6,
+    margin: 8,
+    fallbackWidth: 300,
+    fallbackHeight: 190,
+  })
 
   useEffect(() => {
     if (editing) {
@@ -47,16 +59,17 @@ export function MathInlineView(props: NodeViewProps) {
   useEffect(() => {
     if (!editing) return
     function handleOutsideDown(e: MouseEvent) {
+      const target = e.target as Node
       if (
-        editorContainerRef.current &&
-        !editorContainerRef.current.contains(e.target as Node)
+        !editorContainerRef.current?.contains(target) &&
+        !floatingRef.current?.contains(target)
       ) {
         commit(false)
       }
     }
     document.addEventListener('mousedown', handleOutsideDown)
     return () => document.removeEventListener('mousedown', handleOutsideDown)
-  }, [editing, commit])
+  }, [editing, commit, floatingRef])
 
   return (
     <NodeViewWrapper
@@ -100,13 +113,16 @@ export function MathInlineView(props: NodeViewProps) {
         </button>
 
         {editing && (
-          <div
-            data-math-editor=""
-            contentEditable={false}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            className="absolute left-0 top-full z-50 mt-1.5 w-72 sm:w-80 rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-2xl space-y-2"
-          >
+          <FloatingPortal>
+            <div
+              ref={floatingRef}
+              style={style}
+              data-math-editor=""
+              contentEditable={false}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="z-50 w-72 sm:w-80 rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-2xl space-y-2"
+            >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-muted-foreground">
                 LaTeX Formula
@@ -176,7 +192,8 @@ export function MathInlineView(props: NodeViewProps) {
                 <span>Done</span>
               </button>
             </div>
-          </div>
+            </div>
+          </FloatingPortal>
         )}
       </span>
     </NodeViewWrapper>
