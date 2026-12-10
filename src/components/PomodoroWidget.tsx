@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Pause, Play, RotateCcw, Timer } from 'lucide-react'
 import { FloatingPortal } from '@/components/FloatingPortal'
 import { Button } from '@/components/ui/button'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
-import type { PomodoroController } from '@/lib/usePomodoro'
+import {
+  formatPomodoroClock,
+  usePomodoroClock,
+  type PomodoroController,
+} from '@/lib/usePomodoro'
 import { cn } from '@/lib/utils'
 
 interface PomodoroWidgetProps {
@@ -11,7 +15,7 @@ interface PomodoroWidgetProps {
   trackingEnabled?: boolean
 }
 
-export function PomodoroWidget({
+export const PomodoroWidget = memo(function PomodoroWidget({
   controller,
   trackingEnabled = true,
 }: PomodoroWidgetProps) {
@@ -28,10 +32,12 @@ export function PomodoroWidget({
     fallbackHeight: 340,
   })
 
+  const secondsLeft = usePomodoroClock(controller)
+  const formattedTime = formatPomodoroClock(secondsLeft)
+
   const {
     config,
     phase,
-    formattedTime,
     running,
     todayStats,
     toggleRun,
@@ -284,4 +290,4 @@ export function PomodoroWidget({
       )}
     </div>
   )
-}
+})

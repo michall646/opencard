@@ -15,6 +15,7 @@ import type {
   ReviewOrder,
 } from '@/lib/settingsStore'
 import {
+  buildActiveChildrenMap,
   collectSubtreeIds,
   compareOrderKeys,
   getDisabledDeckRemIds,
@@ -224,13 +225,16 @@ export function getCardsInScope(
   allRems: Rem[],
   allCards: Card[],
   scopeRemIds: string[],
+  childrenByParent?: Map<string | null, Rem[]>,
+  disabledRemIdsArg?: Set<string>,
 ): Card[] {
-  const disabledRemIds = getDisabledDeckRemIds(allRems)
+  const disabledRemIds = disabledRemIdsArg ?? getDisabledDeckRemIds(allRems)
   let allowedRemIds: Set<string> | null = null
   if (scopeRemIds.length > 0) {
+    const map = childrenByParent ?? buildActiveChildrenMap(allRems)
     allowedRemIds = new Set<string>()
     for (const id of scopeRemIds) {
-      for (const subId of collectSubtreeIds(allRems, id)) {
+      for (const subId of collectSubtreeIds(allRems, id, map)) {
         allowedRemIds.add(subId)
       }
     }
@@ -249,20 +253,33 @@ export function getExamPlanCards(
   allRems: Rem[],
   allCards: Card[],
   scopeRemIds: string[],
+  childrenByParent?: Map<string | null, Rem[]>,
+  disabledRemIds?: Set<string>,
 ): Card[] {
   if (scopeRemIds.length === 0) return []
-  return getCardsInScope(allRems, allCards, scopeRemIds)
+  return getCardsInScope(
+    allRems,
+    allCards,
+    scopeRemIds,
+    childrenByParent,
+    disabledRemIds,
+  )
 }
 
-export function getRemIdsForTag(allRems: Rem[], tag: string): Set<string> {
+export function getRemIdsForTag(
+  allRems: Rem[],
+  tag: string,
+  childrenByParent?: Map<string | null, Rem[]>,
+): Set<string> {
   const normalized = tag.trim().replace(/^#/, '').toLowerCase()
   const allowed = new Set<string>()
   if (!normalized) return allowed
 
+  const map = childrenByParent ?? buildActiveChildrenMap(allRems)
   for (const rem of allRems) {
     if (rem.deletedAt !== null) continue
     if (rem.tags.some((t) => t.toLowerCase() === normalized)) {
-      for (const subId of collectSubtreeIds(allRems, rem.id)) {
+      for (const subId of collectSubtreeIds(allRems, rem.id, map)) {
         allowed.add(subId)
       }
     }
@@ -292,15 +309,21 @@ export function findSoonestExamForRem(
   allRems: Rem[],
   examPlans: ExamPlan[],
   now = Date.now(),
+  childrenByParent?: Map<string | null, Rem[]>,
 ): ExamPlan | null {
   const upcoming = examPlans
     .filter((p) => p.isActive && p.examDate > now)
     .sort((a, b) => a.examDate - b.examDate)
 
+  const map =
+    upcoming.length > 0
+      ? (childrenByParent ?? buildActiveChildrenMap(allRems))
+      : undefined
+
   for (const plan of upcoming) {
     if (plan.scopeRemIds.length === 0) continue
     for (const scopeId of plan.scopeRemIds) {
-      const subtree = collectSubtreeIds(allRems, scopeId)
+      const subtree = collectSubtreeIds(allRems, scopeId, map)
       if (subtree.includes(remId)) return plan
     }
   }
@@ -499,6 +522,8 @@ export interface StudyQueueParams {
   excludeCardIds?: Set<string>
   shuffleSeed?: string | number
   now?: number
+  childrenByParent?: Map<string | null, Rem[]>
+  disabledRemIds?: Set<string>
 }
 
 function countNewStudiedTodayInCards(
@@ -543,7 +568,10 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
-  const disabledRemIds = getDisabledDeckRemIds(params.allRems)
+  const activeChildrenMap =
+    params.childrenByParent ?? buildActiveChildrenMap(params.allRems)
+  const disabledRemIds =
+    params.disabledRemIds ?? getDisabledDeckRemIds(params.allRems)
   const buriedRemIds = new Set<string>()
   if (burySiblings && !cramMode && buried.size > 0) {
     for (const card of params.allCards) {
@@ -588,7 +616,11 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   if (params.focusedExamPlan) {
     const scopeAllowedIds = new Set<string>()
     for (const id of params.focusedExamPlan.scopeRemIds) {
-      for (const subId of collectSubtreeIds(params.allRems, id)) {
+      for (const subId of collectSubtreeIds(
+        params.allRems,
+        id,
+        activeChildrenMap,
+      )) {
         scopeAllowedIds.add(subId)
       }
     }
@@ -603,6 +635,8 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       params.allRems,
       params.allCards,
       params.focusedExamPlan.scopeRemIds,
+      activeChildrenMap,
+      disabledRemIds,
     ).filter((c) => !buried.has(c.id) && !excluded.has(c.id))
 
     const unseenCount = scopedCards.filter((c) => c.reps === 0).length
@@ -719,10 +753,16 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
   let allowedRemIds: Set<string> | null = null
   if (params.scopeRemId) {
-    allowedRemIds = new Set(collectSubtreeIds(params.allRems, params.scopeRemId))
+    allowedRemIds = new Set(
+      collectSubtreeIds(params.allRems, params.scopeRemId, activeChildrenMap),
+    )
   }
   if (params.scopeTag) {
-    const tagAllowedIds = getRemIdsForTag(params.allRems, params.scopeTag)
+    const tagAllowedIds = getRemIdsForTag(
+      params.allRems,
+      params.scopeTag,
+      activeChildrenMap,
+    )
     if (allowedRemIds) {
       for (const id of allowedRemIds) {
         if (!tagAllowedIds.has(id)) allowedRemIds.delete(id)
@@ -742,6 +782,8 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       params.allRems,
       params.allCards,
       plan.scopeRemIds,
+      activeChildrenMap,
+      disabledRemIds,
     )
     const effectivePlanCards = allowedRemIds
       ? planCards.filter((c) => allowedRemIds.has(c.remId))
@@ -803,6 +845,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       params.allRems,
       activeUpcomingPlans,
       now,
+      activeChildrenMap,
     )
     if (coveringExam) {
       if (examAllowedCardIds.has(card.id)) {
@@ -891,7 +934,13 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
     const isNewNonExam =
       card.reps === 0 &&
-      !findSoonestExamForRem(card.remId, params.allRems, activeUpcomingPlans, now)
+      !findSoonestExamForRem(
+        card.remId,
+        params.allRems,
+        activeUpcomingPlans,
+        now,
+        activeChildrenMap,
+      )
     if (isNewNonExam) {
       if (newRemaining <= 0) {
         deferredByDailyLimitCount += 1

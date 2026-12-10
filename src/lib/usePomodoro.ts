@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { recordPomodoroSession } from '@/db/pomoRepository'
 import type { PomodoroLog, ReviewLog } from '@/types/domain'
 
@@ -74,11 +81,11 @@ export function formatPomodoroClock(totalSeconds: number): string {
 export interface PomodoroController {
   config: PomodoroConfig
   phase: TimerPhase
-  secondsLeft: number
-  formattedTime: string
   running: boolean
   completedFocusCount: number
   todayStats: { sessions: number; minutes: number }
+  subscribeClock: (listener: () => void) => () => void
+  getSecondsLeft: () => number
   durationForPhase: (targetPhase: TimerPhase, cfg?: PomodoroConfig) => number
   toggleRun: () => void
   switchPhase: (nextPhase: TimerPhase, nextCfg?: PomodoroConfig) => void
@@ -94,6 +101,16 @@ export interface PomodoroController {
   setAutoStart: (autoStart: boolean) => void
 }
 
+export function usePomodoroClock(
+  controller: Pick<PomodoroController, 'subscribeClock' | 'getSecondsLeft'>,
+): number {
+  return useSyncExternalStore(
+    controller.subscribeClock,
+    controller.getSecondsLeft,
+    controller.getSecondsLeft,
+  )
+}
+
 export function usePomodoro(params: {
   activeRemId: string | null
   trackingEnabled: boolean
@@ -104,7 +121,8 @@ export function usePomodoro(params: {
 
   const [config, setConfig] = useState<PomodoroConfig>(loadPrefs)
   const [phase, setPhase] = useState<TimerPhase>('focus')
-  const [secondsLeft, setSecondsLeft] = useState(() => loadPrefs().focusMin * 60)
+  const secondsLeftRef = useRef<number>(config.focusMin * 60)
+  const clockListenersRef = useRef<Set<() => void>>(new Set())
   const [running, setRunning] = useState(false)
   const [completedFocusCount, setCompletedFocusCount] = useState(0)
   const [dayStartMs] = useState(() => {
@@ -114,6 +132,23 @@ export function usePomodoro(params: {
   })
 
   const focusStartedAtRef = useRef<number | null>(null)
+
+  const subscribeClock = useCallback((listener: () => void) => {
+    clockListenersRef.current.add(listener)
+    return () => {
+      clockListenersRef.current.delete(listener)
+    }
+  }, [])
+
+  const getSecondsLeft = useCallback(() => secondsLeftRef.current, [])
+
+  const emitSecondsLeft = useCallback((next: number) => {
+    if (secondsLeftRef.current === next) return
+    secondsLeftRef.current = next
+    for (const listener of clockListenersRef.current) {
+      listener()
+    }
+  }, [])
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(config))
@@ -166,12 +201,12 @@ export function usePomodoro(params: {
       const nextPhase: TimerPhase =
         nextCount % 4 === 0 ? 'long_break' : 'short_break'
       setPhase(nextPhase)
-      setSecondsLeft(durationForPhase(nextPhase))
+      emitSecondsLeft(durationForPhase(nextPhase))
       setRunning(config.autoStart)
       focusStartedAtRef.current = config.autoStart ? Date.now() : null
     } else {
       setPhase('focus')
-      setSecondsLeft(durationForPhase('focus'))
+      emitSecondsLeft(durationForPhase('focus'))
       setRunning(config.autoStart)
       focusStartedAtRef.current = config.autoStart ? Date.now() : null
     }
@@ -183,22 +218,23 @@ export function usePomodoro(params: {
     completedFocusCount,
     durationForPhase,
     trackingEnabled,
+    emitSecondsLeft,
   ])
 
   useEffect(() => {
     if (!running) return
     const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer)
-          void handlePhaseComplete()
-          return 0
-        }
-        return prev - 1
-      })
+      const prev = secondsLeftRef.current
+      if (prev <= 1) {
+        window.clearInterval(timer)
+        emitSecondsLeft(0)
+        void handlePhaseComplete()
+        return
+      }
+      emitSecondsLeft(prev - 1)
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [running, handlePhaseComplete])
+  }, [running, handlePhaseComplete, emitSecondsLeft])
 
   const toggleRun = useCallback(() => {
     setRunning((prev) => {
@@ -221,10 +257,10 @@ export function usePomodoro(params: {
     (nextPhase: TimerPhase, nextCfg = config) => {
       setRunning(false)
       setPhase(nextPhase)
-      setSecondsLeft(durationForPhase(nextPhase, nextCfg))
+      emitSecondsLeft(durationForPhase(nextPhase, nextCfg))
       focusStartedAtRef.current = null
     },
-    [config, durationForPhase],
+    [config, durationForPhase, emitSecondsLeft],
   )
 
   const applyPreset = useCallback(
@@ -232,10 +268,10 @@ export function usePomodoro(params: {
       const nextCfg = { ...config, focusMin, shortBreakMin, longBreakMin }
       setConfig(nextCfg)
       setRunning(false)
-      setSecondsLeft(durationForPhase(phase, nextCfg))
+      emitSecondsLeft(durationForPhase(phase, nextCfg))
       focusStartedAtRef.current = null
     },
-    [config, durationForPhase, phase],
+    [config, durationForPhase, phase, emitSecondsLeft],
   )
 
   const updateField = useCallback(
@@ -244,10 +280,10 @@ export function usePomodoro(params: {
       const nextCfg = { ...config, [field]: val }
       setConfig(nextCfg)
       if (!running) {
-        setSecondsLeft(durationForPhase(phase, nextCfg))
+        emitSecondsLeft(durationForPhase(phase, nextCfg))
       }
     },
-    [config, durationForPhase, phase, running],
+    [config, durationForPhase, phase, running, emitSecondsLeft],
   )
 
   const setAutoStart = useCallback((autoStart: boolean) => {
@@ -265,19 +301,36 @@ export function usePomodoro(params: {
     }
   }, [pomoLogs, dayStartMs])
 
-  return {
-    config,
-    phase,
-    secondsLeft,
-    formattedTime: formatPomodoroClock(secondsLeft),
-    running,
-    completedFocusCount,
-    todayStats,
-    durationForPhase,
-    toggleRun,
-    switchPhase,
-    applyPreset,
-    updateField,
-    setAutoStart,
-  }
+  return useMemo(
+    () => ({
+      config,
+      phase,
+      running,
+      completedFocusCount,
+      todayStats,
+      subscribeClock,
+      getSecondsLeft,
+      durationForPhase,
+      toggleRun,
+      switchPhase,
+      applyPreset,
+      updateField,
+      setAutoStart,
+    }),
+    [
+      config,
+      phase,
+      running,
+      completedFocusCount,
+      todayStats,
+      subscribeClock,
+      getSecondsLeft,
+      durationForPhase,
+      toggleRun,
+      switchPhase,
+      applyPreset,
+      updateField,
+      setAutoStart,
+    ],
+  )
 }

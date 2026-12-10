@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   Cloud,
@@ -55,7 +55,7 @@ function getProviderLabel(providerId: SyncProviderId | null): string {
   return 'Local IndexedDB'
 }
 
-export function SyncStatusPopover({
+export const SyncStatusPopover = memo(function SyncStatusPopover({
   status,
   hasPendingChanges,
   lastSyncedAt,
@@ -285,4 +285,4 @@ export function SyncStatusPopover({
       )}
     </div>
   )
-}
+})

@@ -7,7 +7,7 @@ import {
 } from '@/lib/sync/registry'
 import { runSyncWithAdapter } from '@/lib/sync/syncEngine'
 import { subscribeSyncConfigChange } from '@/lib/sync/syncEvents'
-import { hashSnapshot } from '@/lib/sync/syncMerge'
+import { hashSnapshotParts, serializeSortedById } from '@/lib/sync/syncMerge'
 import {
   deriveSyncStatus,
   getAutoSyncDebounceMs,
@@ -88,39 +88,75 @@ export function useAutoSync({
   const startupSyncedRef = useRef(false)
   const lastAttemptAtRef = useRef<number>(0)
 
-  const currentHash = useMemo(() => {
-    if (!dataLoaded) return null
-    return hashSnapshot({
-      rems,
-      cards,
-      reviewLogs,
-      examPlans,
-      pomoLogs,
-      customThemes,
-      cssSnippets,
-    })
-  }, [
-    dataLoaded,
-    rems,
-    cards,
-    reviewLogs,
-    examPlans,
-    pomoLogs,
-    customThemes,
-    cssSnippets,
-  ])
-
-  const currentHashRef = useRef<string | null>(null)
-  useEffect(() => {
-    currentHashRef.current = currentHash
-  }, [currentHash])
-
   const adapter = useMemo(() => {
     void configVersion
     return getSyncAdapterById(providerId)
   }, [providerId, configVersion])
 
   const isConfigured = Boolean(adapter?.isConfigured())
+  const needsHash = dataLoaded && Boolean(providerId) && isConfigured
+
+  const remsJson = useMemo(
+    () => (needsHash ? serializeSortedById(rems) : ''),
+    [needsHash, rems],
+  )
+  const cardsJson = useMemo(
+    () => (needsHash ? serializeSortedById(cards) : ''),
+    [needsHash, cards],
+  )
+  const reviewLogsJson = useMemo(
+    () => (needsHash ? serializeSortedById(reviewLogs) : ''),
+    [needsHash, reviewLogs],
+  )
+  const examPlansJson = useMemo(
+    () => (needsHash ? serializeSortedById(examPlans) : ''),
+    [needsHash, examPlans],
+  )
+  const pomoLogsJson = useMemo(
+    () => (needsHash ? serializeSortedById(pomoLogs) : ''),
+    [needsHash, pomoLogs],
+  )
+  const customThemesJson = useMemo(
+    () =>
+      needsHash && customThemes.length > 0
+        ? serializeSortedById(customThemes)
+        : null,
+    [needsHash, customThemes],
+  )
+  const cssSnippetsJson = useMemo(
+    () =>
+      needsHash && cssSnippets.length > 0
+        ? serializeSortedById(cssSnippets)
+        : null,
+    [needsHash, cssSnippets],
+  )
+
+  const currentHash = useMemo(() => {
+    if (!needsHash) return null
+    return hashSnapshotParts({
+      remsJson,
+      cardsJson,
+      reviewLogsJson,
+      examPlansJson,
+      pomoLogsJson,
+      customThemesJson,
+      cssSnippetsJson,
+    })
+  }, [
+    needsHash,
+    remsJson,
+    cardsJson,
+    reviewLogsJson,
+    examPlansJson,
+    pomoLogsJson,
+    customThemesJson,
+    cssSnippetsJson,
+  ])
+
+  const currentHashRef = useRef<string | null>(null)
+  useEffect(() => {
+    currentHashRef.current = currentHash
+  }, [currentHash])
 
   const clearDebounceTimer = useCallback(() => {
     if (debounceTimerRef.current !== null) {

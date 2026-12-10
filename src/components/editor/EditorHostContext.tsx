@@ -1,19 +1,25 @@
 import type { ReactNode } from 'react'
 import {
-  EditorHostContext,
-  type EditorHostApi,
+  EditorBlockHostContext,
+  EditorDataHostContext,
+  type EditorBlockHostApi,
+  type EditorDataHostApi,
 } from '@/components/editor/useEditorHost'
 
 export function EditorHostProvider({
-  value,
+  blockValue,
+  dataValue,
   children,
 }: {
-  value: EditorHostApi
+  blockValue: EditorBlockHostApi
+  dataValue: EditorDataHostApi
   children: ReactNode
 }) {
   return (
-    <EditorHostContext.Provider value={value}>
-      {children}
-    </EditorHostContext.Provider>
+    <EditorBlockHostContext.Provider value={blockValue}>
+      <EditorDataHostContext.Provider value={dataValue}>
+        {children}
+      </EditorDataHostContext.Provider>
+    </EditorBlockHostContext.Provider>
   )
 }

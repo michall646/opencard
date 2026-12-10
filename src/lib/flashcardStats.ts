@@ -5,6 +5,7 @@ import {
 } from '@/db/cardRepository'
 import type { SchedulerSettings } from '@/lib/settingsStore'
 import {
+  buildActiveChildrenMap,
   collectSubtreeIds,
   getDeckDisabledState,
   getDisabledDeckRemIds,
@@ -171,13 +172,16 @@ export function computeFlashcardStats(params: {
       ? Math.round((matureCount / activeStudyCards) * 100)
       : 0
 
+  const activeChildrenMap = buildActiveChildrenMap(allRems)
   const documents = allRems.filter(
     (r) => r.deletedAt === null && r.type === 'document',
   )
   const decks: DeckStat[] = []
 
   for (const doc of documents) {
-    const subtree = new Set(collectSubtreeIds(allRems, doc.id))
+    const subtree = new Set(
+      collectSubtreeIds(allRems, doc.id, activeChildrenMap),
+    )
     const docCards = activeCards.filter((c) => subtree.has(c.remId))
     if (docCards.length === 0) continue
 
@@ -195,6 +199,8 @@ export function computeFlashcardStats(params: {
       todayReviewLogs: reviewLogs,
       buriedCardIds,
       now,
+      childrenByParent: activeChildrenMap,
+      disabledRemIds,
     })
     const docQueue = docQueueStatus.queue
 

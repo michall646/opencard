@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   AlertCircle,
   ArrowUpRight,
@@ -92,6 +101,7 @@ import {
   getDisabledDeckRemIds,
   newId,
 } from '@/lib/tree'
+import { formatPomodoroClock } from '@/lib/usePomodoro'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -243,11 +253,55 @@ interface ReviewViewProps {
   pomodoro?: {
     running: boolean
     phase: 'focus' | 'short_break' | 'long_break'
-    formattedTime: string
+    formattedTime?: string
+    subscribeClock?: (listener: () => void) => () => void
+    getSecondsLeft?: () => number
     toggleRun: () => void
   }
   onExit: () => void
 }
+
+const noopSubscribe = () => () => {}
+const fallbackSecondsSnapshot = () => 0
+
+const ReviewPomodoroPill = memo(function ReviewPomodoroPill({
+  phase,
+  formattedTime,
+  subscribeClock,
+  getSecondsLeft,
+  toggleRun,
+}: {
+  phase: 'focus' | 'short_break' | 'long_break'
+  formattedTime?: string
+  subscribeClock?: (listener: () => void) => () => void
+  getSecondsLeft?: () => number
+  toggleRun: () => void
+}) {
+  const subscribe = subscribeClock ?? noopSubscribe
+  const getSnapshot = getSecondsLeft ?? fallbackSecondsSnapshot
+  const liveSeconds = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const displayTime =
+    subscribeClock && getSecondsLeft
+      ? formatPomodoroClock(liveSeconds)
+      : (formattedTime ?? '')
+
+  return (
+    <button
+      type="button"
+      onClick={toggleRun}
+      title="Pomodoro running — click to pause"
+      className="inline-flex items-center gap-1.5 rounded-full border border-transparent sm:border bg-accent/70 sm:bg-card/80 px-2 py-1 sm:py-0.5 text-[11px] font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
+    >
+      <span
+        className={cn(
+          'size-1.5 rounded-full animate-pulse',
+          phase === 'focus' ? 'bg-emerald-500' : 'bg-amber-500',
+        )}
+      />
+      <span>{displayTime}</span>
+    </button>
+  )
+})
 
 interface HistoryEntry {
   card: Card
@@ -262,7 +316,7 @@ interface RequeueEntry {
   readyAfterStep: number
 }
 
-export function ReviewView({
+export const ReviewView = memo(function ReviewView({
   allRems,
   allCards,
   reviewLogs,
@@ -1528,22 +1582,13 @@ export function ReviewView({
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {pomodoro?.running && (
-              <button
-                type="button"
-                onClick={pomodoro.toggleRun}
-                title="Pomodoro running — click to pause"
-                className="inline-flex items-center gap-1.5 rounded-full border border-transparent sm:border bg-accent/70 sm:bg-card/80 px-2 py-1 sm:py-0.5 text-[11px] font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
-              >
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full animate-pulse',
-                    pomodoro.phase === 'focus'
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-500',
-                  )}
-                />
-                <span>{pomodoro.formattedTime}</span>
-              </button>
+              <ReviewPomodoroPill
+                phase={pomodoro.phase}
+                formattedTime={pomodoro.formattedTime}
+                subscribeClock={pomodoro.subscribeClock}
+                getSecondsLeft={pomodoro.getSecondsLeft}
+                toggleRun={pomodoro.toggleRun}
+              />
             )}
             <button
               type="button"
@@ -2907,4 +2952,4 @@ export function ReviewView({
       )}
     </div>
   )
-}
+})

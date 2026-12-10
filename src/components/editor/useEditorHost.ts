@@ -1,11 +1,9 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import type { BlockDropPlacement } from '@/components/editor/outlinerCommands'
 import type { BulletDotsMode } from '@/lib/settingsStore'
 import type { Card, Rem } from '@/types/domain'
 
-export interface EditorHostApi {
-  allRems: Rem[]
-  cardsByRem: Map<string, Card[]>
+export interface EditorBlockHostApi {
   draggingRemId: string | null
   bulletDots: BulletDotsMode
   openBlockMenuRemId: string | null
@@ -25,12 +23,44 @@ export interface EditorHostApi {
   onOpenOcclusionEditor?: (remId: string, imageSrc: string, imageAlt?: string) => void
 }
 
-export const EditorHostContext = createContext<EditorHostApi | null>(null)
+export interface EditorDataHostApi {
+  allRems: Rem[]
+  cardsByRem: Map<string, Card[]>
+  nonEmptyChildBulletCountByParent: Map<string, number>
+}
 
-export function useEditorHost(): EditorHostApi {
-  const ctx = useContext(EditorHostContext)
+export type EditorHostApi = EditorBlockHostApi & EditorDataHostApi
+
+export const EditorBlockHostContext =
+  createContext<EditorBlockHostApi | null>(null)
+export const EditorDataHostContext =
+  createContext<EditorDataHostApi | null>(null)
+
+export function useEditorBlockHost(): EditorBlockHostApi {
+  const ctx = useContext(EditorBlockHostContext)
   if (!ctx) {
-    throw new Error('useEditorHost must be used within EditorHostProvider')
+    throw new Error(
+      'useEditorBlockHost must be used within EditorHostProvider',
+    )
   }
   return ctx
+}
+
+export function useEditorDataHost(): EditorDataHostApi {
+  const ctx = useContext(EditorDataHostContext)
+  if (!ctx) {
+    throw new Error(
+      'useEditorDataHost must be used within EditorHostProvider',
+    )
+  }
+  return ctx
+}
+
+export function useEditorHost(): EditorHostApi {
+  const blockCtx = useEditorBlockHost()
+  const dataCtx = useEditorDataHost()
+  return useMemo(
+    () => ({ ...blockCtx, ...dataCtx }),
+    [blockCtx, dataCtx],
+  )
 }

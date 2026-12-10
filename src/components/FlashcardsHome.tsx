@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
   BarChart3,
   BookOpen,
@@ -67,7 +67,7 @@ export interface FlashcardsHomeProps {
   onOpenStatsSettings?: () => void
 }
 
-export function FlashcardsHome({
+export const FlashcardsHome = memo(function FlashcardsHome({
   allRems,
   allCards,
   reviewLogs,
@@ -734,4 +734,4 @@ export function FlashcardsHome({
       </div>
     </main>
   )
-}
+})

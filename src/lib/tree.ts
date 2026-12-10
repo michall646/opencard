@@ -65,17 +65,50 @@ export function buildBreadcrumbs(allRems: Rem[], targetId: string | null): Rem[]
   return trail
 }
 
-export function collectSubtreeIds(allRems: Rem[], rootId: string): string[] {
+export function buildActiveChildrenMap(allRems: Rem[]): Map<string | null, Rem[]> {
+  const map = new Map<string | null, Rem[]>()
+  for (const rem of allRems) {
+    if (rem.deletedAt !== null) continue
+    const list = map.get(rem.parentId)
+    if (list) {
+      list.push(rem)
+    } else {
+      map.set(rem.parentId, [rem])
+    }
+  }
+  return map
+}
+
+export function buildSortedActiveChildrenMap(
+  allRems: Rem[],
+): Map<string | null, Rem[]> {
+  const map = buildActiveChildrenMap(allRems)
+  for (const list of map.values()) {
+    list.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey))
+  }
+  return map
+}
+
+export function collectSubtreeIds(
+  allRems: Rem[],
+  rootId: string,
+  childrenByParent?: Map<string | null, Rem[]>,
+): string[] {
+  const map = childrenByParent ?? buildActiveChildrenMap(allRems)
   const result: string[] = [rootId]
   const queue: string[] = [rootId]
+  const seen = new Set<string>([rootId])
+  let head = 0
 
-  while (queue.length > 0) {
-    const currentId = queue.shift()!
-    for (const rem of allRems) {
-      if (rem.parentId === currentId && rem.deletedAt === null) {
-        result.push(rem.id)
-        queue.push(rem.id)
-      }
+  while (head < queue.length) {
+    const currentId = queue[head++]!
+    const children = map.get(currentId)
+    if (!children) continue
+    for (const rem of children) {
+      if (seen.has(rem.id)) continue
+      seen.add(rem.id)
+      result.push(rem.id)
+      queue.push(rem.id)
     }
   }
   return result

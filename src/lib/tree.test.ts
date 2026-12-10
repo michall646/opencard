@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildActiveChildrenMap,
   buildBreadcrumbs,
+  buildSortedActiveChildrenMap,
   collectSubtreeIds,
   computeKeyAfterLast,
   getActiveChildren,
@@ -209,5 +211,35 @@ describe('tree helpers', () => {
       inheritedFrom: null,
       isDisabled: false,
     })
+  })
+
+  it('builds active children maps and collects subtrees safely with cycles', () => {
+    const root = makeRem({ id: 'root', parentId: null, orderKey: 'a0' })
+    const b = makeRem({ id: 'b', parentId: 'root', orderKey: 'a1' })
+    const a = makeRem({ id: 'a', parentId: 'root', orderKey: 'a0' })
+    const deleted = makeRem({
+      id: 'del',
+      parentId: 'root',
+      orderKey: 'a2',
+      deletedAt: 100,
+    })
+    const cyc1 = makeRem({ id: 'cyc1', parentId: 'cyc2', orderKey: 'a0' })
+    const cyc2 = makeRem({ id: 'cyc2', parentId: 'cyc1', orderKey: 'a1' })
+    const childOfA = makeRem({ id: 'a-child', parentId: 'a', orderKey: 'a0' })
+
+    const all = [root, b, a, deleted, cyc1, cyc2, childOfA]
+    const activeMap = buildActiveChildrenMap(all)
+    expect(activeMap.get('root')?.map((r) => r.id)).toEqual(['b', 'a'])
+
+    const sortedMap = buildSortedActiveChildrenMap(all)
+    expect(sortedMap.get('root')?.map((r) => r.id)).toEqual(['a', 'b'])
+
+    expect(collectSubtreeIds(all, 'root', sortedMap)).toEqual([
+      'root',
+      'a',
+      'b',
+      'a-child',
+    ])
+    expect(collectSubtreeIds(all, 'cyc1', activeMap)).toEqual(['cyc1', 'cyc2'])
   })
 })
