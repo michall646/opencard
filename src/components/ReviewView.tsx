@@ -85,7 +85,13 @@ import {
   parseStructuredItems,
 } from '@/lib/structuredCard'
 import { TABLE_ROW_LABEL_COL_ID } from '@/lib/tableData'
-import { buildBreadcrumbs, collectSubtreeIds, getActiveChildren, newId } from '@/lib/tree'
+import {
+  buildBreadcrumbs,
+  collectSubtreeIds,
+  getActiveChildren,
+  getDisabledDeckRemIds,
+  newId,
+} from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -425,6 +431,11 @@ export function ReviewView({
     [sessionRequeue],
   )
 
+  const disabledRemIds = useMemo(
+    () => getDisabledDeckRemIds(allRems),
+    [allRems],
+  )
+
   const buriedInScopeIds = useMemo(() => {
     if (buriedIds.size === 0) return []
     if (focusedExamPlan) {
@@ -457,11 +468,12 @@ export function ReviewView({
         (c) =>
           c.deletedAt === null &&
           !c.suspended &&
+          !disabledRemIds.has(c.remId) &&
           (!allowedRemIds || allowedRemIds.has(c.remId)) &&
           buriedIds.has(c.id),
       )
       .map((c) => c.id)
-  }, [buriedIds, focusedExamPlan, allRems, allCards, scopeRemId, scopeTag])
+  }, [buriedIds, focusedExamPlan, allRems, allCards, scopeRemId, scopeTag, disabledRemIds])
 
   const queue = useMemo(() => {
     const base = buildStudyQueue({
@@ -523,7 +535,12 @@ export function ReviewView({
         sessionRequeue.some((r) => r.cardId === lockedCardId)
       if (stillInSession) {
         const locked = cardById.get(lockedCardId)
-        if (locked && locked.deletedAt === null && !locked.suspended) {
+        if (
+          locked &&
+          locked.deletedAt === null &&
+          !locked.suspended &&
+          !disabledRemIds.has(locked.remId)
+        ) {
           return locked
         }
       }
@@ -534,20 +551,32 @@ export function ReviewView({
     )
     if (readyRequeue) {
       const found = cardById.get(readyRequeue.cardId)
-      if (found && found.deletedAt === null && !found.suspended) return found
+      if (
+        found &&
+        found.deletedAt === null &&
+        !found.suspended &&
+        !disabledRemIds.has(found.remId)
+      ) {
+        return found
+      }
     }
 
     if (queue[0]) return queue[0]
 
     if (sessionRequeue[0]) {
       const fallback = cardById.get(sessionRequeue[0].cardId)
-      if (fallback && fallback.deletedAt === null && !fallback.suspended) {
+      if (
+        fallback &&
+        fallback.deletedAt === null &&
+        !fallback.suspended &&
+        !disabledRemIds.has(fallback.remId)
+      ) {
         return fallback
       }
     }
 
     return null
-  }, [pinnedCard, lockedCardId, cardById, sessionRequeue, stepCount, queue])
+  }, [pinnedCard, lockedCardId, cardById, sessionRequeue, stepCount, queue, disabledRemIds])
 
   const nextLockedCardId = pinnedCard ? lockedCardId : (currentCard?.id ?? null)
   if (nextLockedCardId !== lockedCardId) {

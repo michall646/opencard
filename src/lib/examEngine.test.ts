@@ -182,4 +182,31 @@ describe('examEngine', () => {
     expect(merged).toContain('Peroxisome')
     expect(new Set(merged.map((c) => c.toLowerCase())).size).toBe(4)
   })
+
+  it('excludes cards from disabled documents and folders when building exam items', () => {
+    const rems: Rem[] = [
+      { ...makeRem('f-off', null, 'folder'), deckDisabled: true },
+      makeRem('doc-off', 'f-off', 'document'),
+      makeRem('r-off', 'doc-off', 'bullet'),
+      makeRem('doc-on', null, 'document'),
+      makeRem('r-on', 'doc-on', 'bullet'),
+    ]
+    const cards: Card[] = [
+      makeCard('c-off', 'r-off', 'Ribosome'),
+      makeCard('c-on', 'r-on', 'Mitochondria'),
+    ]
+
+    const items = buildExamItems({
+      examId: 'exam-disabled',
+      allRems: rems,
+      allCards: cards,
+      scopeRemIds: [],
+      filter: 'all',
+      mode: 'recall',
+      questionLimit: 10,
+      rng: () => 0.5,
+    })
+
+    expect(items.map((i) => i.cardId)).toEqual(['c-on'])
+  })
 })

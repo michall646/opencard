@@ -59,6 +59,7 @@ import {
   buildStudyQueue,
   findSoonestExamForRem,
   getCardsForTag,
+  getCardsInScope,
   getExamPlanCards,
   getScopeQueueStatus,
   setCardsSuspendedByIds,
@@ -1035,5 +1036,77 @@ describe('exam scope enforcement, per-scope pacing, and deferral status', () => 
       now: now + 1000,
     })
     expect(unburiedSibQueue.map((c) => c.id)).toEqual(['c-rev'])
+  })
+
+  it('excludes cards in disabled documents and disabled folders without altering card.suspended', () => {
+    const disabledFolderRems: Rem[] = [
+      makeRem({ id: 'f-off', type: 'folder', content: 'Archived', deckDisabled: true }),
+      makeRem({ id: 'd-in-f', parentId: 'f-off', type: 'document', content: 'SubDoc', tags: ['bio'] }),
+      makeRem({ id: 'b-in-f', parentId: 'd-in-f', content: 'Q1 :: A1' }),
+      makeRem({ id: 'd-off', type: 'document', content: 'DisabledDoc', deckDisabled: true, tags: ['bio'] }),
+      makeRem({ id: 'b-off', parentId: 'd-off', content: 'Q2 :: A2' }),
+      makeRem({ id: 'd-on', type: 'document', content: 'ActiveDoc', tags: ['bio'] }),
+      makeRem({ id: 'b-on', parentId: 'd-on', content: 'Q3 :: A3' }),
+    ]
+    const cards: Card[] = [
+      makeCard('c-inf', 'b-in-f', now),
+      makeCard('c-off', 'b-off', now),
+      makeCard('c-on', 'b-on', now),
+    ]
+
+    expect(getCardsInScope(disabledFolderRems, cards, []).map((c) => c.id)).toEqual(['c-on'])
+    expect(getExamPlanCards(disabledFolderRems, cards, ['f-off']).map((c) => c.id)).toEqual([])
+    expect(getCardsForTag(disabledFolderRems, cards, 'bio').map((c) => c.id)).toEqual(['c-on'])
+
+    const globalStatus = getScopeQueueStatus({
+      allRems: disabledFolderRems,
+      allCards: cards,
+      now: now + 1000,
+    })
+    expect(globalStatus.queue.map((c) => c.id)).toEqual(['c-on'])
+    expect(globalStatus.disabledCount).toBe(2)
+    expect(globalStatus.totalActiveCards).toBe(1)
+
+    const docOffStatus = getScopeQueueStatus({
+      allRems: disabledFolderRems,
+      allCards: cards,
+      scopeRemId: 'd-off',
+      now: now + 1000,
+    })
+    expect(docOffStatus.dueCount).toBe(0)
+    expect(docOffStatus.disabledCount).toBe(1)
+    expect(docOffStatus.deferralReason).toBe('deck_disabled')
+
+    const cramOffStatus = getScopeQueueStatus({
+      allRems: disabledFolderRems,
+      allCards: cards,
+      scopeRemId: 'f-off',
+      cramMode: true,
+      now: now + 1000,
+    })
+    expect(cramOffStatus.dueCount).toBe(0)
+    expect(cramOffStatus.disabledCount).toBe(1)
+    expect(cramOffStatus.deferralReason).toBe('deck_disabled')
+
+    const examOffStatus = getScopeQueueStatus({
+      allRems: disabledFolderRems,
+      allCards: cards,
+      focusedExamPlan: {
+        id: 'ex-off',
+        title: 'Off Exam',
+        examDate: now + 5 * 86_400_000,
+        scopeRemIds: ['d-off'],
+        intensity: 'standard',
+        isActive: true,
+        createdAt: now,
+      },
+      now: now + 1000,
+    })
+    expect(examOffStatus.dueCount).toBe(0)
+    expect(examOffStatus.disabledCount).toBe(1)
+    expect(examOffStatus.deferralReason).toBe('deck_disabled')
+
+    // Per-card suspended flags remain untouched
+    expect(cards.every((c) => c.suspended === false)).toBe(true)
   })
 })

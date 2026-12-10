@@ -4,6 +4,8 @@ import {
   collectSubtreeIds,
   computeKeyAfterLast,
   getActiveChildren,
+  getDeckDisabledState,
+  getDisabledDeckRemIds,
   sortRems,
 } from '@/lib/tree'
 import type { Rem } from '@/types/domain'
@@ -80,5 +82,132 @@ describe('tree helpers', () => {
       'c1',
       'c2',
     ])
+  })
+
+  it('computes disabled deck ancestry, cascades folders, ignores deleted ancestors, and handles cycles safely', () => {
+    const folderDisabled = makeRem({
+      id: 'f-off',
+      parentId: null,
+      type: 'folder',
+      content: 'Archived',
+      deckDisabled: true,
+    })
+    const subFolder = makeRem({
+      id: 'f-sub',
+      parentId: 'f-off',
+      type: 'folder',
+      content: 'Sub',
+    })
+    const docInDisabledFolder = makeRem({
+      id: 'd-in-off',
+      parentId: 'f-sub',
+      type: 'document',
+      content: 'Inherited Doc',
+    })
+    const bulletInDisabledFolder = makeRem({
+      id: 'b-in-off',
+      parentId: 'd-in-off',
+      type: 'bullet',
+      content: 'Q :: A',
+    })
+    const docSelfDisabled = makeRem({
+      id: 'd-self',
+      parentId: null,
+      type: 'document',
+      content: 'Self Off',
+      deckDisabled: true,
+    })
+    const bulletSelfDisabled = makeRem({
+      id: 'b-self',
+      parentId: 'd-self',
+      type: 'bullet',
+      content: 'Q2 :: A2',
+    })
+    const docEnabled = makeRem({
+      id: 'd-on',
+      parentId: null,
+      type: 'document',
+      content: 'Active Doc',
+    })
+    const bulletEnabled = makeRem({
+      id: 'b-on',
+      parentId: 'd-on',
+      type: 'bullet',
+      content: 'Q3 :: A3',
+    })
+    const deletedParent = makeRem({
+      id: 'f-del',
+      parentId: null,
+      type: 'folder',
+      deckDisabled: true,
+      deletedAt: 500,
+    })
+    const docUnderDeletedParent = makeRem({
+      id: 'd-under-del',
+      parentId: 'f-del',
+      type: 'document',
+      content: 'Orphan Active',
+    })
+    const cycleA = makeRem({
+      id: 'cyc-a',
+      parentId: 'cyc-b',
+      type: 'folder',
+    })
+    const cycleB = makeRem({
+      id: 'cyc-b',
+      parentId: 'cyc-a',
+      type: 'folder',
+    })
+
+    const all = [
+      folderDisabled,
+      subFolder,
+      docInDisabledFolder,
+      bulletInDisabledFolder,
+      docSelfDisabled,
+      bulletSelfDisabled,
+      docEnabled,
+      bulletEnabled,
+      deletedParent,
+      docUnderDeletedParent,
+      cycleA,
+      cycleB,
+    ]
+
+    const disabledIds = getDisabledDeckRemIds(all)
+    expect([...disabledIds].sort()).toEqual([
+      'b-in-off',
+      'b-self',
+      'd-in-off',
+      'd-self',
+      'f-off',
+      'f-sub',
+    ])
+
+    expect(getDeckDisabledState(all, 'd-in-off')).toEqual({
+      selfDisabled: false,
+      inheritedFrom: folderDisabled,
+      isDisabled: true,
+    })
+    expect(getDeckDisabledState(all, 'd-self')).toEqual({
+      selfDisabled: true,
+      inheritedFrom: null,
+      isDisabled: true,
+    })
+    expect(getDeckDisabledState(all, 'd-on')).toEqual({
+      selfDisabled: false,
+      inheritedFrom: null,
+      isDisabled: false,
+    })
+    expect(getDeckDisabledState(all, 'd-under-del')).toEqual({
+      selfDisabled: false,
+      inheritedFrom: null,
+      isDisabled: false,
+    })
+    expect(getDeckDisabledState(all, 'cyc-a')).toEqual({
+      selfDisabled: false,
+      inheritedFrom: null,
+      isDisabled: false,
+    })
   })
 })

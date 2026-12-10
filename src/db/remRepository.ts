@@ -535,6 +535,40 @@ export async function toggleRemPinned(id: string): Promise<void> {
   })
 }
 
+export async function setRemDeckDisabled(
+  id: string,
+  disabled: boolean,
+): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (
+    !rem ||
+    rem.deletedAt !== null ||
+    (rem.type !== 'document' && rem.type !== 'folder')
+  ) {
+    return
+  }
+  if (Boolean(rem.deckDisabled) === disabled) return
+  await db.rems.update(id, {
+    deckDisabled: disabled,
+    updatedHlc: nextHlc(),
+  })
+}
+
+export async function toggleRemDeckDisabled(id: string): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (
+    !rem ||
+    rem.deletedAt !== null ||
+    (rem.type !== 'document' && rem.type !== 'folder')
+  ) {
+    return
+  }
+  await db.rems.update(id, {
+    deckDisabled: !rem.deckDisabled,
+    updatedHlc: nextHlc(),
+  })
+}
+
 export async function updateRemAppearance(
   id: string,
   patch: { icon?: string | null; iconColor?: RemColor | null },

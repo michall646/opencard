@@ -44,7 +44,7 @@ import {
   type StatsTimeRange,
 } from '@/lib/detailedStats'
 import type { AppSettings } from '@/lib/settingsStore'
-import { buildBreadcrumbs } from '@/lib/tree'
+import { buildBreadcrumbs, getDisabledDeckRemIds } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type {
   Card,
@@ -250,6 +250,7 @@ export function StatisticsTab({
   })
 
   const scopeOptions = useMemo(() => {
+    const disabledRemIds = getDisabledDeckRemIds(allRems)
     const docIdsWithCards = new Set<string>()
     const remById = new Map(allRems.map((r) => [r.id, r]))
     for (const card of allCards) {
@@ -266,16 +267,25 @@ export function StatisticsTab({
     const items: Array<{ id: string; label: string; kind: 'folder' | 'document' }> = []
     for (const rem of allRems) {
       if (rem.deletedAt !== null) continue
+      const disabledSuffix = disabledRemIds.has(rem.id) ? ' (disabled)' : ''
       if (rem.type === 'folder') {
         const path = buildBreadcrumbs(allRems, rem.id)
           .map((r) => r.content || 'Untitled folder')
           .join(' / ')
-        items.push({ id: rem.id, label: `[Folder] ${path}`, kind: 'folder' })
+        items.push({
+          id: rem.id,
+          label: `[Folder] ${path}${disabledSuffix}`,
+          kind: 'folder',
+        })
       } else if (rem.type === 'document' && docIdsWithCards.has(rem.id)) {
         const path = buildBreadcrumbs(allRems, rem.id)
           .map((r) => r.content || 'Untitled')
           .join(' / ')
-        items.push({ id: rem.id, label: path, kind: 'document' })
+        items.push({
+          id: rem.id,
+          label: `${path}${disabledSuffix}`,
+          kind: 'document',
+        })
       }
     }
     return items.sort((a, b) => a.label.localeCompare(b.label))

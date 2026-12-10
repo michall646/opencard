@@ -14,7 +14,14 @@ import type {
   NewReviewMix,
   ReviewOrder,
 } from '@/lib/settingsStore'
-import { collectSubtreeIds, compareOrderKeys, newId, nextHlc, sortRems } from '@/lib/tree'
+import {
+  collectSubtreeIds,
+  compareOrderKeys,
+  getDisabledDeckRemIds,
+  newId,
+  nextHlc,
+  sortRems,
+} from '@/lib/tree'
 import type { Card, CardDirection, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
 export function getLogicalDayStartMs(now: number, dayStartHour = 4): number {
@@ -218,6 +225,7 @@ export function getCardsInScope(
   allCards: Card[],
   scopeRemIds: string[],
 ): Card[] {
+  const disabledRemIds = getDisabledDeckRemIds(allRems)
   let allowedRemIds: Set<string> | null = null
   if (scopeRemIds.length > 0) {
     allowedRemIds = new Set<string>()
@@ -232,6 +240,7 @@ export function getCardsInScope(
     (c) =>
       c.deletedAt === null &&
       !c.suspended &&
+      !disabledRemIds.has(c.remId) &&
       (!allowedRemIds || allowedRemIds.has(c.remId)),
   )
 }
@@ -268,8 +277,13 @@ export function getCardsForTag(
 ): Card[] {
   const allowedIds = getRemIdsForTag(allRems, tag)
   if (allowedIds.size === 0) return []
+  const disabledRemIds = getDisabledDeckRemIds(allRems)
   return allCards.filter(
-    (c) => c.deletedAt === null && !c.suspended && allowedIds.has(c.remId),
+    (c) =>
+      c.deletedAt === null &&
+      !c.suspended &&
+      !disabledRemIds.has(c.remId) &&
+      allowedIds.has(c.remId),
   )
 }
 
@@ -450,6 +464,7 @@ export type QueueDeferralReason =
   | 'exam_scheduled'
   | 'daily_limit'
   | 'all_suspended'
+  | 'deck_disabled'
   | 'empty'
 
 export interface ScopeQueueStatus {
@@ -457,6 +472,7 @@ export interface ScopeQueueStatus {
   dueCount: number
   totalActiveCards: number
   suspendedCount: number
+  disabledCount: number
   unseenCount: number
   deferredByExamCount: number
   deferredByDailyLimitCount: number
@@ -527,6 +543,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   const buried = params.buriedCardIds ?? new Set<string>()
   const excluded = params.excludeCardIds ?? new Set<string>()
   const examPlans = params.activeExamPlans ?? []
+  const disabledRemIds = getDisabledDeckRemIds(params.allRems)
   const buriedRemIds = new Set<string>()
   if (burySiblings && !cramMode && buried.size > 0) {
     for (const card of params.allCards) {
@@ -569,6 +586,19 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   const reviewsDoneToday = todaysLogs.length + unloggedReviewsToday
 
   if (params.focusedExamPlan) {
+    const scopeAllowedIds = new Set<string>()
+    for (const id of params.focusedExamPlan.scopeRemIds) {
+      for (const subId of collectSubtreeIds(params.allRems, id)) {
+        scopeAllowedIds.add(subId)
+      }
+    }
+    const disabledCount = params.allCards.filter(
+      (c) =>
+        c.deletedAt === null &&
+        scopeAllowedIds.has(c.remId) &&
+        disabledRemIds.has(c.remId),
+    ).length
+
     const scopedCards = getExamPlanCards(
       params.allRems,
       params.allCards,
@@ -589,10 +619,16 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
         dueCount: cramQueue.length,
         totalActiveCards: scopedCards.length,
         suspendedCount: 0,
+        disabledCount,
         unseenCount,
         deferredByExamCount: 0,
         deferredByDailyLimitCount: 0,
-        deferralReason: cramQueue.length === 0 ? 'empty' : 'caught_up',
+        deferralReason:
+          cramQueue.length === 0
+            ? disabledCount > 0
+              ? 'deck_disabled'
+              : 'empty'
+            : 'caught_up',
       }
     }
 
@@ -663,7 +699,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
     let deferralReason: QueueDeferralReason = 'caught_up'
     if (scopedCards.length === 0) {
-      deferralReason = 'empty'
+      deferralReason = disabledCount > 0 ? 'deck_disabled' : 'empty'
     } else if (queue.length === 0 && deferredByExamCount > 0) {
       deferralReason = 'exam_scheduled'
     }
@@ -673,6 +709,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       dueCount: queue.length,
       totalActiveCards: scopedCards.length,
       suspendedCount: 0,
+      disabledCount,
       unseenCount,
       deferredByExamCount,
       deferredByDailyLimitCount: 0,
@@ -732,6 +769,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
   let totalActiveCards = 0
   let suspendedCount = 0
+  let disabledCount = 0
   let unseenCount = 0
   let deferredByExamCount = 0
   let candidates: Card[] = []
@@ -739,6 +777,10 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
   for (const card of params.allCards) {
     if (card.deletedAt !== null) continue
     if (allowedRemIds && !allowedRemIds.has(card.remId)) continue
+    if (disabledRemIds.has(card.remId)) {
+      disabledCount += 1
+      continue
+    }
     if (card.suspended) {
       suspendedCount += 1
       continue
@@ -788,6 +830,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       dueCount: cramQueue.length,
       totalActiveCards,
       suspendedCount,
+      disabledCount,
       unseenCount,
       deferredByExamCount: 0,
       deferredByDailyLimitCount: 0,
@@ -795,7 +838,9 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
         totalActiveCards === 0
           ? suspendedCount > 0
             ? 'all_suspended'
-            : 'empty'
+            : disabledCount > 0
+              ? 'deck_disabled'
+              : 'empty'
           : 'caught_up',
     }
   }
@@ -865,7 +910,9 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
 
   let deferralReason: QueueDeferralReason = 'caught_up'
   if (totalActiveCards === 0) {
-    deferralReason = suspendedCount > 0 ? 'all_suspended' : 'empty'
+    if (suspendedCount > 0) deferralReason = 'all_suspended'
+    else if (disabledCount > 0) deferralReason = 'deck_disabled'
+    else deferralReason = 'empty'
   } else if (orderedQueue.length === 0) {
     if (deferredByDailyLimitCount > 0) {
       deferralReason = 'daily_limit'
@@ -879,6 +926,7 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
     dueCount: orderedQueue.length,
     totalActiveCards,
     suspendedCount,
+    disabledCount,
     unseenCount,
     deferredByExamCount,
     deferredByDailyLimitCount,
