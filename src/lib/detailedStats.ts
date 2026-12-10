@@ -4,7 +4,13 @@ import {
   type QueueDeferralReason,
 } from '@/db/cardRepository'
 import { DEFAULT_SETTINGS, type SchedulerSettings } from '@/lib/settingsStore'
-import { buildBreadcrumbs, collectSubtreeIds, todayIsoDate } from '@/lib/tree'
+import {
+  buildBreadcrumbs,
+  collectSubtreeIds,
+  getDeckDisabledState,
+  getDisabledDeckRemIds,
+  todayIsoDate,
+} from '@/lib/tree'
 import type {
   Card,
   CardDirection,
@@ -125,6 +131,9 @@ export interface DeckKnowledgeStat {
   remId: string
   title: string
   folderPath: string[]
+  folderRemId: string | null
+  folderSelfDisabled: boolean
+  folderInheritedDisabledFromTitle: string | null
   icon?: string | null
   iconColor?: RemColor | null
   folderColor?: RemColor | null
@@ -139,6 +148,10 @@ export interface DeckKnowledgeStat {
   deferredByExamCount: number
   deferredByDailyLimitCount: number
   deferralReason: QueueDeferralReason
+  isDisabled: boolean
+  selfDisabled: boolean
+  disabledByFolderId: string | null
+  disabledByFolderTitle: string | null
   masteryPercent: number
   avgRetrievabilityPercent: number
   knowledgeScorePercent: number
@@ -626,6 +639,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
   const allRems = input.allRems
   const allCards = input.allCards
   const activeCards = allCards.filter((c) => c.deletedAt === null)
+  const disabledRemIds = getDisabledDeckRemIds(allRems)
   const cardById = new Map<string, Card>(allCards.map((c) => [c.id, c]))
 
   // Scope subtree filtering
@@ -864,7 +878,12 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
     const folderPath = folderCrumbs.map(
       (anc) => anc.content.trim() || 'Untitled',
     )
-    const folderColor = folderCrumbs.at(-1)?.iconColor ?? null
+    const leafFolder = folderCrumbs.at(-1) ?? null
+    const leafFolderState = leafFolder
+      ? getDeckDisabledState(allRems, leafFolder.id)
+      : null
+    const disabledState = getDeckDisabledState(allRems, doc.id)
+    const folderColor = leafFolder?.iconColor ?? null
 
     let suspendedCount = 0
     let newCount = 0
@@ -903,11 +922,15 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       }
     }
 
-    const docActiveCards = docCards.length - suspendedCount
+    const unsuspendedDocCards = docCards.length - suspendedCount
     const masteryPercent =
-      docActiveCards > 0 ? round1((matureCount / docActiveCards) * 100) : 0
+      unsuspendedDocCards > 0
+        ? round1((matureCount / unsuspendedDocCards) * 100)
+        : 0
     const avgRetrievabilityPercent =
-      docActiveCards > 0 ? round1((retrievabilitySum / docActiveCards) * 100) : 0
+      unsuspendedDocCards > 0
+        ? round1((retrievabilitySum / unsuspendedDocCards) * 100)
+        : 0
 
     const docQueueStatus = getScopeQueueStatus({
       allRems,
@@ -982,11 +1005,16 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       remId: doc.id,
       title: docTitle,
       folderPath,
+      folderRemId: leafFolder?.id ?? null,
+      folderSelfDisabled: leafFolderState?.selfDisabled ?? false,
+      folderInheritedDisabledFromTitle: leafFolderState?.inheritedFrom
+        ? leafFolderState.inheritedFrom.content.trim() || 'Untitled'
+        : null,
       icon: doc.icon ?? null,
       iconColor: doc.iconColor ?? null,
       folderColor,
       totalCards: docCards.length,
-      activeCards: docActiveCards,
+      activeCards: disabledState.isDisabled ? 0 : unsuspendedDocCards,
       newCount,
       learningCount,
       youngCount,
@@ -996,6 +1024,12 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       deferredByExamCount: docQueueStatus.deferredByExamCount,
       deferredByDailyLimitCount: docQueueStatus.deferredByDailyLimitCount,
       deferralReason: docQueueStatus.deferralReason,
+      isDisabled: disabledState.isDisabled,
+      selfDisabled: disabledState.selfDisabled,
+      disabledByFolderId: disabledState.inheritedFrom?.id ?? null,
+      disabledByFolderTitle: disabledState.inheritedFrom
+        ? disabledState.inheritedFrom.content.trim() || 'Untitled'
+        : null,
       masteryPercent,
       avgRetrievabilityPercent,
       knowledgeScorePercent,
@@ -1010,6 +1044,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
 
   decks.sort(
     (a, b) =>
+      Number(a.isDisabled) - Number(b.isDisabled) ||
       b.dueCount - a.dueCount ||
       b.totalCards - a.totalCards ||
       a.title.localeCompare(b.title),
@@ -1517,7 +1552,7 @@ export function computeDetailedStats(input: DetailedStatsInput): DetailedStats {
       }
     }
 
-    if (c.fsrsState !== 'new') {
+    if (c.fsrsState !== 'new' && !disabledRemIds.has(c.remId)) {
       const isMature = c.fsrsState === 'review' && c.scheduledDays >= 21
       const bucketDayMs =
         c.dueAt < todayEndMs

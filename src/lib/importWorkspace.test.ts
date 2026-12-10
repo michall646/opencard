@@ -1,5 +1,36 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { Rem } from '@/types/domain'
+
+const { remsPut } = vi.hoisted(() => ({
+  remsPut: vi.fn(async (_rems: Rem[]) => undefined),
+}))
+
+vi.mock('@/db/database', () => ({
+  db: {
+    transaction: async (_mode: string, _tables: unknown, fn: () => Promise<void>) =>
+      fn(),
+    rems: {
+      clear: async () => undefined,
+      bulkPut: remsPut,
+      toArray: async () => [] as Rem[],
+    },
+    remRefs: { clear: async () => undefined },
+    cards: { clear: async () => undefined, bulkPut: async () => undefined, toArray: async () => [] },
+    reviewLogs: { clear: async () => undefined, bulkPut: async () => undefined, toArray: async () => [] },
+    examPlans: { clear: async () => undefined, bulkPut: async () => undefined, toArray: async () => [] },
+    pomoLogs: { clear: async () => undefined, bulkPut: async () => undefined, toArray: async () => [] },
+    syncOutbox: { clear: async () => undefined },
+    mediaAssets: { clear: async () => undefined },
+  },
+}))
+
+vi.mock('@/db/remRepository', () => ({
+  createRem: vi.fn(),
+  syncRefsForRem: vi.fn(async () => undefined),
+}))
+
 import {
+  importJsonBackup,
   parseJsonBackup,
   parseMarkdownToDocument,
 } from '@/lib/importWorkspace'
@@ -67,6 +98,39 @@ describe('parseJsonBackup', () => {
     expect(() =>
       parseJsonBackup(JSON.stringify({ app: 'other', rems: [], cards: [] })),
     ).toThrow('Not a valid openCard JSON backup')
+  })
+
+  it('preserves deckDisabled when importing JSON backups', async () => {
+    remsPut.mockClear()
+    await importJsonBackup(
+      JSON.stringify({
+        app: 'openCard',
+        version: 1,
+        rems: [
+          {
+            id: 'doc-off',
+            parentId: null,
+            orderKey: 'a0',
+            type: 'document',
+            content: 'Disabled Deck',
+            portalTargetId: null,
+            isPinned: false,
+            collapsed: false,
+            tags: [],
+            deckDisabled: true,
+            createdAt: 1,
+            updatedHlc: '0',
+            deletedAt: null,
+          },
+        ],
+        cards: [],
+      }),
+      'replace',
+    )
+
+    expect(remsPut).toHaveBeenCalledTimes(1)
+    const savedRems = remsPut.mock.calls[0][0] as Rem[]
+    expect(savedRems[0].deckDisabled).toBe(true)
   })
 })
 

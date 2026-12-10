@@ -1,4 +1,4 @@
-import { collectSubtreeIds } from '@/lib/tree'
+import { collectSubtreeIds, getDisabledDeckRemIds } from '@/lib/tree'
 import type { Card, ExamItem, ExamQuestionMode, Rem } from '@/types/domain'
 
 export type ExamCardFilter = 'all' | 'weak' | 'new'
@@ -213,8 +213,9 @@ export function buildExamItems(params: {
   rng?: () => number
 }): Omit<ExamItem, 'id'>[] {
   const rng = params.rng ?? Math.random
+  const disabledRemIds = getDisabledDeckRemIds(params.allRems)
   const activeCards = params.allCards.filter(
-    (c) => c.deletedAt === null && !c.suspended,
+    (c) => c.deletedAt === null && !c.suspended && !disabledRemIds.has(c.remId),
   )
 
   let filtered: Card[]
