@@ -50,10 +50,10 @@ export function ExamIndicator({
       }
     }
 
-    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [open, floatingRef])
@@ -72,7 +72,7 @@ export function ExamIndicator({
         aria-label={`${primary.plan.title} · ${primary.daysLeft}d left`}
         title={`${primary.plan.title} · ${primary.daysLeft}d left`}
         onClick={() => setOpen((prev) => !prev)}
-        className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+        className="h-8 gap-1 px-1.5 sm:px-2 text-xs text-muted-foreground hover:text-foreground"
       >
         <CalendarClock
           className={cn(
@@ -97,7 +97,7 @@ export function ExamIndicator({
             style={style}
             role="dialog"
             aria-label="Upcoming exams"
-            className="w-64 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg z-40 space-y-2.5"
+            className="w-[min(16rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg z-50 space-y-2.5"
           >
           <div className="space-y-2.5 divide-y">
             {exams.map(({ plan, daysLeft }, idx) => (
@@ -116,7 +116,7 @@ export function ExamIndicator({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 px-2.5 text-xs"
+                  className="h-8 sm:h-7 px-2.5 text-xs"
                   onClick={() => {
                     setOpen(false)
                     onStudyExamPlan(plan)
@@ -133,7 +133,7 @@ export function ExamIndicator({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="h-8 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setOpen(false)
                 onOpenExam()

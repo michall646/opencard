@@ -272,6 +272,13 @@ export function ActivityHeatmap({
                       prev?.cell.dateKey === cell.dateKey ? null : prev,
                     )
                   }
+                  onClick={() =>
+                    setHovered((prev) =>
+                      prev?.cell.dateKey === cell.dateKey
+                        ? null
+                        : { cell, x, y },
+                    )
+                  }
                   onFocus={() => setHovered({ cell, x, y })}
                   onBlur={() =>
                     setHovered((prev) =>
@@ -323,7 +330,7 @@ export function ActivityHeatmap({
         </div>
       </div>
 
-      <div className="text-muted-foreground mt-2 flex items-center justify-between text-[11px]">
+      <div className="text-muted-foreground mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span>Last 365 days</span>
         <div className="flex items-center gap-1.5">
           <span>Less</span>

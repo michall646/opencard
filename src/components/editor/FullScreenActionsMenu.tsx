@@ -530,11 +530,11 @@ export function FullScreenActionsMenu({
       aria-label="Command actions menu"
       data-testid="fullscreen-actions-menu"
       onClick={handleCloseAndRefocus}
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-start justify-center pt-[max(0.75rem,5vh)] sm:pt-[10vh] px-2.5 sm:px-4 pb-[env(safe-area-inset-bottom)]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col max-h-[76vh]"
+        className="w-full max-w-xl rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col max-h-[84dvh] sm:max-h-[76vh]"
       >
         {/* Context chips (like RemNote command palette header tags) */}
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-3 pb-1">
@@ -560,8 +560,15 @@ export function FullScreenActionsMenu({
               setSelectedIndex(0)
             }}
             placeholder="Type to search commands..."
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-base sm:text-sm outline-none placeholder:text-muted-foreground"
           />
+          <button
+            type="button"
+            onClick={handleCloseAndRefocus}
+            className="sm:hidden shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+          >
+            Close
+          </button>
         </div>
 
         {/* Scrollable command list */}
@@ -586,7 +593,7 @@ export function FullScreenActionsMenu({
                       onMouseEnter={() => setSelectedIndex(flatIdx)}
                       onClick={item.run}
                       className={cn(
-                        'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors cursor-pointer',
+                        'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 sm:py-2 text-left text-sm transition-colors cursor-pointer',
                         isActive
                           ? 'bg-accent text-accent-foreground'
                           : 'hover:bg-accent/60',
@@ -602,7 +609,7 @@ export function FullScreenActionsMenu({
                         </span>
                       </span>
                       {item.shortcut && (
-                        <kbd className="rounded border bg-background/70 px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground shrink-0">
+                        <kbd className="hidden sm:inline-block rounded border bg-background/70 px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground shrink-0">
                           {item.shortcut}
                         </kbd>
                       )}
@@ -615,7 +622,7 @@ export function FullScreenActionsMenu({
         </div>
 
         {/* Bottom navigation hint bar */}
-        <div className="flex items-center justify-between border-t bg-muted/20 px-3.5 py-1.5 text-xs text-muted-foreground">
+        <div className="hidden sm:flex items-center justify-between border-t bg-muted/20 px-3.5 py-1.5 text-xs text-muted-foreground">
           <span>Esc to close</span>
           <span className="flex items-center gap-1.5">
             <kbd className="inline-flex size-5 items-center justify-center rounded border bg-background/70">

@@ -105,6 +105,17 @@ export function App() {
   const [teachBackScope, setTeachBackScope] = useState<TeachBackScope | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileDrawerOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileDrawerOpen])
   const [searchState, setSearchState] = useState<{
     open: boolean
     initialQuery: string
@@ -545,6 +556,15 @@ export function App() {
     setUrlSafeMode(false)
   }
 
+  const mobileHeaderTitle =
+    view.kind === 'flashcards'
+      ? t(settings.language, 'nav.flashcards')
+      : view.kind === 'exam'
+        ? t(settings.language, 'nav.examMode')
+        : view.kind === 'editor'
+          ? activeEditorRem?.content || 'openCard'
+          : 'openCard'
+
   return (
     <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
@@ -558,6 +578,8 @@ export function App() {
             activeRemId={activeRemId}
             activeMode={view.kind}
             settings={settings}
+            isDark={isDark}
+            onToggleTheme={toggleThemeQuick}
             onSelectRem={handleSelectRem}
             onDeletedActiveRem={handleDeletedActiveRem}
             onDeletedRem={(deleted) => setUndoDeleteToast(deleted)}
@@ -574,46 +596,39 @@ export function App() {
         </div>
       )}
 
-      {/* Mobile slide-over sidebar */}
+      {/* Full-screen mobile navigation view */}
       {mobileDrawerOpen && !isStudyMode && (
-        <div className="fixed inset-0 z-40 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setMobileDrawerOpen(false)}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation sidebar"
+          className="fixed inset-0 z-40 md:hidden flex bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <Sidebar
+            allRems={allRems}
+            dueCount={dueCount}
+            soonestExamDaysLeft={soonestExamDaysLeft}
+            trashedCount={trashedCount}
+            activeRemId={activeRemId}
+            activeMode={view.kind}
+            settings={settings}
+            isDark={isDark}
+            onToggleTheme={toggleThemeQuick}
+            onSelectRem={handleSelectRem}
+            onDeletedActiveRem={handleDeletedActiveRem}
+            onDeletedRem={(deleted) => setUndoDeleteToast(deleted)}
+            onOpenFlashcards={() => handleOpenFlashcards()}
+            onOpenExam={() => handleOpenExam()}
+            onOpenSearch={() => {
+              setMobileDrawerOpen(false)
+              setSearchState({ open: true, initialQuery: '' })
+            }}
+            onOpenSettings={() =>
+              setSettingsState({ open: true, tab: 'profile' })
+            }
+            onOpenTrash={() => setTrashOpen(true)}
+            onCloseMobile={() => setMobileDrawerOpen(false)}
           />
-          <div className="relative z-50 h-full bg-background shadow-xl flex">
-            <Sidebar
-              allRems={allRems}
-              dueCount={dueCount}
-              soonestExamDaysLeft={soonestExamDaysLeft}
-              trashedCount={trashedCount}
-              activeRemId={activeRemId}
-              activeMode={view.kind}
-              settings={settings}
-              onSelectRem={handleSelectRem}
-              onDeletedActiveRem={handleDeletedActiveRem}
-              onDeletedRem={(deleted) => setUndoDeleteToast(deleted)}
-              onOpenFlashcards={() => handleOpenFlashcards()}
-              onOpenExam={() => handleOpenExam()}
-              onOpenSearch={() => {
-                setMobileDrawerOpen(false)
-                setSearchState({ open: true, initialQuery: '' })
-              }}
-              onOpenSettings={() =>
-                setSettingsState({ open: true, tab: 'profile' })
-              }
-              onOpenTrash={() => setTrashOpen(true)}
-              onCloseMobile={() => setMobileDrawerOpen(false)}
-            />
-            <button
-              type="button"
-              aria-label="Close sidebar"
-              onClick={() => setMobileDrawerOpen(false)}
-              className="absolute top-3 right-3 p-1 rounded text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
         </div>
       )}
 
@@ -646,25 +661,29 @@ export function App() {
         )}
         <header
           className={cn(
-            'h-12 border-b px-3 sm:px-4 flex items-center justify-between shrink-0',
+            'min-h-12 border-b px-2 sm:px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 shrink-0',
             isStudyMode && 'hidden',
           )}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 min-w-0 flex-1">
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden size-8"
+              className="md:hidden size-9 shrink-0"
               aria-label="Open menu"
               onClick={() => setMobileDrawerOpen(true)}
             >
               <Menu className="size-4" />
             </Button>
 
+            <span className="md:hidden text-sm font-medium text-muted-foreground truncate">
+              {mobileHeaderTitle}
+            </span>
+
             <Button
               variant="ghost"
               size="icon"
-              className="hidden md:inline-flex size-8"
+              className="hidden md:inline-flex size-8 shrink-0"
               aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
               onClick={() => setSidebarOpen((prev) => !prev)}
             >
@@ -676,7 +695,7 @@ export function App() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
             <SyncStatusPopover
               status={syncStatus}
               hasPendingChanges={hasPendingChanges}
@@ -704,12 +723,12 @@ export function App() {
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-2 text-xs text-muted-foreground"
+              className="size-9 px-0 border-transparent bg-transparent shadow-none sm:border-input sm:bg-background sm:shadow-xs sm:w-auto sm:h-8 sm:px-2.5 gap-2 text-xs text-muted-foreground"
               aria-label={t(settings.language, 'nav.search')}
               title={`${t(settings.language, 'nav.search')} (Ctrl+K)`}
               onClick={() => setSearchState({ open: true, initialQuery: '' })}
             >
-              <Search className="size-3.5" />
+              <Search className="size-4 sm:size-3.5" />
               <span className="hidden sm:inline">
                 {t(settings.language, 'nav.search')}
               </span>
@@ -721,7 +740,7 @@ export function App() {
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="hidden md:inline-flex size-8"
               aria-label="Toggle theme"
               onClick={toggleThemeQuick}
             >
@@ -731,7 +750,7 @@ export function App() {
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="hidden md:inline-flex size-8"
               aria-label="Settings"
               title="Settings"
               onClick={() => setSettingsState({ open: true, tab: 'profile' })}
@@ -962,31 +981,33 @@ export function App() {
       )}
 
       {undoDeleteToast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg border bg-popover px-3.5 py-2.5 text-xs text-popover-foreground shadow-xl">
-          <span className="max-w-56 truncate">
+        <div className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-4 z-50 flex items-center justify-between sm:justify-start gap-3 rounded-lg border bg-popover px-3.5 py-2.5 text-xs text-popover-foreground shadow-xl">
+          <span className="min-w-0 flex-1 sm:flex-initial sm:max-w-56 truncate">
             Moved &ldquo;{undoDeleteToast.title}&rdquo; to Trash
           </span>
-          <button
-            type="button"
-            onClick={async () => {
-              const targetId = undoDeleteToast.id
-              setUndoDeleteToast(null)
-              const ok = await restoreRemSubtree(targetId)
-              if (ok) handleSelectRem(targetId)
-            }}
-            className="inline-flex items-center gap-1 font-medium text-primary hover:underline cursor-pointer"
-          >
-            <RotateCcw className="size-3" />
-            <span>Undo</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => setUndoDeleteToast(null)}
-            className="rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <X className="size-3.5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                const targetId = undoDeleteToast.id
+                setUndoDeleteToast(null)
+                const ok = await restoreRemSubtree(targetId)
+                if (ok) handleSelectRem(targetId)
+              }}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-1 font-medium text-primary hover:underline cursor-pointer"
+            >
+              <RotateCcw className="size-3" />
+              <span>Undo</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setUndoDeleteToast(null)}
+              className="rounded p-1.5 -mr-1 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
         </div>
       )}
     </div>

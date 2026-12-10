@@ -91,7 +91,7 @@ export function ImageBlockView(props: NodeViewProps) {
           data-image-controls=""
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg border bg-popover/95 px-1 py-0.5 text-[11px] text-popover-foreground shadow-md opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity"
+          className="absolute top-2 right-2 flex flex-wrap items-center gap-0.5 max-w-[calc(100%-1rem)] rounded-lg border bg-popover/95 px-1 py-0.5 text-[11px] text-popover-foreground shadow-md opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 focus-within:opacity-100 transition-opacity"
         >
           {WIDTH_PRESETS.map((preset) => {
             const active =
@@ -399,9 +399,9 @@ export function ImageInlineView(props: NodeViewProps) {
               e.stopPropagation()
               host.onOpenOcclusionEditor?.(remId, src, alt)
             }}
-            className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-primary cursor-pointer transition-opacity"
+            className="rounded p-1.5 sm:p-0.5 text-muted-foreground opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 hover:text-primary cursor-pointer transition-opacity"
           >
-            <Scan className="size-3" />
+            <Scan className="size-3.5 sm:size-3" />
           </button>
         )}
         <button
@@ -418,9 +418,9 @@ export function ImageInlineView(props: NodeViewProps) {
             e.stopPropagation()
             props.deleteNode()
           }}
-          className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/img:opacity-100 hover:text-destructive cursor-pointer transition-opacity"
+          className="rounded p-1.5 sm:p-0.5 text-muted-foreground opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 hover:text-destructive cursor-pointer transition-opacity"
         >
-          <Trash2 className="size-3" />
+          <Trash2 className="size-3.5 sm:size-3" />
         </button>
       </span>
     </NodeViewWrapper>

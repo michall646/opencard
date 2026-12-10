@@ -397,7 +397,7 @@ function CommandPaletteDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-[15vh] px-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-[max(2rem,env(safe-area-inset-top))] sm:pt-[15vh] px-3 sm:px-4"
       onClick={() => onOpenChange(false)}
     >
       <div
@@ -412,11 +412,11 @@ function CommandPaletteDialog({
               value={query}
               onValueChange={setQuery}
               placeholder="Search folders, documents, bullets, #tags, or actions..."
-              className="flex h-11 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
+              className="flex h-11 w-full bg-transparent py-3 text-base sm:text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
 
-          <Command.List className="max-h-80 overflow-y-auto p-2 space-y-2">
+          <Command.List className="max-h-[60dvh] sm:max-h-80 overflow-y-auto p-2 space-y-2">
             {hasNoResults && (
               <div className="py-6 text-center text-sm text-muted-foreground">
                 No matching results.
@@ -434,7 +434,7 @@ function CommandPaletteDialog({
                     onStudyTag(filtered.studyTagMatch!.tag)
                     onOpenChange(false)
                   }}
-                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2.5 sm:py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <BookOpen className="size-4 text-primary shrink-0" />
@@ -459,7 +459,7 @@ function CommandPaletteDialog({
                     key={action.id}
                     value={action.id}
                     onSelect={action.onSelect}
-                    className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                    className="flex items-center gap-2 rounded-md px-2 py-2.5 sm:py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                   >
                     {action.icon}
                     <span>{action.label}</span>
@@ -483,7 +483,7 @@ function CommandPaletteDialog({
                         onSelectTheme(th)
                         onOpenChange(false)
                       }}
-                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                      className="flex items-center justify-between gap-2 rounded-md px-2 py-2 sm:py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Palette className="size-3.5 text-muted-foreground shrink-0" />
@@ -518,7 +518,7 @@ function CommandPaletteDialog({
                     key={`tag-${entry.tag}`}
                     value={`tag-${entry.tag}`}
                     onSelect={() => setQuery(`#${entry.tag}`)}
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 sm:py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Tag className="size-3.5 text-muted-foreground shrink-0" />
@@ -546,7 +546,7 @@ function CommandPaletteDialog({
                       onSelectRem(item.id)
                       onOpenChange(false)
                     }}
-                    className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                    className="flex items-center gap-2 rounded-md px-2 py-2.5 sm:py-2 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                   >
                     <RemIcon rem={item} className="size-4 shrink-0" />
                     <span className="truncate">
@@ -576,7 +576,7 @@ function CommandPaletteDialog({
                         onSelectRem(bullet.id)
                         onOpenChange(false)
                       }}
-                      className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
+                      className="flex items-start gap-2 rounded-md px-2 py-2 sm:py-1.5 text-sm text-foreground cursor-pointer aria-selected:bg-accent"
                     >
                       <Hash className="size-3.5 text-muted-foreground shrink-0 mt-1" />
                       <div className="min-w-0 flex-1">

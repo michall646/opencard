@@ -126,7 +126,7 @@ function EditorAnchoredPopup({
         ref={floatingRef}
         style={style}
         onMouseDown={(e) => e.preventDefault()}
-        className="z-50 w-72 rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl"
+        className="z-50 w-[min(18rem,calc(100vw-16px))] max-h-[min(18rem,calc(100dvh-24px))] overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-2xl"
       >
         {children}
       </div>
@@ -1140,6 +1140,62 @@ export function NotionDocumentEditor({
     }
   }, [bubbleState, cardsByRem])
 
+  const openBlockActionsFromToolbar = useCallback(() => {
+    if (!editor) return
+    const { state } = editor
+    const { from, to } = state.selection
+    let blocks = getAllTouchedRemBlocks(state.doc, from, to)
+    if (blocks.length === 0) {
+      const current = findDeepestRemBlockAtPos(state.doc, from)
+      if (current) {
+        const blockId = String(current.remNode.attrs.id ?? '')
+        if (blockId) {
+          blocks = [
+            {
+              id: blockId,
+              node: current.remNode,
+              pos: current.remPos,
+              depth: current.remDepth,
+              parentPos: -1,
+            },
+          ]
+        }
+      }
+    }
+    const touchedIds = blocks.map((b) => b.id).filter(Boolean)
+    if (touchedIds.length === 0) return
+
+    let totalCards = 0
+    let suspended = 0
+    let basicDelims = 0
+    for (const b of blocks) {
+      const cards = cardsByRem.get(b.id) ?? []
+      for (const c of cards) {
+        totalCards += 1
+        if (c.suspended) suspended += 1
+      }
+      const body = b.node.firstChild
+      if (
+        body &&
+        body.type.name !== 'portalBlock' &&
+        body.type.name !== 'codeBlock' &&
+        body.type.name !== 'mathBlock' &&
+        body.type.name !== 'imageBlock'
+      ) {
+        const delim = extractCardDelimiter(serializeBlockNode(body.toJSON()))
+        if (delim && !delim.isMultiline) basicDelims += 1
+      }
+    }
+
+    setMoreMenuState({
+      selectionRange: { from, to },
+      touchedBlockIds: touchedIds,
+      hasCards: totalCards > 0,
+      hasBasicDelimiterCards: basicDelims > 0,
+      allCardsSuspended: totalCards > 0 && suspended === totalCards,
+    })
+  }, [editor, cardsByRem])
+
   return (
     <div
       className="notion-tiptap relative"
@@ -1181,6 +1237,7 @@ export function NotionDocumentEditor({
           editor={editor}
           mode={insertToolbarMode}
           onExecuteCommand={(id) => executeEditorCommand(id)}
+          onOpenBlockActions={openBlockActionsFromToolbar}
           aiConfigured={aiConfigured}
           hasAiCardGenerator={Boolean(onOpenAiCardGenerator)}
           portalTarget={toolbarPortalTarget}
@@ -1304,7 +1361,7 @@ export function NotionDocumentEditor({
               type="button"
               onClick={() => executeWikiPick(cand.content.trim())}
               className={cn(
-                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                'flex w-full items-center gap-2 rounded-md px-2 py-2 sm:py-1.5 text-left text-xs transition-colors cursor-pointer',
                 idx === popupIndex
                   ? 'bg-accent text-accent-foreground'
                   : 'hover:bg-accent/60',
@@ -1338,7 +1395,7 @@ export function NotionDocumentEditor({
                 type="button"
                 onClick={() => executeSlashPick(cmd)}
                 className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 sm:py-1.5 text-left text-xs transition-colors cursor-pointer',
                   idx === popupIndex
                     ? 'bg-accent text-accent-foreground'
                     : 'hover:bg-accent/60',

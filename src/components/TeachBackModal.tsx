@@ -462,14 +462,14 @@ function TeachBackModalBody({
         handleStop()
         onClose()
       }}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl h-[min(86dvh,46rem)] rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl h-[92dvh] sm:h-[min(86dvh,46rem)] rounded-t-2xl sm:rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="border-b px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-card/50">
+        <div className="border-b px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-card/50">
           <div className="flex items-center gap-2 min-w-0">
             <GraduationCap className="size-4 text-primary shrink-0" />
             <div className="min-w-0">
@@ -491,7 +491,7 @@ function TeachBackModalBody({
               aria-label="Teach-Back scope"
               value={activeScopeKey}
               onChange={(e) => handleScopeSelectChange(e.target.value)}
-              className="max-w-44 sm:max-w-56 rounded-md border bg-background px-2 py-1 text-xs outline-none truncate"
+              className="h-9 sm:h-8 max-w-44 sm:max-w-56 rounded-md border bg-background px-2 py-1 text-base sm:text-xs outline-none truncate"
             >
               {scopeOptions.activePlans.length > 0 && (
                 <optgroup label="Exam Plans">
@@ -528,7 +528,7 @@ function TeachBackModalBody({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8"
+                className="size-9 sm:size-8"
                 title="Reset session"
                 aria-label="Reset session"
                 onClick={handleResetSession}
@@ -541,7 +541,7 @@ function TeachBackModalBody({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 shrink-0"
+              className="size-9 sm:size-8 shrink-0"
               aria-label="Close modal"
               onClick={() => {
                 handleStop()
@@ -686,7 +686,7 @@ function TeachBackModalBody({
               />
             </div>
 
-            <div className="border-t px-4 py-3 bg-card/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-card/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs text-muted-foreground shrink-0">
                   Save to:
@@ -696,7 +696,7 @@ function TeachBackModalBody({
                     aria-label="Insert into document"
                     value={effectiveTargetDocId}
                     onChange={(e) => setSelectedDocId(e.target.value)}
-                    className="max-w-48 rounded-md border bg-background px-2 py-1 text-xs outline-none truncate"
+                    className="h-9 sm:h-8 max-w-48 rounded-md border bg-background px-2 py-1 text-base sm:text-xs outline-none truncate"
                   >
                     {context.candidateDocuments.map((doc) => (
                       <option key={doc.id} value={doc.id}>
@@ -720,7 +720,7 @@ function TeachBackModalBody({
                   insertingCards
                 }
                 onClick={() => void handleConfirmInsertCards()}
-                className="gap-1.5"
+                className="h-9 sm:h-8 gap-1.5"
               >
                 {insertingCards ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -905,9 +905,9 @@ function TeachBackModalBody({
             )}
 
             {/* Composer & Extract Gaps Action */}
-            <div className="border-t p-3 bg-card/50 space-y-2 shrink-0">
+            <div className="border-t px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-card/50 space-y-2 shrink-0">
               {hasAssistantReply && !streaming && (
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
                     Found a gap in your explanation?
                   </span>
@@ -918,7 +918,7 @@ function TeachBackModalBody({
                     data-testid="teachback-extract-cards-btn"
                     disabled={extractingCards}
                     onClick={() => void handleExtractGapCards()}
-                    className="h-7 px-2.5 text-xs gap-1.5"
+                    className="h-8 sm:h-7 px-2.5 text-xs gap-1.5"
                   >
                     {extractingCards ? (
                       <Loader2 className="size-3 animate-spin" />
@@ -959,7 +959,7 @@ function TeachBackModalBody({
                     }
                   }}
                   placeholder="Explain the concept in your own words..."
-                  className="flex-1 min-w-0 resize-none rounded-xl border bg-background px-3 py-2 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-ring"
+                  className="flex-1 min-w-0 resize-none rounded-xl border bg-background px-3 py-2 text-base sm:text-xs leading-relaxed outline-none focus:ring-2 focus:ring-ring"
                 />
                 {streaming ? (
                   <Button
@@ -968,7 +968,7 @@ function TeachBackModalBody({
                     variant="secondary"
                     aria-label="Stop response"
                     onClick={handleStop}
-                    className="size-9 shrink-0 rounded-xl"
+                    className="size-10 sm:size-9 shrink-0 rounded-xl"
                   >
                     <Square className="size-3.5 fill-current" />
                   </Button>
@@ -978,7 +978,7 @@ function TeachBackModalBody({
                     size="icon"
                     aria-label="Send explanation"
                     disabled={!draft.trim() || extractingCards}
-                    className="size-9 shrink-0 rounded-xl"
+                    className="size-10 sm:size-9 shrink-0 rounded-xl"
                   >
                     <Send className="size-3.5" />
                   </Button>

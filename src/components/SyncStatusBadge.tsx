@@ -94,10 +94,10 @@ export function SyncStatusBadge({
       size="sm"
       data-sync-status={status}
       className={cn(
-        'h-8 gap-1.5 text-xs',
-        status === 'error' && 'border-destructive/40 text-destructive',
+        'size-9 px-0 border-transparent bg-transparent shadow-none sm:h-8 sm:w-auto sm:px-2.5 sm:border-input sm:bg-background sm:shadow-xs gap-1.5 text-xs',
+        status === 'error' && 'text-destructive sm:border-destructive/40',
         (status === 'pending' || status === 'unlinked') &&
-          'border-warning/40',
+          'sm:border-warning/40',
       )}
       title={tooltip}
       aria-label={`${label} — ${tooltip}`}

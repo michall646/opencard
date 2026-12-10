@@ -100,10 +100,10 @@ export function SyncStatusPopover({
       }
     }
 
-    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [open, floatingRef])
@@ -132,7 +132,7 @@ export function SyncStatusPopover({
             style={style}
             role="dialog"
             aria-label="Sync status"
-            className="w-80 rounded-xl border bg-popover text-popover-foreground shadow-xl z-50 p-4 space-y-3"
+            className="w-[min(20rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-xl z-50 p-3.5 sm:p-4 space-y-3"
           >
           {/* Header */}
           <div className="flex items-start justify-between gap-2">
@@ -237,14 +237,14 @@ export function SyncStatusPopover({
           </div>
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-between gap-2 pt-2 border-t">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
             {providerId && status !== 'unlinked' ? (
               <Button
                 type="button"
                 size="sm"
                 disabled={syncing || status === 'offline'}
                 onClick={() => void onRunSync()}
-                className="h-8 gap-1.5 text-xs"
+                className="h-9 sm:h-8 gap-1.5 text-xs"
               >
                 <RefreshCw
                   className={cn('size-3.5', syncing && 'animate-spin')}
@@ -259,7 +259,7 @@ export function SyncStatusPopover({
                   setOpen(false)
                   onOpenSyncSettings()
                 }}
-                className="h-8 gap-1.5 text-xs"
+                className="h-9 sm:h-8 gap-1.5 text-xs"
               >
                 <Settings className="size-3.5" />
                 <span>Configure Sync</span>
@@ -274,7 +274,7 @@ export function SyncStatusPopover({
                 setOpen(false)
                 onOpenSyncSettings()
               }}
-              className="h-8 gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="h-9 sm:h-8 gap-1 text-xs text-muted-foreground hover:text-foreground"
             >
               <span>Sync Settings</span>
               <ArrowRight className="size-3.5" />

@@ -226,7 +226,7 @@ export function ProposedCardChecklist({
 
                 <div className="flex-1 min-w-0 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       {badges.map((b) => (
                         <span
                           key={b}
@@ -236,7 +236,7 @@ export function ProposedCardChecklist({
                         </span>
                       ))}
                       {item.rationale && (
-                        <span className="text-[11px] text-muted-foreground truncate max-w-xs">
+                        <span className="text-[11px] text-muted-foreground break-words min-w-0">
                           {item.rationale}
                         </span>
                       )}
@@ -249,7 +249,7 @@ export function ProposedCardChecklist({
                       onClick={() =>
                         onChange(items.filter((cur) => cur.id !== item.id))
                       }
-                      className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer shrink-0"
+                      className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer shrink-0"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -262,7 +262,7 @@ export function ProposedCardChecklist({
                     onChange={(e) =>
                       updateItem(item.id, e.target.value, item.children)
                     }
-                    className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
                   />
 
                   {showChildren && (
@@ -282,7 +282,7 @@ export function ProposedCardChecklist({
                               )
                               updateItem(item.id, item.content, nextChildren)
                             }}
-                            className="flex-1 rounded-md border bg-background px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-ring"
+                            className="flex-1 h-9 sm:h-8 rounded-md border bg-background px-2 py-1 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                           />
                           <button
                             type="button"
@@ -540,14 +540,14 @@ function AiCardPreviewModalBody({
         abortRef.current?.abort()
         onClose()
       }}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90dvh] rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90dvh] rounded-t-2xl sm:rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="border-b px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/50">
+        <div className="border-b px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/50">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="size-4 text-primary shrink-0" />
             <div className="min-w-0">
@@ -565,7 +565,7 @@ function AiCardPreviewModalBody({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            className="size-9 sm:size-8 shrink-0"
             aria-label="Close modal"
             onClick={() => {
               abortRef.current?.abort()
@@ -619,7 +619,7 @@ function AiCardPreviewModalBody({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4 min-h-0">
           {context.targetIsPrivate ? (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1.5">
               <div className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
@@ -648,7 +648,7 @@ function AiCardPreviewModalBody({
                           type="button"
                           onClick={opt.onSelect}
                           className={cn(
-                            'rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer',
+                            'rounded-full border px-2.5 py-1 sm:py-0.5 text-xs font-medium transition-colors cursor-pointer',
                             opt.active
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -671,7 +671,7 @@ function AiCardPreviewModalBody({
                           type="button"
                           onClick={() => setStyle(opt.id)}
                           className={cn(
-                            'rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer',
+                            'rounded-full border px-2.5 py-1 sm:py-0.5 text-xs font-medium transition-colors cursor-pointer',
                             style === opt.id
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -692,7 +692,7 @@ function AiCardPreviewModalBody({
                           type="button"
                           onClick={() => setCount(n)}
                           className={cn(
-                            'rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors cursor-pointer',
+                            'rounded-md border px-2.5 sm:px-2 py-1 sm:py-0.5 text-xs tabular-nums transition-colors cursor-pointer',
                             count === n
                               ? 'border-primary bg-primary/15 text-primary font-semibold'
                               : 'bg-background text-muted-foreground hover:bg-accent',
@@ -710,7 +710,7 @@ function AiCardPreviewModalBody({
                       value={focusHint}
                       onChange={(e) => setFocusHint(e.target.value)}
                       placeholder="Optional focus (e.g. definitions, mechanisms, clinical pitfalls)..."
-                      className="flex-1 rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="flex-1 h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                     />
                     {loading ? (
                       <Button
@@ -718,7 +718,7 @@ function AiCardPreviewModalBody({
                         variant="outline"
                         size="sm"
                         onClick={handleStop}
-                        className="gap-1.5 text-xs shrink-0"
+                        className="h-9 sm:h-8 gap-1.5 text-xs shrink-0"
                       >
                         <Square className="size-3.5" />
                         <span>Stop</span>
@@ -729,7 +729,7 @@ function AiCardPreviewModalBody({
                         size="sm"
                         data-testid="ai-cardgen-generate-btn"
                         onClick={() => void handleGenerate()}
-                        className="gap-1.5 text-xs shrink-0"
+                        className="h-9 sm:h-8 gap-1.5 text-xs shrink-0"
                       >
                         {hasGenerated ? (
                           <RefreshCw className="size-3.5" />
@@ -753,15 +753,15 @@ function AiCardPreviewModalBody({
               )}
 
               {error && (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive flex items-center justify-between gap-2">
-                  <span>{error}</span>
+                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 break-words">{error}</span>
                   {!initialProposals && (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => void handleGenerate()}
-                      className="h-7 px-2.5 text-xs shrink-0"
+                      className="h-8 sm:h-7 px-2.5 text-xs shrink-0"
                     >
                       Retry
                     </Button>
@@ -814,11 +814,12 @@ function AiCardPreviewModalBody({
         </div>
 
         {/* Footer */}
-        <div className="border-t bg-muted/20 px-4 py-3 flex items-center justify-end gap-2 shrink-0">
+        <div className="border-t bg-muted/20 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex flex-wrap items-center justify-end gap-2 shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="h-9 sm:h-8"
             onClick={() => {
               abortRef.current?.abort()
               onClose()
@@ -837,7 +838,7 @@ function AiCardPreviewModalBody({
               selectedToInsert.length === 0
             }
             onClick={() => void handleInsertConfirm()}
-            className="gap-1.5"
+            className="h-9 sm:h-8 gap-1.5"
           >
             {inserting && <Loader2 className="size-3.5 animate-spin" />}
             <span>

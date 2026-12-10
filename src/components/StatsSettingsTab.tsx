@@ -137,7 +137,7 @@ export function StatsSettingsTab({
             type="checkbox"
             checked={stats.trackingEnabled}
             onChange={(e) => update({ trackingEnabled: e.target.checked })}
-            className="accent-primary size-4 shrink-0 mt-0.5"
+            className="accent-primary size-5 sm:size-4 shrink-0 mt-0.5"
           />
         </label>
 
@@ -164,7 +164,7 @@ export function StatsSettingsTab({
             masterPaused ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
           )}
         >
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-medium text-foreground">
               Track response timing
             </div>
@@ -178,12 +178,12 @@ export function StatsSettingsTab({
             disabled={masterPaused}
             checked={stats.trackResponseTime}
             onChange={(e) => update({ trackResponseTime: e.target.checked })}
-            className="accent-primary size-4 shrink-0"
+            className="accent-primary size-5 sm:size-4 shrink-0"
           />
         </label>
 
         <label className="flex items-center justify-between gap-4 cursor-pointer">
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-medium text-foreground">
               Show session &amp; fatigue analytics
             </div>
@@ -198,7 +198,7 @@ export function StatsSettingsTab({
             onChange={(e) =>
               update({ trackSessionAnalytics: e.target.checked })
             }
-            className="accent-primary size-4 shrink-0"
+            className="accent-primary size-5 sm:size-4 shrink-0"
           />
         </label>
 
@@ -208,7 +208,7 @@ export function StatsSettingsTab({
             masterPaused ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
           )}
         >
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-medium text-foreground">
               Track Pomodoro &amp; Exam history
             </div>
@@ -223,12 +223,12 @@ export function StatsSettingsTab({
             onChange={(e) =>
               update({ trackPomodoroAndExams: e.target.checked })
             }
-            className="accent-primary size-4 shrink-0"
+            className="accent-primary size-5 sm:size-4 shrink-0"
           />
         </label>
 
         <label className="flex items-center justify-between gap-4 cursor-pointer">
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-medium text-foreground">
               Show streaks &amp; goals on Overview
             </div>
@@ -241,7 +241,7 @@ export function StatsSettingsTab({
             type="checkbox"
             checked={stats.showStreaksAndGoals}
             onChange={(e) => update({ showStreaksAndGoals: e.target.checked })}
-            className="accent-primary size-4 shrink-0"
+            className="accent-primary size-5 sm:size-4 shrink-0"
           />
         </label>
       </div>
@@ -249,7 +249,7 @@ export function StatsSettingsTab({
       {/* Goal Targets */}
       <div className="space-y-3 border-t pt-4">
         <div className="text-xs font-medium text-foreground">Goal Targets</div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="space-y-1.5">
             <span className="block text-xs font-medium text-foreground">
               Daily card goal
@@ -259,7 +259,7 @@ export function StatsSettingsTab({
               max={1000}
               value={dailyCardGoal}
               onCommit={(v) => onChangeDailyCardGoal(Math.round(v))}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               Synced with Profile daily goal
@@ -275,7 +275,7 @@ export function StatsSettingsTab({
               max={600}
               value={stats.dailyMinutesGoal}
               onCommit={(v) => update({ dailyMinutesGoal: Math.round(v) })}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               Target active study time per day
@@ -291,7 +291,7 @@ export function StatsSettingsTab({
               max={7}
               value={stats.weeklyDaysGoal}
               onCommit={(v) => update({ weeklyDaysGoal: Math.round(v) })}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               1 to 7 days per week
@@ -309,7 +309,7 @@ export function StatsSettingsTab({
               onCommit={(v) =>
                 update({ targetRetentionPercent: Math.round(v) })
               }
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               Benchmark line on retention charts
@@ -321,7 +321,7 @@ export function StatsSettingsTab({
       {/* Calibration */}
       <div className="space-y-3 border-t pt-4">
         <div className="text-xs font-medium text-foreground">Calibration</div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="space-y-1.5">
             <span className="block text-xs font-medium text-foreground">
               Idle time outlier cap (seconds)
@@ -331,7 +331,7 @@ export function StatsSettingsTab({
               max={300}
               value={stats.idleCapSeconds}
               onCommit={(v) => update({ idleCapSeconds: Math.round(v) })}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               Caps per-card time (30–300s) to ignore AFK pauses
@@ -347,7 +347,7 @@ export function StatsSettingsTab({
               max={60}
               value={stats.sessionGapMinutes}
               onCommit={(v) => update({ sessionGapMinutes: Math.round(v) })}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
             />
             <span className="block text-[11px] text-muted-foreground">
               Inactivity longer than this (5–60m) splits sessions
@@ -357,7 +357,7 @@ export function StatsSettingsTab({
       </div>
 
       {/* Danger / Privacy Action */}
-      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-2.5">
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 sm:p-4 space-y-2.5">
         <div className="text-xs font-semibold text-destructive">
           Clear Study &amp; Stats History
         </div>
@@ -382,7 +382,7 @@ export function StatsSettingsTab({
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
+            className="h-9 sm:h-8 gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
             onClick={() => {
               setConfirmClear(true)
               setClearedNotice(false)
@@ -396,6 +396,7 @@ export function StatsSettingsTab({
             <Button
               variant="destructive"
               size="sm"
+              className="h-9 sm:h-8"
               disabled={clearing}
               onClick={() => void handleClearHistory()}
             >
@@ -404,6 +405,7 @@ export function StatsSettingsTab({
             <Button
               variant="ghost"
               size="sm"
+              className="h-9 sm:h-8"
               disabled={clearing}
               onClick={() => setConfirmClear(false)}
             >

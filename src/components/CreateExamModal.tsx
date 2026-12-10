@@ -112,17 +112,17 @@ export function CreateExamModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-label="Schedule Exam"
-        className="w-full max-w-xl rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        className="w-full max-w-xl rounded-t-2xl sm:rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col h-[94dvh] sm:h-auto max-h-[94dvh] sm:max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header & Stepper */}
-        <div className="border-b px-5 py-3.5 space-y-3 shrink-0">
+        <div className="border-b px-4 sm:px-5 py-3 sm:py-3.5 space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CalendarClock className="size-4 text-muted-foreground" />
@@ -132,7 +132,7 @@ export function CreateExamModal({
               type="button"
               aria-label="Close modal"
               onClick={onClose}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <X className="size-4" />
             </button>
@@ -152,7 +152,7 @@ export function CreateExamModal({
                     if (clickable) setStep(item.step)
                   }}
                   className={cn(
-                    'rounded-md border px-2 py-1.5 text-[11px] font-medium text-center transition-colors',
+                    'rounded-md border px-1.5 sm:px-2 py-1.5 text-[11px] font-medium text-center leading-tight flex items-center justify-center transition-colors',
                     isCurrent
                       ? 'border-primary bg-primary/10 text-foreground'
                       : isPast
@@ -168,7 +168,7 @@ export function CreateExamModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {step === 1 && (
             <form
               id="create-exam-step1-form"
@@ -187,7 +187,7 @@ export function CreateExamModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g., Neuroanatomy Midterm"
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
 
@@ -201,7 +201,7 @@ export function CreateExamModal({
                     required
                     value={dateKey}
                     onChange={(e) => setDateKey(e.target.value)}
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                 </label>
 
@@ -215,7 +215,7 @@ export function CreateExamModal({
                           type="button"
                           onClick={() => setDateKey(targetKey)}
                           className={cn(
-                            'rounded border px-2 py-0.5 text-[11px] transition-colors cursor-pointer',
+                            'rounded border px-2.5 sm:px-2 py-1 sm:py-0.5 text-xs sm:text-[11px] transition-colors cursor-pointer',
                             dateKey === targetKey
                               ? 'border-primary bg-primary/10 text-foreground font-medium'
                               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -253,7 +253,7 @@ export function CreateExamModal({
                 label="Select folders or documents"
               />
 
-              <div className="rounded-lg border bg-card/50 px-3 py-2 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+              <div className="rounded-lg border bg-card/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                 <span
                   className={cn(
                     scopeIds.length === 0 &&
@@ -279,7 +279,7 @@ export function CreateExamModal({
                 <span className="text-xs font-medium text-muted-foreground">
                   Study Intensity
                 </span>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   {INTENSITY_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
@@ -292,10 +292,12 @@ export function CreateExamModal({
                           : 'bg-background hover:bg-accent',
                       )}
                     >
-                      <div className="text-[11px] font-medium">{opt.label}</div>
+                      <div className="text-xs sm:text-[11px] font-medium">
+                        {opt.label}
+                      </div>
                       <div
                         className={cn(
-                          'text-[10px]',
+                          'text-[11px] sm:text-[10px]',
                           intensity === opt.value
                             ? 'text-primary-foreground/80'
                             : 'text-muted-foreground',
@@ -330,9 +332,15 @@ export function CreateExamModal({
         </div>
 
         {/* Footer */}
-        <div className="border-t px-5 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/30">
+        <div className="border-t px-4 sm:px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 shrink-0 bg-card/30">
           {step === 1 ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 sm:h-8"
+              onClick={onClose}
+            >
               Cancel
             </Button>
           ) : (
@@ -340,7 +348,7 @@ export function CreateExamModal({
               type="button"
               variant="ghost"
               size="sm"
-              className="gap-1"
+              className="h-9 sm:h-8 gap-1"
               onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
             >
               <ChevronLeft className="size-3.5" />
@@ -353,7 +361,7 @@ export function CreateExamModal({
               type="button"
               size="sm"
               disabled={(step === 1 && !dateKey) || (step === 2 && scopeIds.length === 0)}
-              className="gap-1"
+              className="h-9 sm:h-8 gap-1"
               onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
             >
               <span>Next</span>
@@ -364,7 +372,7 @@ export function CreateExamModal({
               type="button"
               size="sm"
               disabled={saving || !dateKey || scopeIds.length === 0}
-              className="gap-1.5"
+              className="h-9 sm:h-8 gap-1.5"
               onClick={() => void handleCreate()}
             >
               <Plus className="size-3.5" />

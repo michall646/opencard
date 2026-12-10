@@ -20,12 +20,12 @@ export function TableFlashcardView({
   const meta = card.tableMeta
   if (!meta) {
     return (
-      <div className="space-y-3">
-        <div className="text-lg font-medium">
+      <div className="space-y-3 min-w-0">
+        <div className="text-lg font-medium break-words">
           <FormattedText text={card.prompt} interactive={false} />
         </div>
         {revealed && (
-          <div className="border-t pt-3">
+          <div className="border-t pt-3 break-words">
             <FormattedText text={card.answer} interactive={false} />
           </div>
         )}
@@ -37,33 +37,38 @@ export function TableFlashcardView({
     Boolean(meta.tableTitle.trim()) && meta.tableTitle.trim() !== 'Study Table'
 
   return (
-    <div className={cn('space-y-4', compact && 'space-y-2')}>
+    <div className={cn('space-y-4 min-w-0', compact && 'space-y-2')}>
       {showCustomTitle && (
-        <div className="text-xs font-medium text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground break-words">
           {meta.tableTitle}
         </div>
       )}
 
       <div
         className={cn(
+          'min-w-0 break-words',
           compact
             ? 'text-sm font-medium'
-            : 'text-lg sm:text-xl font-medium leading-relaxed',
+            : 'text-base sm:text-xl font-medium leading-relaxed',
         )}
       >
         {card.direction === 'reverse' ? (
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-muted-foreground">
+          <div className="space-y-1.5 min-w-0">
+            <div className="text-xs font-medium text-muted-foreground break-words">
               {meta.columnHeader}
             </div>
-            <FormattedText
-              text={meta.rowPreview.find((c) => c.isTarget)?.value || card.prompt}
-              interactive={false}
-            />
+            <div className="min-w-0 break-words">
+              <FormattedText
+                text={meta.rowPreview.find((c) => c.isTarget)?.value || card.prompt}
+                interactive={false}
+              />
+            </div>
           </div>
         ) : (
-          <div className={cn('flex flex-wrap items-center', compact ? 'gap-2' : 'gap-2.5')}>
-            <FormattedText text={meta.rowHeader} interactive={false} />
+          <div className={cn('flex flex-wrap items-center min-w-0', compact ? 'gap-2' : 'gap-2.5')}>
+            <span className="min-w-0 break-words">
+              <FormattedText text={meta.rowHeader} interactive={false} />
+            </span>
             <span
               aria-hidden="true"
               className={cn(
@@ -72,7 +77,7 @@ export function TableFlashcardView({
                 compact ? 'size-1.5' : 'size-2',
               )}
             />
-            <span className="text-muted-foreground font-medium">
+            <span className="min-w-0 break-words text-muted-foreground font-medium">
               {meta.columnHeader}
             </span>
           </div>
@@ -80,9 +85,10 @@ export function TableFlashcardView({
       </div>
 
       {revealed && (
-        <div className="border-t pt-3.5 study-reveal-enter">
+        <div className="border-t pt-3.5 study-reveal-enter min-w-0">
           <div
             className={cn(
+              'min-w-0 break-words overflow-x-auto max-w-full',
               compact
                 ? 'text-sm'
                 : 'text-base sm:text-lg text-foreground/90 leading-relaxed',

@@ -596,21 +596,21 @@ export function ExamView({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-background">
       {/* Header */}
-      <div className="border-b px-4 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2">
+      <div className="border-b px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 shrink-0">
             <GraduationCap className="size-4 text-muted-foreground shrink-0" />
             <span className="text-sm font-medium hidden sm:inline">
               Exam Mode
             </span>
           </div>
 
-          <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs">
+          <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs overflow-x-auto no-scrollbar min-w-0">
             <button
               type="button"
               onClick={() => setTab('scheduler')}
               className={cn(
-                'rounded px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer',
+                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                 tab === 'scheduler'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -622,7 +622,7 @@ export function ExamView({
               type="button"
               onClick={() => setTab('quiz')}
               className={cn(
-                'rounded px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer',
+                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                 tab === 'quiz'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -633,7 +633,7 @@ export function ExamView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {tab === 'quiz' && quizScreen === 'runner' && secondsRemaining !== null && (
             <span
               className={cn(
@@ -646,13 +646,18 @@ export function ExamView({
             </span>
           )}
           {tab === 'quiz' && quizScreen === 'runner' && (
-            <Button size="sm" onClick={() => void handleFinishExam()}>
+            <Button
+              size="sm"
+              className="h-9 sm:h-8"
+              onClick={() => void handleFinishExam()}
+            >
               Finish Quiz
             </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
+            className="size-9 sm:size-8"
             onClick={onExit}
             aria-label="Exit Exam Mode"
             title="Exit Exam Mode"
@@ -663,13 +668,13 @@ export function ExamView({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-8">
+      <div className="flex-1 overflow-y-auto px-3.5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-8">
         {tab === 'scheduler' && (
           <div className="max-w-3xl mx-auto space-y-6">
             {/* Create Exam Schedule */}
             <form
               onSubmit={handleCreatePlan}
-              className="rounded-xl border bg-card p-5 sm:p-6 space-y-4"
+              className="rounded-xl border bg-card p-4 sm:p-6 space-y-4"
             >
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold">Schedule an Exam</h2>
@@ -689,7 +694,7 @@ export function ExamView({
                     value={planTitle}
                     onChange={(e) => setPlanTitle(e.target.value)}
                     placeholder="e.g., Neuroanatomy Midterm"
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                 </label>
 
@@ -703,7 +708,7 @@ export function ExamView({
                     value={planDateStr}
                     min={todayIsoDate()}
                     onChange={(e) => setPlanDateStr(e.target.value)}
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 rounded-md border bg-background px-3 py-2 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                 </label>
               </div>
@@ -712,7 +717,7 @@ export function ExamView({
                 <span className="text-xs font-medium text-muted-foreground">
                   Study Intensity (FSRS target retention &amp; interval cap)
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
                     [
                       ['standard', 'Standard (93%)', 'Balanced intervals'],
@@ -734,7 +739,7 @@ export function ExamView({
                       <div className="text-xs font-medium">{label}</div>
                       <div
                         className={cn(
-                          'text-[10px]',
+                          'text-[11px] sm:text-[10px]',
                           planIntensity === val
                             ? 'text-primary-foreground/80'
                             : 'text-muted-foreground',
@@ -766,7 +771,7 @@ export function ExamView({
               <Button
                 type="submit"
                 disabled={!planDateStr || planScopeIds.length === 0}
-                className="gap-1.5"
+                className="gap-1.5 w-full sm:w-auto"
               >
                 <Plus className="size-4" />
                 <span>Create Exam Schedule</span>
@@ -809,19 +814,19 @@ export function ExamView({
                     <div
                       key={plan.id}
                       className={cn(
-                        'rounded-xl border bg-card p-5 space-y-4',
+                        'rounded-xl border bg-card p-4 sm:p-5 space-y-4 min-w-0',
                         !plan.isActive && 'opacity-70',
                       )}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-semibold text-base">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-semibold text-base break-words">
                               {plan.title}
                             </h4>
                             <span
                               className={cn(
-                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0',
                                 daysLeft <= 0
                                   ? 'border-destructive/50 text-destructive'
                                   : daysLeft <= 3
@@ -842,7 +847,7 @@ export function ExamView({
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <select
                             aria-label="Exam intensity"
                             value={plan.intensity}
@@ -852,7 +857,7 @@ export function ExamView({
                                 e.target.value as ExamIntensity,
                               )
                             }
-                            className="rounded-md border bg-background px-2 py-1 text-xs outline-none"
+                            className="h-9 sm:h-8 rounded-md border bg-background px-2.5 sm:px-2 py-1 text-base sm:text-xs outline-none"
                           >
                             <option value="standard">Standard (93%)</option>
                             <option value="intensive">Intensive (95%)</option>
@@ -862,7 +867,7 @@ export function ExamView({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-8"
+                            className="size-9 sm:size-8"
                             title={
                               plan.isActive
                                 ? 'Pause exam schedule'
@@ -880,7 +885,7 @@ export function ExamView({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-8 text-muted-foreground hover:text-destructive"
+                            className="size-9 sm:size-8 text-muted-foreground hover:text-destructive"
                             title="Delete exam schedule"
                             onClick={() => void deleteExamPlan(plan.id)}
                           >
@@ -960,7 +965,7 @@ export function ExamView({
 
         {tab === 'quiz' && quizScreen === 'builder' && (
           <div className="max-w-2xl mx-auto space-y-6">
-            <div className="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
+            <div className="rounded-xl border bg-card p-4 sm:p-6 space-y-5">
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold">Practice Quiz</h2>
                 <p className="text-xs text-muted-foreground">
@@ -994,7 +999,7 @@ export function ExamView({
                         type="button"
                         onClick={() => setFilter(val)}
                         className={cn(
-                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                          'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                           filter === val
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-background text-muted-foreground hover:bg-accent',
@@ -1024,7 +1029,7 @@ export function ExamView({
                         type="button"
                         onClick={() => setMode(val)}
                         className={cn(
-                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                          'rounded-md border px-1.5 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                           mode === val
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-background text-muted-foreground hover:bg-accent',
@@ -1049,7 +1054,7 @@ export function ExamView({
                         type="button"
                         onClick={() => setQuestionLimit(cnt)}
                         className={cn(
-                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                          'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                           questionLimit === cnt
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-background text-muted-foreground hover:bg-accent',
@@ -1077,7 +1082,7 @@ export function ExamView({
                         type="button"
                         onClick={() => setTimeLimitSec(opt.sec)}
                         className={cn(
-                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                          'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                           timeLimitSec === opt.sec
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-background text-muted-foreground hover:bg-accent',
@@ -1098,7 +1103,7 @@ export function ExamView({
                   </div>
                   <div className="space-y-2">
                     {(mode === 'type_in' || mode === 'mixed') && (
-                      <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                      <label className="flex items-start gap-2.5 py-0.5 text-xs cursor-pointer">
                         <Checkbox
                           data-testid="exam-ai-semantic-toggle"
                           checked={aiSemanticGrading}
@@ -1121,7 +1126,7 @@ export function ExamView({
 
                     {(mode === 'multiple_choice' || mode === 'mixed') && (
                       <div className="space-y-2">
-                        <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                        <label className="flex items-start gap-2.5 py-0.5 text-xs cursor-pointer">
                           <Checkbox
                             data-testid="exam-ai-distractors-toggle"
                             checked={aiSmartDistractors}
@@ -1144,7 +1149,7 @@ export function ExamView({
                         </label>
 
                         {aiSmartDistractors && (
-                          <label className="flex items-start gap-2.5 text-xs pl-6 cursor-pointer">
+                          <label className="flex items-start gap-2.5 py-0.5 text-xs pl-6 cursor-pointer">
                             <Checkbox
                               data-testid="exam-ai-scenarios-toggle"
                               checked={aiIncludeScenarios}
@@ -1171,7 +1176,7 @@ export function ExamView({
 
               <div className="flex items-center gap-2">
                 <Button
-                  className="flex-1 gap-1.5"
+                  className="flex-1 h-10 sm:h-9 gap-1.5"
                   disabled={availableMatchingCount === 0 || preparingAiQuiz}
                   onClick={() => void startExam()}
                 >
@@ -1191,6 +1196,7 @@ export function ExamView({
                   <Button
                     type="button"
                     variant="outline"
+                    className="h-10 sm:h-9"
                     onClick={() => aiAbortRef.current?.abort()}
                   >
                     Skip AI
@@ -1206,7 +1212,7 @@ export function ExamView({
             </div>
 
             {pastExams.length > 0 && (
-              <div className="rounded-xl border bg-card p-5 space-y-3">
+              <div className="rounded-xl border bg-card p-4 sm:p-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Recent Quizzes
                 </h3>
@@ -1214,15 +1220,17 @@ export function ExamView({
                   {pastExams.map((ex) => (
                     <div
                       key={ex.id}
-                      className="py-2 flex items-center justify-between text-sm"
+                      className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm min-w-0"
                     >
-                      <div>
-                        <span className="font-medium">{ex.title}</span>
-                        <span className="ml-2 text-xs text-muted-foreground">
+                      <div className="min-w-0">
+                        <span className="font-medium break-words">
+                          {ex.title}
+                        </span>
+                        <span className="ml-2 text-xs text-muted-foreground whitespace-nowrap">
                           {ex.questionLimit} questions
                         </span>
                       </div>
-                      <span className="text-xs font-medium">
+                      <span className="text-xs font-medium shrink-0">
                         {ex.score !== null ? `${ex.score}%` : 'In progress'}
                       </span>
                     </div>
@@ -1234,14 +1242,14 @@ export function ExamView({
         )}
 
         {tab === 'quiz' && quizScreen === 'runner' && currentItem && (
-          <div className="max-w-2xl mx-auto space-y-5">
+          <div className="max-w-2xl mx-auto space-y-4 sm:space-y-5">
             {aiQuizNotice && (
               <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between gap-2">
                 <span>{aiQuizNotice}</span>
                 <button
                   type="button"
                   onClick={() => setAiQuizNotice(null)}
-                  className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="p-1 -mr-1 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
                   aria-label="Dismiss notice"
                 >
                   <X className="size-3.5" />
@@ -1249,7 +1257,7 @@ export function ExamView({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 sm:flex-wrap">
               {items.map((item, idx) => {
                 const aiGrade = aiGradesByItemId[item.id]
                 const isPartial = aiGrade?.verdict === 'partial'
@@ -1259,7 +1267,7 @@ export function ExamView({
                     type="button"
                     onClick={() => jumpToQuestion(idx)}
                     className={cn(
-                      'relative size-8 rounded-md border text-xs font-medium transition-colors cursor-pointer',
+                      'relative size-9 sm:size-8 shrink-0 rounded-md border text-xs font-medium transition-colors cursor-pointer',
                       idx === currentIndex && 'ring-2 ring-ring',
                       isPartial
                         ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -1277,8 +1285,8 @@ export function ExamView({
               })}
             </div>
 
-            <div className="rounded-xl border bg-card p-6 sm:p-8 space-y-6">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <div className="rounded-xl border bg-card p-4 sm:p-8 space-y-5 sm:space-y-6 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
                   Question {currentIndex + 1} of {items.length} ·{' '}
                   {currentItem.mode.replace('_', ' ')}
@@ -1287,7 +1295,7 @@ export function ExamView({
                   type="button"
                   onClick={() => void toggleFlag()}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-accent cursor-pointer',
+                    'inline-flex items-center gap-1 rounded px-2.5 py-1.5 sm:px-2 sm:py-1 hover:bg-accent cursor-pointer',
                     currentItem.flagged && 'text-amber-500 font-medium',
                   )}
                 >
@@ -1300,7 +1308,7 @@ export function ExamView({
 
               <div
                 className={cn(
-                  'text-lg sm:text-xl leading-relaxed',
+                  'text-base sm:text-xl leading-relaxed min-w-0 break-words',
                   currentItemCard?.cardType === 'cloze'
                     ? 'font-normal'
                     : 'font-medium',
@@ -1349,7 +1357,7 @@ export function ExamView({
                     <div className="text-xs font-medium text-muted-foreground">
                       Recall the parent concept for these items:
                     </div>
-                    <div className="rounded-lg border bg-muted/25 px-4 py-3 text-base sm:text-lg font-medium leading-relaxed">
+                    <div className="rounded-lg border bg-muted/25 px-3.5 sm:px-4 py-3 text-base sm:text-lg font-medium leading-relaxed">
                       <StructuredCardList
                         items={currentItemCard.items}
                         fallbackText={currentItem.prompt}
@@ -1378,7 +1386,7 @@ export function ExamView({
                           )
                         }
                         className={cn(
-                          'w-full flex items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-colors cursor-pointer',
+                          'w-full flex items-center gap-3 rounded-lg border px-3.5 sm:px-4 py-3 text-left text-sm transition-colors cursor-pointer min-w-0',
                           selected
                             ? currentItemColorCfg
                               ? cn(currentItemColorCfg.badgeBgClass, 'font-medium')
@@ -1389,7 +1397,7 @@ export function ExamView({
                         <span className="hidden sm:flex size-6 rounded border items-center justify-center text-xs text-muted-foreground shrink-0">
                           {idx + 1}
                         </span>
-                        <span>
+                        <span className="min-w-0 flex-1 break-words">
                           <FormattedText text={choice} interactive={false} />
                         </span>
                       </button>
@@ -1414,7 +1422,7 @@ export function ExamView({
                         value={typeInDraft}
                         onChange={(e) => setTypeInDraft(e.target.value)}
                         placeholder="Type your answer and press Enter..."
-                        className="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+                        className="w-full h-11 sm:h-10 rounded-lg border bg-background px-3.5 py-2.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -1595,9 +1603,9 @@ export function ExamView({
 
                     {!recallRevealed ? (
                       hasStepReveal ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                           <Button
-                            className="flex-1"
+                            className="flex-1 min-w-[10rem] h-10 sm:h-9"
                             onClick={() => {
                               const next = orderedRevealCount + 1
                               if (next >= totalSteps) {
@@ -1612,6 +1620,7 @@ export function ExamView({
                           </Button>
                           <Button
                             variant="outline"
+                            className="h-10 sm:h-9"
                             onClick={() => {
                               setOrderedRevealCount(totalSteps)
                               setRecallRevealed(true)
@@ -1622,7 +1631,7 @@ export function ExamView({
                         </div>
                       ) : (
                         <Button
-                          className="w-full"
+                          className="w-full h-10 sm:h-9"
                           onClick={() => setRecallRevealed(true)}
                         >
                           Reveal Answer
@@ -1654,7 +1663,7 @@ export function ExamView({
                               />
                             </div>
                           ) : (
-                            <div className="border-t pt-4 text-base whitespace-pre-wrap text-foreground/90 study-reveal-enter">
+                            <div className="border-t pt-4 text-base whitespace-pre-wrap break-words text-foreground/90 study-reveal-enter">
                               <FormattedText
                                 text={currentItem.expectedAnswer}
                                 interactive={false}
@@ -1665,7 +1674,7 @@ export function ExamView({
                         <div className="grid grid-cols-2 gap-2">
                           <Button
                             variant="outline"
-                            className="gap-1.5 border-destructive/40 hover:bg-destructive/10"
+                            className="h-11 sm:h-9 gap-1.5 border-destructive/40 hover:bg-destructive/10"
                             onClick={() => void recordAnswer('Incorrect', false)}
                           >
                             <XCircle className="size-4 text-destructive" />
@@ -1673,7 +1682,7 @@ export function ExamView({
                           </Button>
                           <Button
                             variant="outline"
-                            className="gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10"
+                            className="h-11 sm:h-9 gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10"
                             onClick={() => void recordAnswer('Correct', true)}
                           >
                             <CheckCircle2 className="size-4 text-emerald-500" />
@@ -1687,10 +1696,11 @@ export function ExamView({
               })()}
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 pb-[env(safe-area-inset-bottom)]">
               <Button
                 variant="outline"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={currentIndex === 0}
                 onClick={() => jumpToQuestion(currentIndex - 1)}
               >
@@ -1700,6 +1710,7 @@ export function ExamView({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={currentIndex >= items.length - 1}
                 onClick={() => jumpToQuestion(currentIndex + 1)}
               >
@@ -1712,7 +1723,7 @@ export function ExamView({
 
         {tab === 'quiz' && quizScreen === 'results' && activeExam && (
           <div className="max-w-2xl mx-auto space-y-6">
-            <div className="rounded-xl border bg-card p-6 text-center space-y-4">
+            <div className="rounded-xl border bg-card p-5 sm:p-6 text-center space-y-4">
               <div className="text-4xl font-bold tracking-tight">
                 {activeExam.score ?? 0}%
               </div>
@@ -1791,7 +1802,7 @@ export function ExamView({
             </div>
 
             {topicBreakdown.length > 0 && (
-              <div className="rounded-xl border bg-card p-5 space-y-3">
+              <div className="rounded-xl border bg-card p-4 sm:p-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Breakdown by Document
                 </h3>
@@ -1799,10 +1810,10 @@ export function ExamView({
                   {topicBreakdown.map((t) => (
                     <div
                       key={t.title}
-                      className="flex items-center justify-between text-sm"
+                      className="flex items-center justify-between gap-2 text-sm min-w-0"
                     >
                       <span className="truncate">{t.title}</span>
-                      <span className="text-xs font-medium text-muted-foreground">
+                      <span className="text-xs font-medium text-muted-foreground shrink-0 tabular-nums">
                         {t.correct} / {t.total} (
                         {Math.round((t.correct / t.total) * 100)}%)
                       </span>
@@ -1821,9 +1832,9 @@ export function ExamView({
                 const semanticGrade = aiGradesByItemId[item.id]
                 const isPartial = semanticGrade?.verdict === 'partial'
                 return (
-                  <div key={item.id} className="p-4 space-y-2">
+                  <div key={item.id} className="p-3.5 sm:p-4 space-y-2 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-medium">
+                      <span className="text-sm font-medium min-w-0 break-words">
                         {idx + 1}.{' '}
                         <FormattedText text={item.prompt} interactive={false} />
                       </span>
@@ -1854,7 +1865,7 @@ export function ExamView({
                         accentColor={itemNoteColor}
                       />
                     )}
-                    <div className="text-xs text-muted-foreground space-y-1">
+                    <div className="text-xs text-muted-foreground space-y-1 min-w-0">
                       <span>Expected: </span>
                       {itemCard &&
                       isChildCardType(itemCard.cardType) &&
@@ -1869,7 +1880,7 @@ export function ExamView({
                           />
                         </div>
                       ) : (
-                        <span className="text-foreground">
+                        <span className="text-foreground break-words">
                           <FormattedText
                             text={item.expectedAnswer}
                             interactive={false}
@@ -1880,7 +1891,7 @@ export function ExamView({
                     {item.userAnswer && item.isCorrect !== true && (
                       <div
                         className={cn(
-                          'text-xs',
+                          'text-xs break-words',
                           isPartial
                             ? 'text-amber-700 dark:text-amber-300'
                             : 'text-destructive',

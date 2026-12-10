@@ -229,7 +229,7 @@ export function AiModelPicker({
             size="sm"
             data-ai-fetch-models
             onClick={() => void handleManualFetch()}
-            className="h-7 gap-1.5 px-2.5 text-[11px]"
+            className="h-8 sm:h-7 gap-1.5 px-2.5 text-[11px]"
           >
             <RefreshCw
               className={cn('size-3', loading && 'animate-spin')}
@@ -251,7 +251,7 @@ export function AiModelPicker({
           onChange={(e) => onChangeModel(e.target.value)}
           placeholder={preset.defaultModel || 'e.g. gpt-6.2-sol'}
           spellCheck={false}
-          className="w-full rounded-md border bg-background px-3 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+          className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
         />
       </div>
 
@@ -297,19 +297,19 @@ export function AiModelPicker({
                   title={modelOption.id}
                   onClick={() => onChangeModel(modelOption.id)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer',
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] transition-colors cursor-pointer max-w-full min-w-0',
                     active
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >
-                  <span className="font-medium">
+                  <span className="font-medium truncate">
                     {modelOption.label || modelOption.id}
                   </span>
                   {modelOption.badge && (
                     <span
                       className={cn(
-                        'rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide leading-none',
+                        'rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide leading-none shrink-0',
                         active
                           ? 'bg-primary-foreground/20 text-primary-foreground'
                           : 'bg-muted text-muted-foreground',
@@ -328,8 +328,8 @@ export function AiModelPicker({
       {/* Live Fetched Model Browser */}
       {hasLiveModels && (
         <div className="rounded-lg border bg-card/40 overflow-hidden">
-          <div className="flex items-center justify-between gap-2 border-b bg-muted/20 px-2.5 py-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-2.5 py-2 sm:py-1.5">
+            <span className="text-[11px] font-medium text-muted-foreground min-w-0">
               Available from {preset.shortLabel} ({filteredModels.length}
               {filteredModels.length !== activeFetchedModels.length
                 ? ` of ${activeFetchedModels.length}`
@@ -339,7 +339,7 @@ export function AiModelPicker({
             <button
               type="button"
               onClick={() => setBrowserExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+              className="inline-flex items-center gap-1 py-0.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
             >
               <span>{browserExpanded ? 'Hide list' : 'Browse list'}</span>
               {browserExpanded ? (
@@ -369,7 +369,7 @@ export function AiModelPicker({
                     placeholder={`Search ${activeFetchedModels.length} models...`}
                     aria-label="Search fetched models"
                     spellCheck={false}
-                    className="w-full rounded-md border bg-background pl-8 pr-2.5 py-1 text-xs outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-9 sm:h-8 rounded-md border bg-background pl-8 pr-2.5 py-1 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
 
@@ -385,7 +385,7 @@ export function AiModelPicker({
                         })
                       }
                       className={cn(
-                        'rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors',
+                        'rounded-md border px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs sm:text-[11px] font-medium cursor-pointer transition-colors',
                         filterMode === 'all'
                           ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-background text-muted-foreground hover:text-foreground',
@@ -403,7 +403,7 @@ export function AiModelPicker({
                         })
                       }
                       className={cn(
-                        'rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors',
+                        'rounded-md border px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs sm:text-[11px] font-medium cursor-pointer transition-colors',
                         filterMode === 'free'
                           ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-background text-muted-foreground hover:text-foreground',
@@ -436,7 +436,7 @@ export function AiModelPicker({
                         data-ai-model-option={modelOption.id}
                         onClick={() => onChangeModel(modelOption.id)}
                         className={cn(
-                          'w-full flex items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors cursor-pointer',
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-2.5 sm:py-2 text-left transition-colors cursor-pointer',
                           selected
                             ? 'bg-primary/10 text-foreground'
                             : 'hover:bg-accent/60',

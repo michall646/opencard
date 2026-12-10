@@ -14,6 +14,7 @@ import {
   filterRemIcons,
   getRemColorConfig,
 } from '@/lib/remAppearance'
+import { getVisualViewportRect } from '@/lib/floatingPosition'
 import { cn } from '@/lib/utils'
 import type { Rem, RemColor } from '@/types/domain'
 
@@ -72,12 +73,13 @@ export function RemAppearancePicker({
     if (!open || !anchorEl || !popoverRef.current) return
     const anchorRect = anchorEl.getBoundingClientRect()
     const popRect = popoverRef.current.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
+    const vv = getVisualViewportRect()
+    const vw = vv.width
+    const vh = vv.height
 
     const popWidth = Math.min(popRect.width || (isFolder ? 256 : 312), vw - VIEWPORT_MARGIN * 2)
-    const spaceBelow = vh - anchorRect.bottom - ANCHOR_GAP - VIEWPORT_MARGIN
-    const spaceAbove = anchorRect.top - ANCHOR_GAP - VIEWPORT_MARGIN
+    const spaceBelow = vv.top + vh - anchorRect.bottom - ANCHOR_GAP - VIEWPORT_MARGIN
+    const spaceAbove = anchorRect.top - ANCHOR_GAP - (vv.top + VIEWPORT_MARGIN)
     const naturalHeight = popRect.height || (isFolder ? 140 : 380)
 
     const placeAbove =
@@ -92,13 +94,13 @@ export function RemAppearancePicker({
       : anchorRect.bottom + ANCHOR_GAP
 
     top = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(top, vh - VIEWPORT_MARGIN - renderedHeight),
+      vv.top + VIEWPORT_MARGIN,
+      Math.min(top, vv.top + vh - VIEWPORT_MARGIN - renderedHeight),
     )
 
     const left = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(anchorRect.left, vw - VIEWPORT_MARGIN - popWidth),
+      vv.left + VIEWPORT_MARGIN,
+      Math.min(anchorRect.left, vv.left + vw - VIEWPORT_MARGIN - popWidth),
     )
 
     setPos({
@@ -113,12 +115,17 @@ export function RemAppearancePicker({
     if (!open) return
     updatePosition()
     const raf = window.requestAnimationFrame(updatePosition)
+    const vv = window.visualViewport
     window.addEventListener('resize', updatePosition)
     window.addEventListener('scroll', updatePosition, true)
+    vv?.addEventListener('resize', updatePosition)
+    vv?.addEventListener('scroll', updatePosition)
     return () => {
       window.cancelAnimationFrame(raf)
       window.removeEventListener('resize', updatePosition)
       window.removeEventListener('scroll', updatePosition, true)
+      vv?.removeEventListener('resize', updatePosition)
+      vv?.removeEventListener('scroll', updatePosition)
     }
   }, [open, updatePosition, iconQuery, isFolder])
 
@@ -163,7 +170,9 @@ export function RemAppearancePicker({
       onClick={(e) => e.stopPropagation()}
       className={cn(
         'fixed z-50 overflow-y-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl',
-        isFolder ? 'w-64' : 'w-[min(316px,calc(100vw-16px))]',
+        isFolder
+          ? 'w-[min(16rem,calc(100vw-16px))]'
+          : 'w-[min(316px,calc(100vw-16px))]',
       )}
     >
       <div className="space-y-3">
@@ -178,7 +187,7 @@ export function RemAppearancePicker({
                 type="button"
                 data-testid="appearance-reset-btn"
                 onClick={() => onSelect({ icon: null, iconColor: null })}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 sm:px-1.5 sm:py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
               >
                 <RotateCcw className="size-3" />
                 <span>Reset</span>
@@ -188,7 +197,7 @@ export function RemAppearancePicker({
               type="button"
               aria-label="Close appearance picker"
               onClick={onClose}
-              className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+              className="rounded p-1.5 sm:p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
             >
               <X className="size-3.5" />
             </button>
@@ -208,7 +217,7 @@ export function RemAppearancePicker({
               aria-pressed={activeColor === null}
               onClick={() => onSelect({ iconColor: null })}
               className={cn(
-                'size-7 rounded-lg border flex items-center justify-center transition-all cursor-pointer bg-muted/40 hover:bg-muted',
+                'size-8 sm:size-7 rounded-lg border flex items-center justify-center transition-all cursor-pointer bg-muted/40 hover:bg-muted',
                 activeColor === null && 'ring-2 ring-ring ring-offset-1 ring-offset-popover',
               )}
             >
@@ -228,7 +237,7 @@ export function RemAppearancePicker({
                   data-color-swatch={color.id}
                   onClick={() => onSelect({ iconColor: color.id })}
                   className={cn(
-                    'size-7 rounded-lg flex items-center justify-center transition-all cursor-pointer',
+                    'size-8 sm:size-7 rounded-lg flex items-center justify-center transition-all cursor-pointer',
                     color.swatchClass,
                     selected
                       ? 'ring-2 ring-foreground ring-offset-2 ring-offset-popover scale-105'
@@ -255,7 +264,7 @@ export function RemAppearancePicker({
                 onChange={(e) => setIconQuery(e.target.value)}
                 placeholder="Filter icons..."
                 aria-label="Filter icons"
-                className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-7 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-9 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-7 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               {iconQuery && (
                 <button

@@ -15,6 +15,11 @@ import {
   Shuffle,
 } from 'lucide-react'
 import type { ReviewOrder } from '@/lib/settingsStore'
+import {
+  computeFloatingPosition,
+  getVisualViewportRect,
+  rectFromDOMRect,
+} from '@/lib/floatingPosition'
 import { cn } from '@/lib/utils'
 
 interface StudySplitButtonProps {
@@ -50,9 +55,17 @@ export function StudySplitButton({
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ top: number; left: number; ready: boolean }>({
+  const [pos, setPos] = useState<{
+    top: number
+    left: number
+    maxWidth: number
+    maxHeight: number
+    ready: boolean
+  }>({
     top: 0,
     left: 0,
+    maxWidth: 0,
+    maxHeight: 0,
     ready: false,
   })
 
@@ -63,34 +76,24 @@ export function StudySplitButton({
     if (!open || !wrapRef.current || !menuRef.current) return
     const rect = wrapRef.current.getBoundingClientRect()
     const menuRect = menuRef.current.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-
-    const menuWidth = Math.min(menuRect.width || 240, vw - VIEWPORT_MARGIN * 2)
-    const menuHeight = menuRect.height || 180
-
-    const spaceBelow = vh - rect.bottom - ANCHOR_GAP - VIEWPORT_MARGIN
-    const spaceAbove = rect.top - ANCHOR_GAP - VIEWPORT_MARGIN
-    const placeAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow
-
-    let top = placeAbove
-      ? rect.top - ANCHOR_GAP - menuHeight
-      : rect.bottom + ANCHOR_GAP
-    top = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(top, vh - VIEWPORT_MARGIN - menuHeight),
-    )
-
-    // Right-align menu to split button edge when possible, clamping cleanly into viewport
-    let left = rect.right - menuWidth
-    left = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(left, vw - VIEWPORT_MARGIN - menuWidth),
-    )
+    const next = computeFloatingPosition({
+      anchor: rectFromDOMRect(rect),
+      floating: {
+        width: menuRect.width || 240,
+        height: menuRect.height || 180,
+      },
+      viewport: getVisualViewportRect(),
+      preferredPlacement: 'bottom',
+      align: 'end',
+      offset: ANCHOR_GAP,
+      margin: VIEWPORT_MARGIN,
+    })
 
     setPos({
-      top: Math.round(top),
-      left: Math.round(left),
+      top: next.top,
+      left: next.left,
+      maxWidth: next.maxWidth,
+      maxHeight: next.maxHeight,
       ready: true,
     })
   }, [open])
@@ -99,12 +102,17 @@ export function StudySplitButton({
     if (!open) return
     updatePosition()
     const raf = window.requestAnimationFrame(updatePosition)
+    const vv = window.visualViewport
     window.addEventListener('resize', updatePosition)
     window.addEventListener('scroll', updatePosition, true)
+    vv?.addEventListener('resize', updatePosition)
+    vv?.addEventListener('scroll', updatePosition)
     return () => {
       window.cancelAnimationFrame(raf)
       window.removeEventListener('resize', updatePosition)
       window.removeEventListener('scroll', updatePosition, true)
+      vv?.removeEventListener('resize', updatePosition)
+      vv?.removeEventListener('scroll', updatePosition)
     }
   }, [open, updatePosition])
 
@@ -151,15 +159,19 @@ export function StudySplitButton({
     : 'border-l border-border'
 
   const mainHeight =
-    size === 'lg' ? 'h-10' : size === 'xs' ? 'h-7' : 'h-8'
+    size === 'lg' ? 'h-10' : size === 'xs' ? 'h-8 sm:h-7' : 'h-8'
   const mainPad =
     size === 'lg'
-      ? 'px-5 text-sm gap-2'
+      ? 'px-4 sm:px-5 text-sm gap-2'
       : size === 'xs'
         ? 'px-2.5 text-xs gap-1'
-        : 'px-3 text-xs gap-1.5'
+        : 'px-2.5 sm:px-3 text-xs gap-1.5'
   const arrowPad =
-    size === 'lg' ? 'px-2.5' : size === 'xs' ? 'px-1.5' : 'px-2'
+    size === 'lg'
+      ? 'px-3 sm:px-2.5'
+      : size === 'xs'
+        ? 'px-2 sm:px-1.5'
+        : 'px-2'
 
   function pickOption(cram: boolean, order: ReviewOrder) {
     setOpen(false)
@@ -170,7 +182,7 @@ export function StudySplitButton({
     <div
       ref={wrapRef}
       className={cn(
-        'inline-flex items-stretch rounded-md overflow-hidden shrink-0 select-none',
+        'inline-flex items-stretch max-w-full rounded-md overflow-hidden shrink-0 select-none',
         containerStyle,
         className,
       )}
@@ -181,7 +193,7 @@ export function StudySplitButton({
         title={title}
         onClick={() => onStudy(isPracticeOnly, undefined)}
         className={cn(
-          'inline-flex items-center justify-center font-medium transition-colors cursor-pointer whitespace-nowrap',
+          'inline-flex flex-1 min-w-0 items-center justify-center font-medium transition-colors cursor-pointer whitespace-nowrap',
           mainHeight,
           mainPad,
           itemHoverStyle,
@@ -215,7 +227,7 @@ export function StudySplitButton({
         title="Study queue order & practice options"
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          'inline-flex items-center justify-center transition-colors cursor-pointer',
+          'inline-flex items-center justify-center transition-colors cursor-pointer shrink-0',
           mainHeight,
           arrowPad,
           dividerStyle,
@@ -240,9 +252,11 @@ export function StudySplitButton({
             style={{
               top: pos.top,
               left: pos.left,
+              maxWidth: pos.maxWidth || undefined,
+              maxHeight: pos.maxHeight || undefined,
               visibility: pos.ready ? 'visible' : 'hidden',
             }}
-            className="fixed z-50 w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+            className="fixed z-50 w-60 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
           >
             {hasDue ? (
               <>

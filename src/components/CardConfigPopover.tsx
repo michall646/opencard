@@ -97,7 +97,7 @@ export function CardConfigPopover({
   const hasProgress = cards.some((c) => c.reps > 0 || c.lapses > 0)
 
   useEffect(() => {
-    function handlePointerDown(e: MouseEvent) {
+    function handlePointerDown(e: PointerEvent) {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -111,10 +111,10 @@ export function CardConfigPopover({
         onClose()
       }
     }
-    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [onClose, containerRef])
@@ -165,7 +165,9 @@ export function CardConfigPopover({
       onClick={(e) => e.stopPropagation()}
       className={cn(
         'w-[336px] max-w-[calc(100vw-20px)] rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-xl space-y-3.5',
-        isFloating ? 'z-50' : 'z-30 mt-1.5',
+        isFloating
+          ? 'z-50 max-h-[calc(100dvh-24px)] overflow-y-auto'
+          : 'z-30 mt-1.5',
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -407,17 +409,17 @@ export function CardConfigPopover({
         </div>
       )}
 
-      <div className="pt-2.5 border-t flex items-center gap-1.5">
+      <div className="pt-2.5 border-t flex flex-wrap items-center gap-1.5">
         {confirmReset ? (
           <>
-            <span className="text-xs text-muted-foreground flex-1">
+            <span className="text-xs text-muted-foreground flex-1 min-w-[110px]">
               Reset card progress?
             </span>
             <Button
               type="button"
               variant="destructive"
               size="sm"
-              className="h-7 px-2.5 text-xs"
+              className="h-8 sm:h-7 px-2.5 text-xs"
               onClick={async () => {
                 await resetCardsProgress(cards.map((c) => c.id))
                 setConfirmReset(false)
@@ -429,7 +431,7 @@ export function CardConfigPopover({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-xs"
+              className="h-8 sm:h-7 px-2 text-xs"
               onClick={() => setConfirmReset(false)}
             >
               Cancel
@@ -441,7 +443,7 @@ export function CardConfigPopover({
               type="button"
               variant="default"
               size="sm"
-              className="flex-1 h-8 gap-1.5 text-xs"
+              className="flex-1 h-9 sm:h-8 gap-1.5 text-xs"
               disabled={allSuspended}
               onClick={() => {
                 onClose()
@@ -457,7 +459,7 @@ export function CardConfigPopover({
               variant="outline"
               size="sm"
               className={cn(
-                'h-8 gap-1.5 text-xs px-2.5',
+                'h-9 sm:h-8 gap-1.5 text-xs px-2.5',
                 allSuspended &&
                   'border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10',
               )}
@@ -481,7 +483,7 @@ export function CardConfigPopover({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8 text-muted-foreground hover:text-destructive shrink-0"
+                className="size-9 sm:size-8 text-muted-foreground hover:text-destructive shrink-0"
                 title="Reset FSRS progress"
                 aria-label="Reset card progress"
                 onClick={() => setConfirmReset(true)}

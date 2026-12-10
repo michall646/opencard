@@ -83,8 +83,12 @@ function TableFloatingMenu({
       <div
         ref={floatingRef}
         data-table-interactive=""
-        style={{ ...style, width }}
-        className={className}
+        style={{
+          ...style,
+          width,
+          maxWidth: style.maxWidth ?? 'calc(100vw - 16px)',
+        }}
+        className={cn('max-h-[calc(100dvh-24px)] overflow-y-auto', className)}
       >
         {children}
       </div>

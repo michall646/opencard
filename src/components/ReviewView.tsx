@@ -1462,9 +1462,9 @@ export function ReviewView({
       </div>
 
       {/* Focused Study Top Bar */}
-      <div className="border-b bg-background shrink-0">
-        <div className="px-2.5 sm:px-4 h-12 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <div className="border-b bg-background shrink-0 pt-[env(safe-area-inset-top)]">
+        <div className="px-2 sm:px-4 min-h-12 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             <Button
               variant="ghost"
               size="sm"
@@ -1472,7 +1472,7 @@ export function ReviewView({
               onClick={() => void handleGoBack()}
               aria-label="Undo last review (Left Arrow)"
               title="Undo last review (Left Arrow)"
-              className="h-10 sm:h-8 px-2.5 gap-1.5 shrink-0"
+              className="h-9 sm:h-8 px-2 sm:px-2.5 gap-1.5 shrink-0"
             >
               <Undo2 className="size-4" />
               <span className="hidden sm:inline">
@@ -1497,13 +1497,13 @@ export function ReviewView({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {pomodoro?.running && (
               <button
                 type="button"
                 onClick={pomodoro.toggleRun}
                 title="Pomodoro running — click to pause"
-                className="inline-flex items-center gap-1.5 rounded-full border bg-card/80 px-2 py-0.5 text-[11px] font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-transparent sm:border bg-accent/70 sm:bg-card/80 px-2 py-1 sm:py-0.5 text-[11px] font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
               >
                 <span
                   className={cn(
@@ -1530,27 +1530,27 @@ export function ReviewView({
                       : 'Studying shortest interval first — click to switch to random'
               }
               className={cn(
-                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer shrink-0',
+                'inline-flex items-center gap-1 rounded-full border px-1.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-medium transition-colors cursor-pointer shrink-0',
                 sessionOrder === 'document_order'
                   ? (activeColorCfg?.pillClass ??
                       'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15')
-                  : 'bg-card/80 text-muted-foreground hover:text-foreground hover:bg-accent',
+                  : 'border-transparent sm:border bg-transparent sm:bg-card/80 text-muted-foreground hover:text-foreground hover:bg-accent',
               )}
             >
               {sessionOrder === 'document_order' ? (
                 <>
                   <ListOrdered className="size-3.5" />
-                  <span>In order</span>
+                  <span className="sr-only sm:not-sr-only">In order</span>
                 </>
               ) : sessionOrder === 'random' ? (
                 <>
                   <Shuffle className="size-3.5" />
-                  <span>Random</span>
+                  <span className="sr-only sm:not-sr-only">Random</span>
                 </>
               ) : (
                 <>
                   <Clock className="size-3.5" />
-                  <span>
+                  <span className="sr-only sm:not-sr-only">
                     {sessionOrder === 'due_oldest' ? 'Overdue' : 'Short int.'}
                   </span>
                 </>
@@ -1562,14 +1562,20 @@ export function ReviewView({
                 data-testid="review-hidden-count"
                 onClick={handleUnhideScopeCards}
                 title={`${buriedInScopeIds.length} ${buriedInScopeIds.length === 1 ? 'card' : 'cards'} hidden until tomorrow — click to unhide`}
-                className="inline-flex items-center gap-1 rounded-full border bg-card/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0 tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full border border-transparent sm:border bg-transparent sm:bg-card/80 px-1.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0 tabular-nums"
               >
                 <EyeOff className="size-3" />
-                <span>{buriedInScopeIds.length} hidden</span>
+                <span>
+                  {buriedInScopeIds.length}
+                  <span className="sr-only sm:not-sr-only"> hidden</span>
+                </span>
               </button>
             )}
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {remainingTotal} left · {reviewedCount} done
+            <span className="text-xs text-muted-foreground tabular-nums px-0.5">
+              <span className="sm:hidden">{remainingTotal} left</span>
+              <span className="hidden sm:inline">
+                {remainingTotal} left · {reviewedCount} done
+              </span>
             </span>
             <Button
               variant="ghost"
@@ -1577,7 +1583,7 @@ export function ReviewView({
               onClick={handleRequestExit}
               aria-label="Exit study (Esc)"
               title="Exit study (Esc)"
-              className="size-10 sm:size-8"
+              className="size-8"
             >
               <X className="size-4" />
             </Button>
@@ -1698,7 +1704,7 @@ export function ReviewView({
         <div className="flex-1 min-h-0 flex flex-col sm:items-center sm:justify-center sm:overflow-y-auto sm:p-8">
           <div className="flex-1 min-h-0 flex flex-col sm:flex-initial w-full max-w-2xl sm:gap-5">
             {/* Scrollable Card Area on mobile (centered when short), centered with actions on desktop */}
-            <div className="flex-1 overflow-y-auto flex flex-col px-3.5 py-4 sm:p-0 sm:overflow-visible">
+            <div className="flex-1 overflow-y-auto flex flex-col px-3 py-4 sm:p-0 sm:overflow-visible">
               <div className="my-auto sm:my-0 w-full">
                 {feedbackToast && (
                   <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs study-reveal-enter">
@@ -1720,13 +1726,13 @@ export function ReviewView({
                 <div
                   key={`${currentCard.id}-${cardStepKey}`}
                   className={cn(
-                    'rounded-xl border bg-card p-5 sm:p-8 shadow-sm flex flex-col gap-3.5 sm:gap-4',
+                    'rounded-xl border bg-card p-3.5 sm:p-8 shadow-sm flex flex-col gap-3 sm:gap-4 min-w-0',
                     cardExiting ? 'study-card-exit' : 'study-card-enter',
                   )}
                 >
                   {/* Card Header */}
                   <div className="flex items-center justify-between gap-2 text-muted-foreground shrink-0">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-1 min-w-0 flex-1">
                     {(() => {
                       const headerCrumbs = breadcrumbs.slice(0, -1)
                       const crumbContent =
@@ -1798,11 +1804,11 @@ export function ReviewView({
                       )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                     <span
                       data-testid="review-card-type-badge"
                       className={cn(
-                        'uppercase tracking-wider text-[11px] border rounded px-1.5 py-0.5',
+                        'uppercase tracking-wider text-[10px] sm:text-[11px] border rounded px-1.5 py-0.5',
                         cardColorCfg?.pillClass,
                       )}
                     >
@@ -1819,16 +1825,16 @@ export function ReviewView({
                           aria-pressed={localTypeMode}
                           aria-label="Toggle type-answer mode"
                           title="Type answer mode"
-                          className="size-9 sm:size-8"
+                          className="size-7 sm:size-8"
                           onClick={() => setLocalTypeMode((prev) => !prev)}
                         >
-                          <Keyboard className="size-4 sm:size-3.5" />
+                          <Keyboard className="size-3.5" />
                         </Button>
                       )}
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-9 sm:size-8"
+                      className="size-7 sm:size-8"
                       aria-label="Edit bullet (E)"
                       title="Edit bullet (E)"
                       onClick={() => {
@@ -1841,17 +1847,17 @@ export function ReviewView({
                         openInPlaceEditor()
                       }}
                     >
-                      <Pencil className="size-4 sm:size-3.5" />
+                      <Pencil className="size-3.5" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-9 sm:size-8"
+                      className="size-7 sm:size-8"
                       aria-label="Hide card until tomorrow (B)"
                       title="Hide card until tomorrow (B)"
                       onClick={() => void handleBury()}
                     >
-                      <EyeOff className="size-4 sm:size-3.5" />
+                      <EyeOff className="size-3.5" />
                     </Button>
                   </div>
                 </div>
@@ -1965,7 +1971,7 @@ export function ReviewView({
                                   }
                                 }}
                                 aria-label={`Child bullet ${idx + 1}`}
-                                className="w-full rounded-lg border border-input bg-background/80 px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus:border-ring/80 focus:ring-2 focus:ring-ring/20"
+                                className="w-full rounded-lg border border-input bg-background/80 px-2.5 py-1.5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] focus:border-ring/80 focus:ring-2 focus:ring-ring/20"
                               />
                             </div>
                           ))}
@@ -2410,7 +2416,7 @@ export function ReviewView({
 
             {/* Bottom Thumb Dock on mobile, inline below card on desktop */}
             {!editing && (
-              <div className="shrink-0 border-t bg-background px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:border-t-0 sm:bg-transparent sm:p-0 space-y-3">
+              <div className="shrink-0 border-t bg-background px-2.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:border-t-0 sm:bg-transparent sm:p-0 space-y-3">
                 {!revealed ? (
                   aiConfigured && typeAnswerMode ? (
                     <form
@@ -2438,7 +2444,7 @@ export function ReviewView({
                           }
                         }}
                         placeholder="Type your answer for AI Judge..."
-                        className="w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
+                        className="w-full resize-none bg-transparent px-1.5 py-1 text-base sm:text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t">
                         <div className="flex flex-wrap items-center gap-1">
@@ -2450,7 +2456,7 @@ export function ReviewView({
                             aria-pressed={true}
                             title="Switch back to Show Answer (J)"
                             onClick={() => setTypeAnswerMode(false)}
-                            className="h-7 px-2 text-xs gap-1"
+                            className="h-8 sm:h-7 px-2 text-xs gap-1"
                           >
                             <Scale className="size-3 text-primary" />
                             <span>AI Judge</span>
@@ -2463,7 +2469,7 @@ export function ReviewView({
                             data-testid="review-hint-btn"
                             title="Get a spoiler-free hint (H)"
                             onClick={handleOpenHint}
-                            className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                            className="h-8 sm:h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
                           >
                             <Lightbulb className="size-3 text-amber-500" />
                             <span>
@@ -2475,7 +2481,7 @@ export function ReviewView({
                             variant="ghost"
                             size="sm"
                             onClick={revealAnswer}
-                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            className="h-8 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                           >
                             Reveal
                           </Button>
@@ -2486,7 +2492,7 @@ export function ReviewView({
                           size="sm"
                           data-testid="review-check-answer-btn"
                           disabled={!typedAnswer.trim() || judgingAnswer}
-                          className="h-7 px-3 text-xs gap-1.5"
+                          className="h-8 sm:h-7 px-3 text-xs gap-1.5"
                         >
                           {judgingAnswer ? (
                             <Loader2 className="size-3 animate-spin" />
@@ -2527,16 +2533,16 @@ export function ReviewView({
                           }
                         }}
                         placeholder="Type your answer..."
-                        className="w-full bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
+                        className="w-full bg-transparent px-1.5 py-1 text-base sm:text-sm outline-none placeholder:text-muted-foreground"
                       />
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t">
-                        <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t">
+                        <div className="flex flex-wrap items-center gap-1">
                           <Button
                             type="button"
                             variant="secondary"
                             size="sm"
                             onClick={() => setLocalTypeMode(false)}
-                            className="h-7 px-2 text-xs gap-1"
+                            className="h-8 sm:h-7 px-2 text-xs gap-1"
                           >
                             <Keyboard className="size-3" />
                             <span>Type mode</span>
@@ -2547,7 +2553,7 @@ export function ReviewView({
                             variant="ghost"
                             size="sm"
                             onClick={revealAnswer}
-                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            className="h-8 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                           >
                             Reveal
                           </Button>
@@ -2557,7 +2563,7 @@ export function ReviewView({
                           size="sm"
                           data-testid="review-local-check-btn"
                           disabled={!typedAnswer.trim()}
-                          className="h-7 px-3 text-xs gap-1.5"
+                          className="h-8 sm:h-7 px-3 text-xs gap-1.5"
                         >
                           <span>Check</span>
                           <kbd className="hidden sm:inline-flex rounded bg-primary-foreground/15 px-1 text-[10px]">
@@ -2567,9 +2573,9 @@ export function ReviewView({
                       </div>
                     </form>
                   ) : supportsStepReveal ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
-                        className="flex-1 h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                        className="flex-1 min-w-[150px] basis-full sm:basis-auto h-11 rounded-lg text-sm font-medium"
                         onClick={revealNextOrderedStep}
                       >
                         {orderedRevealCount === 0
@@ -2581,7 +2587,7 @@ export function ReviewView({
                       </Button>
                       <Button
                         variant="outline"
-                        className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium shrink-0"
+                        className="h-11 rounded-lg px-4 text-sm font-medium flex-1 sm:flex-initial shrink-0"
                         title="Reveal all remaining steps (Shift+Space)"
                         onClick={revealAnswer}
                       >
@@ -2596,7 +2602,7 @@ export function ReviewView({
                             aria-pressed={false}
                             title="Type your answer for AI Judge (J)"
                             onClick={() => setTypeAnswerMode(true)}
-                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                            className="h-11 rounded-lg px-3.5 text-sm font-medium gap-1.5 flex-1 sm:flex-initial shrink-0"
                           >
                             <Scale className="size-4 text-primary" />
                             <span>AI Judge</span>
@@ -2607,7 +2613,7 @@ export function ReviewView({
                             data-testid="review-hint-btn"
                             title="Get a spoiler-free hint (H)"
                             onClick={handleOpenHint}
-                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                            className="h-11 rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
                           >
                             <Lightbulb className="size-4 text-amber-500" />
                             <span>
@@ -2618,9 +2624,9 @@ export function ReviewView({
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
-                        className="flex-1 h-12 sm:h-11 rounded-xl sm:rounded-lg text-base sm:text-sm font-medium"
+                        className="flex-1 min-w-[150px] basis-full sm:basis-auto h-11 rounded-lg text-sm font-medium"
                         onClick={revealAnswer}
                       >
                         {t(settings.language, 'review.showAnswer')}
@@ -2635,7 +2641,7 @@ export function ReviewView({
                           data-testid="review-multiline-next-point"
                           title={`Reveal point ${multilineRevealCount + 1} of ${multilineTotalGroups}`}
                           onClick={revealNextMultilineGroup}
-                          className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3 text-sm font-medium gap-1.5 shrink-0"
+                          className="h-11 rounded-lg px-3 text-sm font-medium gap-1.5 flex-1 sm:flex-initial shrink-0"
                         >
                           <span>Next point</span>
                           <span className="text-xs text-muted-foreground tabular-nums">
@@ -2652,7 +2658,7 @@ export function ReviewView({
                             aria-pressed={false}
                             title="Type your answer for AI Judge (J)"
                             onClick={() => setTypeAnswerMode(true)}
-                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-3.5 text-sm font-medium gap-1.5 shrink-0"
+                            className="h-11 rounded-lg px-3.5 text-sm font-medium gap-1.5 flex-1 sm:flex-initial shrink-0"
                           >
                             <Scale className="size-4 text-primary" />
                             <span>AI Judge</span>
@@ -2666,7 +2672,7 @@ export function ReviewView({
                             data-testid="review-hint-btn"
                             title="Get a spoiler-free hint (H)"
                             onClick={handleOpenHint}
-                            className="h-12 sm:h-11 rounded-xl sm:rounded-lg px-4 text-sm font-medium gap-1.5 shrink-0"
+                            className="h-11 rounded-lg px-4 text-sm font-medium gap-1.5 shrink-0"
                           >
                             <Lightbulb className="size-4 text-amber-500" />
                             <span>
@@ -2695,7 +2701,7 @@ export function ReviewView({
                           type="button"
                           onClick={() => void handleRate(opt.rating)}
                           className={cn(
-                            'flex flex-col items-center justify-center rounded-xl sm:rounded-lg border bg-card px-1.5 sm:px-3 py-2.5 min-h-[56px] sm:min-h-[60px] transition-colors hover:bg-accent cursor-pointer active:scale-[0.99] min-w-0',
+                            'flex flex-col items-center justify-center rounded-lg border bg-card px-1 sm:px-3 py-2 sm:py-2.5 min-h-[52px] sm:min-h-[60px] transition-colors hover:bg-accent cursor-pointer active:scale-[0.98] min-w-0',
                             style.buttonClass,
                             isSuggested && 'ring-2 ring-primary/70 bg-accent/40',
                           )}
@@ -2718,7 +2724,7 @@ export function ReviewView({
                             {opt.examClamped && ' · Final'}
                             {isSuggested && (
                               <>
-                                <span className="sm:hidden"> · Suggested</span>
+                                <span className="sr-only"> · Suggested</span>
                                 <span className="hidden sm:inline"> · ↵ Enter</span>
                               </>
                             )}

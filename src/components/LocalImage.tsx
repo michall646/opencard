@@ -105,7 +105,7 @@ export function LocalImage({
               e.stopPropagation()
               setZoomOpen(true)
             }}
-            className="absolute bottom-2 right-2 rounded-md border bg-background/85 p-1 text-foreground opacity-0 group-hover/img:opacity-100 hover:bg-background transition-opacity cursor-pointer shadow-xs"
+            className="absolute bottom-2 right-2 rounded-md border bg-background/85 p-1.5 sm:p-1 text-foreground opacity-90 sm:opacity-0 sm:group-hover/img:opacity-100 hover:bg-background transition-opacity cursor-pointer shadow-xs"
           >
             <Maximize2 className="size-3.5" />
           </button>
@@ -120,7 +120,7 @@ export function LocalImage({
             e.stopPropagation()
             setZoomOpen(false)
           }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 sm:p-8"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           <button
             type="button"
@@ -129,18 +129,18 @@ export function LocalImage({
               e.stopPropagation()
               setZoomOpen(false)
             }}
-            className="absolute top-4 right-4 rounded-full bg-background/90 p-2 text-foreground shadow-lg hover:bg-background cursor-pointer"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] rounded-full bg-background/90 p-2.5 sm:p-2 text-foreground shadow-lg hover:bg-background cursor-pointer"
           >
-            <X className="size-4" />
+            <X className="size-5 sm:size-4" />
           </button>
           <img
             src={resolvedUrl}
             alt={alt}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[85vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+            className="max-h-[82dvh] sm:max-h-[85vh] max-w-[94vw] sm:max-w-[92vw] rounded-lg object-contain shadow-2xl"
           />
           {alt && (
-            <div className="mt-3 rounded-md bg-background/85 px-3 py-1 text-xs text-foreground">
+            <div className="mt-3 max-w-full rounded-md bg-background/85 px-3 py-1 text-xs text-foreground break-words">
               {alt}
             </div>
           )}
