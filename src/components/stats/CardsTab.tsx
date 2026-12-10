@@ -285,9 +285,9 @@ export function CardsTab({
               setQuery(e.target.value)
               setVisibleLimit(PAGE_SIZE)
             }}
-            placeholder="Search prompt, answer, or document..."
+            placeholder="Search cards..."
             aria-label="Search cards"
-            className="h-9 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
@@ -298,7 +298,7 @@ export function CardsTab({
             setDeckDocId(e.target.value)
             setVisibleLimit(PAGE_SIZE)
           }}
-          className="h-9 sm:h-8 w-full sm:w-auto sm:max-w-xs rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-10 sm:h-8 w-full sm:w-auto sm:max-w-xs rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="all">All documents ({deckOptions.length})</option>
           {deckOptions.map((d) => (
@@ -523,7 +523,7 @@ export function CardsTab({
                     <CardKnowledgeMeter
                       knowledge={knowledge}
                       suspended={card.suspended}
-                      className="w-24 sm:w-28"
+                      className="items-start sm:items-end sm:w-28"
                     />
 
                     <div className="flex items-center gap-0.5 sm:border-l border-border/60 sm:pl-2">

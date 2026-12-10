@@ -130,7 +130,7 @@ export function DecksTab({
     <div className="space-y-4">
       {/* Compact Summary Strip */}
       <section className="grid grid-cols-3 divide-x rounded-xl border bg-card/30">
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Decks
           </div>
@@ -138,7 +138,7 @@ export function DecksTab({
             {totals.deckCount}
           </div>
         </div>
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Total Due
           </div>
@@ -146,7 +146,7 @@ export function DecksTab({
             {totals.totalDue}
           </div>
         </div>
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Avg Known
           </div>
@@ -166,7 +166,7 @@ export function DecksTab({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter decks..."
             aria-label="Filter decks"
-            className="h-9 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
@@ -176,7 +176,7 @@ export function DecksTab({
               type="button"
               variant={groupByFolder ? 'secondary' : 'outline'}
               size="sm"
-              className="h-9 sm:h-8 text-xs gap-1.5"
+              className="h-10 sm:h-8 text-xs gap-1.5"
               onClick={() => setGroupByFolder((v) => !v)}
             >
               <Folder className="size-3.5" />
@@ -188,7 +188,7 @@ export function DecksTab({
             aria-label="Sort decks"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as DeckSortKey)}
-            className="h-9 sm:h-8 flex-1 sm:flex-initial rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 sm:h-8 flex-1 sm:flex-initial rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="due">Due first</option>
             <option value="knowledge_asc">Lowest known</option>

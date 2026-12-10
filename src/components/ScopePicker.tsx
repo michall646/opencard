@@ -25,7 +25,7 @@ export function ScopePicker({
   selectedIds,
   onChange,
   label = 'Folders & Documents',
-  placeholder = 'Search folders or documents...',
+  placeholder = 'Search notes...',
   expanded = false,
   required = false,
   emptyHint = 'Select at least one folder or document.',
@@ -185,7 +185,7 @@ export function ScopePicker({
               'w-full rounded-lg border border-input bg-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               expanded
                 ? 'h-10 pl-9 pr-9 text-base sm:text-sm'
-                : 'h-9 pl-8 pr-8 text-base sm:text-xs',
+                : 'h-10 sm:h-8 pl-8 pr-8 text-base sm:text-xs',
             )}
           />
           {query && (

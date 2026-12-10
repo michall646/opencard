@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import {
   BarChart3,
   Brain,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Database,
   Download,
@@ -122,6 +124,9 @@ export function SettingsModal({
   onExitUrlSafeMode,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
+  const [mobileScreen, setMobileScreen] = useState<'list' | 'detail'>(() =>
+    initialTab === 'profile' ? 'list' : 'detail',
+  )
   const [confirmReset, setConfirmReset] = useState(false)
   const [importFeedback, setImportFeedback] = useState<{
     kind: 'success' | 'error'
@@ -158,16 +163,57 @@ export function SettingsModal({
   const navItems: Array<{
     id: SettingsTab
     label: string
+    description: string
     icon: typeof User
   }> = [
-    { id: 'profile', label: 'Profile', icon: User },
-    { id: 'appearance', label: 'Appearance', icon: Palette },
-    { id: 'scheduler', label: 'Scheduler', icon: Brain },
-    { id: 'stats', label: 'Stats & Privacy', icon: BarChart3 },
-    { id: 'language', label: 'Language', icon: Globe },
-    { id: 'syncing', label: 'Syncing', icon: Cloud },
-    { id: 'ai', label: 'AI Tutor', icon: Sparkles },
-    { id: 'more', label: 'Data & More', icon: Database },
+    {
+      id: 'profile',
+      label: 'Profile',
+      description: 'Name, study goal & daily target',
+      icon: User,
+    },
+    {
+      id: 'appearance',
+      label: 'Appearance',
+      description: 'Themes, colors, layout & CSS',
+      icon: Palette,
+    },
+    {
+      id: 'scheduler',
+      label: 'Scheduler',
+      description: 'FSRS tuning, limits & order',
+      icon: Brain,
+    },
+    {
+      id: 'stats',
+      label: 'Stats & Privacy',
+      description: 'Tracking, goals & review history',
+      icon: BarChart3,
+    },
+    {
+      id: 'language',
+      label: 'Language',
+      description: 'Interface display language',
+      icon: Globe,
+    },
+    {
+      id: 'syncing',
+      label: 'Syncing',
+      description: 'GitHub & local folder sync',
+      icon: Cloud,
+    },
+    {
+      id: 'ai',
+      label: 'AI Tutor',
+      description: 'Provider, model & tutor style',
+      icon: Sparkles,
+    },
+    {
+      id: 'more',
+      label: 'Data & More',
+      description: 'Import, export, shortcuts & reset',
+      icon: Database,
+    },
   ]
 
   async function handleResetWorkspace() {
@@ -220,21 +266,77 @@ export function SettingsModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Top Bar */}
-        <div className="sm:hidden border-b px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 shrink-0 bg-card/40">
-          <span className="text-sm font-semibold">Settings</span>
+        <div className="sm:hidden border-b px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 shrink-0 bg-card/40">
+          {mobileScreen === 'detail' ? (
+            <button
+              type="button"
+              aria-label="Back to settings"
+              onClick={() => setMobileScreen('list')}
+              className="justify-self-start inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              <ChevronLeft className="size-4" />
+              <span>Settings</span>
+            </button>
+          ) : (
+            <span className="justify-self-start px-1 text-sm font-semibold">
+              Settings
+            </span>
+          )}
+
+          <span className="text-sm font-semibold truncate text-center">
+            {mobileScreen === 'detail'
+              ? navItems.find((n) => n.id === tab)?.label
+              : ''}
+          </span>
+
           <button
             type="button"
             aria-label="Close settings"
             onClick={onClose}
-            className="size-9 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            className="justify-self-end size-9 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        {/* Left Navigation (horizontal strip on mobile) */}
-        <div className="sm:w-52 border-b sm:border-b-0 sm:border-r bg-card/40 p-2 sm:p-3 flex sm:flex-col gap-1 overflow-x-auto no-scrollbar shrink-0">
-          <div className="hidden sm:flex items-center justify-between px-2 py-1.5 mb-1">
+        {/* Mobile Category Drill-Down List */}
+        {mobileScreen === 'list' && (
+          <div className="sm:hidden flex-1 overflow-y-auto px-3 py-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+            <div className="rounded-xl border bg-card/50 divide-y divide-border/60 overflow-hidden">
+              {navItems.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id)
+                      setMobileScreen('detail')
+                    }}
+                    className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-accent/60 active:bg-accent transition-colors cursor-pointer"
+                  >
+                    <span className="size-8 rounded-lg bg-muted/70 flex items-center justify-center shrink-0 text-muted-foreground">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-medium">
+                        {item.label}
+                      </span>
+                      <span className="block text-xs text-muted-foreground truncate">
+                        {item.description}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Desktop Left Sidebar */}
+        <div className="hidden sm:flex sm:w-52 sm:flex-col border-r bg-card/40 p-3 gap-1 shrink-0">
+          <div className="flex items-center justify-between px-2 py-1.5 mb-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Settings
             </span>
@@ -248,7 +350,7 @@ export function SettingsModal({
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'flex items-center gap-2 rounded-md px-3 sm:px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer',
                   active
                     ? 'bg-accent text-accent-foreground'
                     : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
@@ -262,7 +364,12 @@ export function SettingsModal({
         </div>
 
         {/* Right Content */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <div
+          className={cn(
+            'flex-1 flex-col min-w-0 min-h-0',
+            mobileScreen === 'detail' ? 'flex' : 'hidden sm:flex',
+          )}
+        >
           <div className="hidden sm:flex border-b px-5 py-3 items-center justify-between shrink-0">
             <h2 className="text-sm font-semibold capitalize">
               {navItems.find((n) => n.id === tab)?.label}

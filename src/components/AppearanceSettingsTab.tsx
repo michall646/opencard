@@ -745,7 +745,7 @@ export function AppearanceSettingsTab({
   return (
     <div className="space-y-5">
       {/* Sub-tab navigation */}
-      <div className="flex sm:flex-wrap gap-1 rounded-lg bg-muted/50 p-1 overflow-x-auto no-scrollbar">
+      <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-1 rounded-lg bg-muted/50 p-1">
         {subTabs.map((item) => {
           const Icon = item.icon
           const active = subTab === item.id
@@ -755,14 +755,25 @@ export function AppearanceSettingsTab({
               type="button"
               onClick={() => setSubTab(item.id)}
               className={cn(
-                'flex-1 min-w-fit flex items-center justify-center gap-1.5 rounded-md px-3 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'sm:flex-1 min-w-fit flex items-center justify-center gap-1.5 rounded-md px-1.5 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                 active
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Icon className="size-3.5 shrink-0" />
-              <span>{item.label}</span>
+              <Icon className="hidden sm:inline size-3.5 shrink-0" />
+              {item.id === 'layout' ? (
+                <>
+                  <span className="sm:hidden">Layout</span>
+                  <span className="hidden sm:inline">Typography & Layout</span>
+                </>
+              ) : item.id === 'snippets' ? (
+                <span>
+                  CSS<span className="sr-only sm:not-sr-only"> Snippets</span>
+                </span>
+              ) : (
+                <span>{item.label}</span>
+              )}
             </button>
           )
         })}

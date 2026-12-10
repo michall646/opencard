@@ -411,7 +411,7 @@ function CommandPaletteDialog({
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search folders, documents, bullets, #tags, or actions..."
+              placeholder="Search notes, #tags, or actions..."
               className="flex h-11 w-full bg-transparent py-3 text-base sm:text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>

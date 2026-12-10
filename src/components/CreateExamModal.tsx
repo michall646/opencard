@@ -118,7 +118,7 @@ export function CreateExamModal({
       <div
         role="dialog"
         aria-label="Schedule Exam"
-        className="w-full max-w-xl rounded-t-2xl sm:rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col h-[94dvh] sm:h-auto max-h-[94dvh] sm:max-h-[88dvh]"
+        className="w-full max-w-xl rounded-t-2xl sm:rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col h-auto max-h-[90dvh] sm:max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header & Stepper */}

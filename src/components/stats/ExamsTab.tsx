@@ -279,8 +279,8 @@ export function ExamsTab({
       <div className="space-y-4 min-w-0">
         <section className="rounded-xl border bg-card/30 p-3 sm:p-4 space-y-3 min-w-0">
           {/* Calendar Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center justify-between sm:justify-start gap-1.5 min-w-0">
               <Button
                 type="button"
                 variant="outline"
@@ -308,22 +308,33 @@ export function ExamsTab({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
+                className="hidden sm:inline-flex h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
                 onClick={goToday}
               >
                 Today
               </Button>
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 sm:h-7 px-2.5 text-xs gap-1 shrink-0 ml-auto"
-              onClick={() => openCreateForDate(defaultExamDateKey(now))}
-            >
-              <Plus className="size-3.5" />
-              <span>Add Exam</span>
-            </Button>
+            <div className="flex items-center justify-between sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="sm:hidden h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground shrink-0"
+                onClick={goToday}
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 sm:h-7 px-2.5 text-xs gap-1 shrink-0"
+                onClick={() => openCreateForDate(defaultExamDateKey(now))}
+              >
+                <Plus className="size-3.5" />
+                <span>Add Exam</span>
+              </Button>
+            </div>
           </div>
 
           {/* Weekday Headers */}
@@ -353,19 +364,21 @@ export function ExamsTab({
                     }
                   }}
                   className={cn(
-                    'group relative min-h-[3.1rem] sm:min-h-[4.5rem] rounded-lg border p-1 sm:p-1.5 flex flex-col gap-1 transition-colors cursor-pointer min-w-0',
+                    'group relative min-h-[2.75rem] sm:min-h-[4.5rem] rounded-lg border border-transparent sm:border sm:border-border/70 p-1 sm:p-1.5 flex flex-col items-center sm:items-stretch gap-1 transition-colors cursor-pointer min-w-0',
                     cell.inMonth
-                      ? 'bg-background/70 hover:bg-accent/40'
-                      : 'bg-muted/20 text-muted-foreground/60 hover:bg-accent/25',
-                    cell.isToday && 'ring-1 ring-primary/70',
-                    isSelectedDayForCreate && 'border-primary bg-primary/5',
+                      ? 'bg-transparent sm:bg-background/70 hover:bg-accent/40'
+                      : 'bg-transparent sm:bg-muted/20 text-muted-foreground/35 sm:text-muted-foreground/60 hover:bg-accent/25',
+                    cell.isToday && 'sm:ring-1 sm:ring-primary/70',
+                    isSelectedDayForCreate &&
+                      'border-primary/60 bg-primary/10 sm:border-primary sm:bg-primary/5',
                   )}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-center sm:justify-between w-full">
                     <span
                       className={cn(
-                        'text-[11px] font-medium tabular-nums leading-none',
-                        cell.isToday && 'text-primary font-semibold',
+                        'text-xs sm:text-[11px] font-medium tabular-nums leading-none inline-flex items-center justify-center size-6 sm:size-auto rounded-full sm:rounded-none',
+                        cell.isToday &&
+                          'bg-primary text-primary-foreground sm:bg-transparent sm:text-primary font-semibold',
                       )}
                     >
                       {cell.day}
@@ -385,7 +398,7 @@ export function ExamsTab({
                   </div>
 
                   {dayPlans.length > 0 && (
-                    <div className="sm:hidden flex flex-wrap items-center gap-0.5 pt-0.5">
+                    <div className="sm:hidden flex flex-wrap items-center justify-center gap-0.5">
                       {dayPlans.slice(0, 4).map((plan) => {
                         const meta = getExamStatusMeta(plan, now)
                         const isSelected = selectedPlan?.id === plan.id

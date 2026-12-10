@@ -596,21 +596,19 @@ export function ExamView({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-background">
       {/* Header */}
-      <div className="border-b px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+      <div className="border-b px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
             <GraduationCap className="size-4 text-muted-foreground shrink-0" />
-            <span className="text-sm font-medium hidden sm:inline">
-              Exam Mode
-            </span>
+            <span className="text-sm font-medium">Exam Mode</span>
           </div>
 
-          <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs overflow-x-auto no-scrollbar min-w-0">
+          <div className="grid grid-cols-2 sm:flex flex-1 sm:flex-initial items-center rounded-md border bg-muted/40 p-0.5 text-xs min-w-0">
             <button
               type="button"
               onClick={() => setTab('scheduler')}
               className={cn(
-                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer text-center',
                 tab === 'scheduler'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -622,7 +620,7 @@ export function ExamView({
               type="button"
               onClick={() => setTab('quiz')}
               className={cn(
-                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'rounded px-2.5 py-1.5 sm:py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer text-center',
                 tab === 'quiz'
                   ? 'bg-background text-foreground font-medium shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -967,7 +965,7 @@ export function ExamView({
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="rounded-xl border bg-card p-4 sm:p-6 space-y-5">
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold">Practice Quiz</h2>
+                <h2 className="hidden sm:block text-lg font-semibold">Practice Quiz</h2>
                 <p className="text-xs text-muted-foreground">
                   {availableMatchingCount} matching active card
                   {availableMatchingCount === 1 ? '' : 's'} available.
