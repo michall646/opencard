@@ -534,4 +534,62 @@ describe('computeDetailedStats', () => {
     expect(stats90d.summary.totalReviews).toBe(4)
     expect(stats90d.retention.longitudinalTrends.length).toBeGreaterThanOrEqual(13)
   })
+
+  it('keeps disabled decks with preserved knowledge scores while excluding them from futureDueForecast', () => {
+    const now = new Date(2026, 5, 15, 14, 0, 0).getTime()
+    const rems: Rem[] = [
+      { ...makeRem('f-off', null, 'folder', 'Semester 1'), deckDisabled: true },
+      makeRem('doc-off', 'f-off', 'document', 'Anatomy'),
+      makeRem('b-off', 'doc-off', 'bullet', 'Q1 :: A1'),
+      makeRem('doc-on', null, 'document', 'Physics'),
+      makeRem('b-on', 'doc-on', 'bullet', 'Q2 :: A2'),
+    ]
+    const cards: Card[] = [
+      makeCard({
+        id: 'c-off',
+        remId: 'b-off',
+        fsrsState: 'review',
+        scheduledDays: 30,
+        stability: 30,
+        reps: 4,
+        lastReviewedAt: now - 2 * DAY_MS,
+        dueAt: now + 3 * DAY_MS,
+      }),
+      makeCard({
+        id: 'c-on',
+        remId: 'b-on',
+        fsrsState: 'review',
+        scheduledDays: 10,
+        stability: 10,
+        reps: 2,
+        lastReviewedAt: now - 1 * DAY_MS,
+        dueAt: now + 2 * DAY_MS,
+      }),
+    ]
+
+    const stats = computeDetailedStats({
+      allRems: rems,
+      allCards: cards,
+      reviewLogs: [],
+      options: { range: '30d', now },
+    })
+
+    expect(stats.decks.map((d) => d.remId)).toEqual(['doc-on', 'doc-off'])
+    const offDeck = stats.decks.find((d) => d.remId === 'doc-off')!
+    expect(offDeck.isDisabled).toBe(true)
+    expect(offDeck.selfDisabled).toBe(false)
+    expect(offDeck.disabledByFolderId).toBe('f-off')
+    expect(offDeck.disabledByFolderTitle).toBe('Semester 1')
+    expect(offDeck.folderRemId).toBe('f-off')
+    expect(offDeck.folderSelfDisabled).toBe(true)
+    expect(offDeck.dueCount).toBe(0)
+    expect(offDeck.activeCards).toBe(0)
+    expect(offDeck.knowledgeScorePercent).toBeGreaterThan(0)
+
+    const forecastTotal = stats.distributions.futureDueForecast.reduce(
+      (sum, pt) => sum + pt.totalDue,
+      0,
+    )
+    expect(forecastTotal).toBe(1)
+  })
 })

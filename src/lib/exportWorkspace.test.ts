@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  exportFolderToMarkdown,
   exportRemTreeToMarkdown,
   exportWorkspaceToJson,
 } from '@/lib/exportWorkspace'
@@ -116,5 +117,48 @@ describe('exportWorkspace', () => {
     )
     expect(parsed.mediaAssets).toHaveLength(1)
     expect(parsed.mediaAssets[0].id).toBe('img1')
+  })
+
+  it('exports folder with nested documents in tree order and skips deleted docs', () => {
+    const folder = makeRem({ id: 'f1', type: 'folder', content: 'Science' })
+    const sub = makeRem({
+      id: 'f2',
+      parentId: 'f1',
+      orderKey: 'a0',
+      type: 'folder',
+      content: 'Bio',
+    })
+    const doc1 = makeRem({
+      id: 'd1',
+      parentId: 'f2',
+      orderKey: 'a0',
+      type: 'document',
+      content: 'Cells',
+    })
+    const b1 = makeRem({ id: 'b1', parentId: 'd1', orderKey: 'a0', content: 'ATP' })
+    const doc2 = makeRem({
+      id: 'd2',
+      parentId: 'f1',
+      orderKey: 'a1',
+      type: 'document',
+      content: 'Physics',
+    })
+    const b2 = makeRem({ id: 'b2', parentId: 'd2', orderKey: 'a0', content: 'F=ma' })
+    const deletedDoc = makeRem({
+      id: 'd-del',
+      parentId: 'f1',
+      orderKey: 'a2',
+      type: 'document',
+      content: 'Deleted',
+      deletedAt: 99,
+    })
+
+    const md = exportFolderToMarkdown(
+      [folder, sub, doc1, b1, doc2, b2, deletedDoc],
+      folder,
+    )
+    expect(md).toBe(
+      '# Science\n\n# Cells\n\n- ATP\n\n---\n\n# Physics\n\n- F=ma',
+    )
   })
 })

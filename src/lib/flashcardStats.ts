@@ -4,7 +4,11 @@ import {
   type QueueDeferralReason,
 } from '@/db/cardRepository'
 import type { SchedulerSettings } from '@/lib/settingsStore'
-import { collectSubtreeIds } from '@/lib/tree'
+import {
+  collectSubtreeIds,
+  getDeckDisabledState,
+  getDisabledDeckRemIds,
+} from '@/lib/tree'
 import type { Card, ExamPlan, Rem, RemColor, ReviewLog } from '@/types/domain'
 
 export interface DeckStat {
@@ -21,6 +25,10 @@ export interface DeckStat {
   deferredByExamCount: number
   deferredByDailyLimitCount: number
   deferralReason: QueueDeferralReason
+  isDisabled: boolean
+  selfDisabled: boolean
+  disabledByFolderId: string | null
+  disabledByFolderTitle: string | null
 }
 
 export interface DailyActivityPoint {
@@ -41,10 +49,13 @@ export interface FlashcardStats {
   studyMinutesToday: number
   streakDays: number
   totalCards: number
+  activeCards: number
   matureCount: number
   learningCount: number
   newCount: number
   suspendedCount: number
+  disabledCount: number
+  disabledDeckCount: number
   masteredPercent: number
   dailyHistory: DailyActivityPoint[]
   decks: DeckStat[]
@@ -133,13 +144,17 @@ export function computeFlashcardStats(params: {
   }
 
   const activeCards = allCards.filter((c) => c.deletedAt === null)
+  const disabledRemIds = getDisabledDeckRemIds(allRems)
   let matureCount = 0
   let learningCount = 0
   let newCount = 0
   let suspendedCount = 0
+  let disabledCount = 0
 
   for (const card of activeCards) {
-    if (card.suspended) {
+    if (disabledRemIds.has(card.remId)) {
+      disabledCount += 1
+    } else if (card.suspended) {
       suspendedCount += 1
     } else if (card.fsrsState === 'new') {
       newCount += 1
@@ -150,10 +165,10 @@ export function computeFlashcardStats(params: {
     }
   }
 
-  const unsuspendedCount = activeCards.length - suspendedCount
+  const activeStudyCards = activeCards.length - suspendedCount - disabledCount
   const masteredPercent =
-    unsuspendedCount > 0
-      ? Math.round((matureCount / unsuspendedCount) * 100)
+    activeStudyCards > 0
+      ? Math.round((matureCount / activeStudyCards) * 100)
       : 0
 
   const documents = allRems.filter(
@@ -188,6 +203,8 @@ export function computeFlashcardStats(params: {
       (c) => !c.suspended && c.fsrsState === 'review' && c.scheduledDays >= 21,
     ).length
 
+    const disabledState = getDeckDisabledState(allRems, doc.id)
+
     decks.push({
       remId: doc.id,
       title: doc.content.trim() || 'Untitled',
@@ -202,11 +219,18 @@ export function computeFlashcardStats(params: {
       deferredByExamCount: docQueueStatus.deferredByExamCount,
       deferredByDailyLimitCount: docQueueStatus.deferredByDailyLimitCount,
       deferralReason: docQueueStatus.deferralReason,
+      isDisabled: disabledState.isDisabled,
+      selfDisabled: disabledState.selfDisabled,
+      disabledByFolderId: disabledState.inheritedFrom?.id ?? null,
+      disabledByFolderTitle: disabledState.inheritedFrom
+        ? disabledState.inheritedFrom.content.trim() || 'Untitled'
+        : null,
     })
   }
 
   decks.sort(
     (a, b) =>
+      Number(a.isDisabled) - Number(b.isDisabled) ||
       b.dueCount - a.dueCount ||
       b.totalCards - a.totalCards ||
       a.title.localeCompare(b.title),
@@ -224,10 +248,13 @@ export function computeFlashcardStats(params: {
     studyMinutesToday,
     streakDays,
     totalCards: activeCards.length,
+    activeCards: activeStudyCards,
     matureCount,
     learningCount,
     newCount,
     suspendedCount,
+    disabledCount,
+    disabledDeckCount: decks.filter((d) => d.isDisabled).length,
     masteredPercent,
     dailyHistory,
     decks,

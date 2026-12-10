@@ -192,4 +192,68 @@ describe('CardsTab', () => {
       root.unmount()
     })
   })
+
+  it('excludes disabled-deck cards from Due/New, labels them Deck disabled, and filters via Disabled Deck pill', async () => {
+    const now = 1_700_000_000_000
+    const allRems: Rem[] = [
+      makeRem({ id: 'doc-off', content: 'Disabled Doc', deckDisabled: true }),
+      makeRem({ id: 'b-off', parentId: 'doc-off', type: 'bullet', content: 'dormant :: asleep' }),
+      makeRem({ id: 'doc-on', content: 'Active Doc' }),
+      makeRem({ id: 'b-on', parentId: 'doc-on', type: 'bullet', content: 'vigorous :: strong' }),
+    ]
+    const allCards: Card[] = [
+      makeCard({
+        id: 'c-off',
+        remId: 'b-off',
+        prompt: 'dormant',
+        answer: 'asleep',
+        fsrsState: 'new',
+        reps: 0,
+        dueAt: now - 1000,
+      }),
+      makeCard({
+        id: 'c-on',
+        remId: 'b-on',
+        prompt: 'vigorous',
+        answer: 'strong',
+        fsrsState: 'new',
+        reps: 0,
+        dueAt: now - 1000,
+      }),
+    ]
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <CardsTab
+          allRems={allRems}
+          allCards={allCards}
+          settings={DEFAULT_SETTINGS}
+          now={now}
+          onOpenRem={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.textContent).toContain('Deck disabled')
+    const dueBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.startsWith('Due'),
+    )!
+    expect(dueBtn.textContent).toBe('Due1')
+
+    const disabledBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.startsWith('Disabled Deck'),
+    )!
+    expect(disabledBtn.textContent).toBe('Disabled Deck1')
+
+    await act(async () => {
+      disabledBtn.click()
+    })
+    expect(container.textContent).toContain('dormant')
+    expect(container.textContent).not.toContain('vigorous')
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
 })

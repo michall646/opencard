@@ -176,6 +176,7 @@ export interface Rem {
   icon?: string | null
   iconColor?: RemColor | null
   highlightColor?: HighlightColor | null
+  deckDisabled?: boolean
   occlusion?: ImageOcclusionData | null
   table?: RemTableData | null
   createdAt: number

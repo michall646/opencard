@@ -24,7 +24,7 @@ import { getCardKnowledge } from '@/lib/cardKnowledge'
 import { formatCardDueStatus } from '@/lib/docContext'
 import { stripBlockPrefix } from '@/lib/markdownParser'
 import type { AppSettings } from '@/lib/settingsStore'
-import { buildBreadcrumbs } from '@/lib/tree'
+import { buildBreadcrumbs, getDisabledDeckRemIds } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem } from '@/types/domain'
 
@@ -37,7 +37,7 @@ export interface CardsTabProps {
   onOpenRem: (remId: string) => void
 }
 
-type CardFilterKind = 'all' | 'due' | 'new' | 'leeches' | 'suspended'
+type CardFilterKind = 'all' | 'due' | 'new' | 'leeches' | 'suspended' | 'disabled'
 
 const PAGE_SIZE = 50
 
@@ -66,6 +66,11 @@ export function CardsTab({
     [allCards],
   )
 
+  const disabledRemIds = useMemo(
+    () => getDisabledDeckRemIds(allRems),
+    [allRems],
+  )
+
   const cardDocMap = useMemo(() => {
     const map = new Map<string, { docId: string; docTitle: string }>()
     for (const card of activeCards) {
@@ -91,19 +96,27 @@ export function CardsTab({
       }
     }
     return [...seen.entries()]
-      .map(([id, title]) => ({ id, title }))
+      .map(([id, title]) => ({
+        id,
+        title: disabledRemIds.has(id) ? `${title} (disabled)` : title,
+      }))
       .sort((a, b) => a.title.localeCompare(b.title))
-  }, [cardDocMap])
+  }, [cardDocMap, disabledRemIds])
 
   const counts = useMemo(() => {
     let due = 0
     let fresh = 0
     let leeches = 0
     let suspended = 0
+    let disabled = 0
     for (const c of activeCards) {
+      const isDeckDisabled = disabledRemIds.has(c.remId)
+      if (isDeckDisabled) {
+        disabled += 1
+      }
       if (c.suspended) {
         suspended += 1
-      } else {
+      } else if (!isDeckDisabled) {
         if (c.dueAt <= now || c.fsrsState === 'new') due += 1
         if (c.fsrsState === 'new' && c.reps === 0) fresh += 1
       }
@@ -117,27 +130,43 @@ export function CardsTab({
       new: fresh,
       leeches,
       suspended,
+      disabled,
     }
-  }, [activeCards, now, leechThreshold])
+  }, [activeCards, now, leechThreshold, disabledRemIds])
+
+  const effectiveFilterKind: CardFilterKind =
+    filterKind === 'disabled' && counts.disabled === 0 ? 'all' : filterKind
 
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase()
 
     return activeCards.filter((card) => {
-      if (filterKind === 'due') {
-        if (card.suspended || (card.dueAt > now && card.fsrsState !== 'new')) {
+      const isDeckDisabled = disabledRemIds.has(card.remId)
+      if (effectiveFilterKind === 'due') {
+        if (
+          isDeckDisabled ||
+          card.suspended ||
+          (card.dueAt > now && card.fsrsState !== 'new')
+        ) {
           return false
         }
-      } else if (filterKind === 'new') {
-        if (card.suspended || card.fsrsState !== 'new' || card.reps !== 0) {
+      } else if (effectiveFilterKind === 'new') {
+        if (
+          isDeckDisabled ||
+          card.suspended ||
+          card.fsrsState !== 'new' ||
+          card.reps !== 0
+        ) {
           return false
         }
-      } else if (filterKind === 'leeches') {
+      } else if (effectiveFilterKind === 'leeches') {
         if (leechThreshold <= 0 || card.lapses < leechThreshold) {
           return false
         }
-      } else if (filterKind === 'suspended') {
+      } else if (effectiveFilterKind === 'suspended') {
         if (!card.suspended) return false
+      } else if (effectiveFilterKind === 'disabled') {
+        if (!isDeckDisabled) return false
       }
 
       const docInfo = cardDocMap.get(card.remId)
@@ -154,7 +183,16 @@ export function CardsTab({
 
       return true
     })
-  }, [activeCards, filterKind, now, leechThreshold, cardDocMap, deckDocId, query])
+  }, [
+    activeCards,
+    effectiveFilterKind,
+    now,
+    leechThreshold,
+    cardDocMap,
+    deckDocId,
+    query,
+    disabledRemIds,
+  ])
 
   const visibleCards = useMemo(
     () => filteredCards.slice(0, visibleLimit),
@@ -214,6 +252,9 @@ export function CardsTab({
     { id: 'new', label: 'New', count: counts.new },
     { id: 'leeches', label: 'Leeches', count: counts.leeches },
     { id: 'suspended', label: 'Suspended', count: counts.suspended },
+    ...(counts.disabled > 0
+      ? [{ id: 'disabled' as const, label: 'Disabled Deck', count: counts.disabled }]
+      : []),
   ]
 
   const allFilteredSelected =
@@ -254,7 +295,7 @@ export function CardsTab({
             }}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-              filterKind === pill.id
+              effectiveFilterKind === pill.id
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'bg-card/40 text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
@@ -263,7 +304,7 @@ export function CardsTab({
             <span
               className={cn(
                 'text-[11px] tabular-nums',
-                filterKind === pill.id
+                effectiveFilterKind === pill.id
                   ? 'text-primary-foreground/80'
                   : 'text-muted-foreground/80',
               )}
@@ -424,6 +465,7 @@ export function CardsTab({
 
             {visibleCards.map((card) => {
               const docInfo = cardDocMap.get(card.remId)
+              const isDeckDisabled = disabledRemIds.has(card.remId)
               const knowledge = getCardKnowledge(card, now)
               const dueStatus = formatCardDueStatus(card, now)
               const isLeech = isLeechCard(card, leechThreshold)
@@ -456,7 +498,8 @@ export function CardsTab({
                         <span
                           className={cn(
                             'text-sm font-medium leading-snug truncate',
-                            card.suspended && 'text-muted-foreground',
+                            (card.suspended || isDeckDisabled) &&
+                              'text-muted-foreground',
                           )}
                         >
                           <FormattedText
@@ -468,6 +511,11 @@ export function CardsTab({
                         {card.suspended && (
                           <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                             Suspended
+                          </span>
+                        )}
+                        {isDeckDisabled && (
+                          <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Deck disabled
                           </span>
                         )}
                         {isLeech && (
@@ -489,7 +537,7 @@ export function CardsTab({
                         <span className="truncate max-w-44">
                           {docInfo?.docTitle ?? 'Workspace'}
                         </span>
-                        {!card.suspended && (
+                        {!card.suspended && !isDeckDisabled && (
                           <>
                             <span>·</span>
                             <span

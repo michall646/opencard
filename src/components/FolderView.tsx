@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
+  ChevronLeft,
   ChevronRight,
+  Copy,
+  Download,
   FilePlus,
   Folder,
   FolderPlus,
   GraduationCap,
+  Link2,
+  MoreHorizontal,
+  Palette,
+  PauseCircle,
+  Pin,
+  PlayCircle,
+  Share2,
 } from 'lucide-react'
 import { ExamIndicator } from '@/components/ExamIndicator'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { RemAppearancePicker } from '@/components/RemAppearancePicker'
 import { RemIcon } from '@/components/RemIcon'
 import { StudySplitButton } from '@/components/StudySplitButton'
@@ -21,11 +32,22 @@ import {
 } from '@/db/cardRepository'
 import {
   createRem,
+  setRemDeckDisabled,
+  toggleRemPinned,
   updateRemAppearance,
   updateRemContent,
 } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import { useBuriedCardIds } from '@/lib/buriedCards'
+import {
+  canUseNativeShare,
+  copyTextToClipboard,
+  exportCardsToAnkiDelimited,
+  exportFolderToMarkdown,
+  shareMarkdownContent,
+  triggerFileDownload,
+} from '@/lib/exportWorkspace'
+import { formatHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
 import { getRemColorConfig } from '@/lib/remAppearance'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
@@ -33,7 +55,9 @@ import {
   buildBreadcrumbs,
   collectSubtreeIds,
   getActiveChildren,
+  getDeckDisabledState,
 } from '@/lib/tree'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
 
@@ -132,6 +156,55 @@ export function FolderView({
     remId: string
     anchorEl: HTMLElement
   } | null>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [moreMenuPage, setMoreMenuPage] = useState<'root' | 'share' | 'export'>('root')
+  const [toast, setToast] = useState<string | null>(null)
+  const moreBtnRef = useRef<HTMLDivElement>(null)
+  const appearanceBtnRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  const { floatingRef: moreMenuRef, style: moreMenuStyle } =
+    useFloatingPosition({
+      open: moreMenuOpen,
+      anchorRef: moreBtnRef,
+      preferredPlacement: 'bottom',
+      align: 'end',
+      offset: 8,
+      margin: 10,
+      fallbackWidth: 240,
+      fallbackHeight: 240,
+    })
+
+  useEffect(() => {
+    if (!moreMenuOpen) return
+    function handleDown(e: MouseEvent) {
+      const target = e.target as Node
+      if (
+        !moreMenuRef.current?.contains(target) &&
+        !moreBtnRef.current?.contains(target)
+      ) {
+        setMoreMenuOpen(false)
+        setMoreMenuPage('root')
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false)
+        setMoreMenuPage('root')
+      }
+    }
+    document.addEventListener('mousedown', handleDown)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleDown)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [moreMenuOpen, moreMenuRef])
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -153,6 +226,11 @@ export function FolderView({
 
   const breadcrumbs = useMemo(
     () => buildBreadcrumbs(allRems, folder.id),
+    [allRems, folder.id],
+  )
+
+  const folderDisabledState = useMemo(
+    () => getDeckDisabledState(allRems, folder.id),
     [allRems, folder.id],
   )
 
@@ -375,6 +453,7 @@ export function FolderView({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <button
+              ref={appearanceBtnRef}
               type="button"
               data-testid="folder-appearance-trigger"
               title="Change folder color"
@@ -451,57 +530,482 @@ export function FolderView({
               <span className="hidden sm:inline">New Folder</span>
             </Button>
 
-            {totalCards === 0 ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                className="gap-1.5 text-muted-foreground"
-                title={
-                  folderSuspendedCount > 0
-                    ? `0 active cards (${folderSuspendedCount} suspended)`
-                    : 'Add flashcards inside documents in this folder'
-                }
-              >
-                <BookOpen className="size-3.5" />
-                <span className="tabular-nums">0 cards</span>
-              </Button>
-            ) : (
-              <StudySplitButton
-                dueCount={dueCount}
-                totalCards={totalCards}
-                onStudy={(cram, order) => onStudyScope(folder.id, cram, order)}
-                label={t(settings.language, 'editor.study')}
-                practiceLabel={
-                  deferralReason === 'exam_scheduled'
-                    ? 'Scheduled'
-                    : deferralReason === 'daily_limit'
-                      ? 'Daily limit'
-                      : 'Practice'
-                }
-                practiceCountLabel={
-                  deferralReason === 'exam_scheduled'
-                    ? `${deferredByExamCount} queued`
-                    : deferralReason === 'daily_limit'
-                      ? `${deferredByDailyLimitCount} left`
-                      : undefined
-                }
-                size="sm"
-                showCounts
-                icon="book"
-                title={
-                  dueCount > 0
-                    ? `${dueCount} due out of ${totalCards} active flashcards in this folder`
-                    : deferralReason === 'exam_scheduled'
-                      ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+            {!folderDisabledState.isDisabled &&
+              (totalCards === 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  className="gap-1.5 text-muted-foreground"
+                  title={
+                    folderSuspendedCount > 0
+                      ? `0 active cards (${folderSuspendedCount} suspended)`
+                      : 'Add flashcards inside documents in this folder'
+                  }
+                >
+                  <BookOpen className="size-3.5" />
+                  <span className="tabular-nums">0 cards</span>
+                </Button>
+              ) : (
+                <StudySplitButton
+                  dueCount={dueCount}
+                  totalCards={totalCards}
+                  onStudy={(cram, order) => onStudyScope(folder.id, cram, order)}
+                  label={t(settings.language, 'editor.study')}
+                  practiceLabel={
+                    deferralReason === 'exam_scheduled'
+                      ? 'Scheduled'
                       : deferralReason === 'daily_limit'
-                        ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
-                        : `All ${totalCards} cards caught up — click to practice ahead`
-                }
-              />
+                        ? 'Daily limit'
+                        : 'Practice'
+                  }
+                  practiceCountLabel={
+                    deferralReason === 'exam_scheduled'
+                      ? `${deferredByExamCount} queued`
+                      : deferralReason === 'daily_limit'
+                        ? `${deferredByDailyLimitCount} left`
+                        : undefined
+                  }
+                  size="sm"
+                  showCounts
+                  icon="book"
+                  title={
+                    dueCount > 0
+                      ? `${dueCount} due out of ${totalCards} active flashcards in this folder`
+                      : deferralReason === 'exam_scheduled'
+                        ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+                        : deferralReason === 'daily_limit'
+                          ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
+                          : `All ${totalCards} cards caught up — click to practice ahead`
+                  }
+                />
+              ))}
+
+            <div ref={moreBtnRef} className="inline-flex">
+              <Button
+                type="button"
+                variant={moreMenuOpen ? 'secondary' : 'ghost'}
+                size="icon"
+                className="size-8 text-muted-foreground hover:text-foreground"
+                data-testid="folder-more-menu-btn"
+                aria-label="More folder options"
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                title="More folder options"
+                onClick={() => {
+                  setMoreMenuPage('root')
+                  setMoreMenuOpen((prev) => !prev)
+                }}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </div>
+
+            {moreMenuOpen && (
+              <FloatingPortal>
+                <div
+                  ref={moreMenuRef}
+                  role="menu"
+                  data-testid="folder-more-menu"
+                  style={moreMenuStyle}
+                  className="w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
+                >
+                  {moreMenuPage === 'root' && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          void toggleRemPinned(folder.id)
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <Pin className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>
+                          {folder.isPinned
+                            ? 'Unpin from sidebar'
+                            : 'Pin to sidebar'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const anchor =
+                            appearanceBtnRef.current ?? moreBtnRef.current
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          if (anchor) {
+                            setAppearancePicker({
+                              remId: folder.id,
+                              anchorEl: anchor,
+                            })
+                          }
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <Palette className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>Change folder color</span>
+                      </button>
+
+                      <div className="my-1 border-t border-border/60" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="folder-menu-share"
+                        onClick={() => setMoreMenuPage('share')}
+                        className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Share2 className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Share</span>
+                        </span>
+                        <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="folder-menu-export"
+                        onClick={() => setMoreMenuPage('export')}
+                        className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Download className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Export</span>
+                        </span>
+                        <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+                      </button>
+
+                      <div className="my-1 border-t border-border/60" />
+
+                      {folderDisabledState.inheritedFrom ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            void setRemDeckDisabled(
+                              folderDisabledState.inheritedFrom!.id,
+                              false,
+                            )
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <PlayCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">
+                              Enable &ldquo;
+                              {folderDisabledState.inheritedFrom.content ||
+                                'Untitled'}
+                              &rdquo;
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Re-enable parent folder
+                            </div>
+                          </div>
+                        </button>
+                      ) : folderDisabledState.selfDisabled ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            void setRemDeckDisabled(folder.id, false)
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <PlayCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-medium">Enable folder</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Include decks in study queues
+                            </div>
+                          </div>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            void setRemDeckDisabled(folder.id, true)
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <PauseCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-medium">Disable folder</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Pause all decks in this folder
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {moreMenuPage === 'share' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setMoreMenuPage('root')}
+                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      >
+                        <ChevronLeft className="size-3.5 shrink-0" />
+                        <span>Share</span>
+                      </button>
+                      <div className="my-1 border-t border-border/60" />
+
+                      {canUseNativeShare() && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            const md = exportFolderToMarkdown(allRems, folder)
+                            const slug =
+                              folder.content
+                                .trim()
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, '-') || 'folder'
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            const outcome = await shareMarkdownContent({
+                              title:
+                                folder.content.trim() || 'Untitled Folder',
+                              filename: `${slug}.md`,
+                              markdown: md,
+                            })
+                            if (outcome === 'copied') {
+                              setToast('Copied folder as Markdown')
+                            } else if (outcome === 'failed') {
+                              setToast('Could not share folder')
+                            }
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <Share2 className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Share folder&hellip;</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          const md = exportFolderToMarkdown(allRems, folder)
+                          const ok = await copyTextToClipboard(md)
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          setToast(
+                            ok
+                              ? 'Copied folder as Markdown'
+                              : 'Could not copy to clipboard',
+                          )
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <Copy className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>Copy as Markdown</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          const res = exportCardsToAnkiDelimited({
+                            allRems,
+                            allCards,
+                            scopeRemIds: [folder.id],
+                            format: 'tsv',
+                          })
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          if (res.cardCount === 0) {
+                            setToast('No flashcards in this folder')
+                            return
+                          }
+                          const ok = await copyTextToClipboard(res.content)
+                          setToast(
+                            ok
+                              ? `Copied ${res.cardCount} Anki ${res.cardCount === 1 ? 'card' : 'cards'}`
+                              : 'Could not copy to clipboard',
+                          )
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <Copy className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>Copy Anki cards</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          const url = `${window.location.origin}${window.location.pathname}${formatHashRoute({ kind: 'rem', remId: folder.id })}`
+                          const ok = await copyTextToClipboard(url)
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          setToast(
+                            ok
+                              ? 'Copied folder link'
+                              : 'Could not copy to clipboard',
+                          )
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        <Link2 className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>Copy link</span>
+                      </button>
+                    </>
+                  )}
+
+                  {moreMenuPage === 'export' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setMoreMenuPage('root')}
+                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      >
+                        <ChevronLeft className="size-3.5 shrink-0" />
+                        <span>Export</span>
+                      </button>
+                      <div className="my-1 border-t border-border/60" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const md = exportFolderToMarkdown(allRems, folder)
+                          const slug =
+                            folder.content
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-') || 'folder'
+                          triggerFileDownload(
+                            `${slug}.md`,
+                            md,
+                            'text/markdown;charset=utf-8',
+                          )
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                        }}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        Folder as Markdown (.md)
+                      </button>
+
+                      <div className="my-1 border-t border-border/60" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const res = exportCardsToAnkiDelimited({
+                            allRems,
+                            allCards,
+                            scopeRemIds: [folder.id],
+                            format: 'tsv',
+                          })
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          if (res.cardCount === 0) {
+                            setToast('No flashcards to export')
+                            return
+                          }
+                          const slug =
+                            folder.content
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-') || 'folder'
+                          triggerFileDownload(
+                            `${slug}-anki.tsv`,
+                            res.content,
+                            'text/tab-separated-values;charset=utf-8',
+                          )
+                        }}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        For Anki (.tsv)
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const res = exportCardsToAnkiDelimited({
+                            allRems,
+                            allCards,
+                            scopeRemIds: [folder.id],
+                            format: 'csv',
+                          })
+                          setMoreMenuOpen(false)
+                          setMoreMenuPage('root')
+                          if (res.cardCount === 0) {
+                            setToast('No flashcards to export')
+                            return
+                          }
+                          const slug =
+                            folder.content
+                              .trim()
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-') || 'folder'
+                          triggerFileDownload(
+                            `${slug}-anki.csv`,
+                            res.content,
+                            'text/csv;charset=utf-8',
+                          )
+                        }}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                      >
+                        For Anki (.csv)
+                      </button>
+                    </>
+                  )}
+                </div>
+              </FloatingPortal>
             )}
           </div>
         </div>
+
+        {folderDisabledState.isDisabled && (
+          <div
+            data-testid="folder-deck-disabled-banner"
+            className="rounded-xl border border-border bg-muted/40 px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0 text-muted-foreground">
+              <PauseCircle className="size-4 shrink-0" />
+              <span className="truncate">
+                {folderDisabledState.inheritedFrom
+                  ? `Disabled via folder "${folderDisabledState.inheritedFrom.content || 'Untitled'}". Decks in this folder are paused from study queues.`
+                  : 'This folder is disabled. All decks inside are paused and excluded from study queues.'}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-[11px] shrink-0"
+              onClick={() => {
+                const targetId = folderDisabledState.inheritedFrom
+                  ? folderDisabledState.inheritedFrom.id
+                  : folder.id
+                void setRemDeckDisabled(targetId, false)
+              }}
+            >
+              {folderDisabledState.inheritedFrom
+                ? `Enable ${folderDisabledState.inheritedFrom.content || 'Parent'}`
+                : 'Enable Folder'}
+            </Button>
+          </div>
+        )}
 
         {/* Compact 3-Stat Strip */}
         <section className="grid grid-cols-3 divide-x rounded-xl border bg-card/30">
@@ -609,6 +1113,7 @@ export function FolderView({
                   deferredByDailyLimitCount: 0,
                 }
                 const isChildFolder = child.type === 'folder'
+                const childDisabled = getDeckDisabledState(allRems, child.id).isDisabled
 
                 return (
                   <div
@@ -617,9 +1122,17 @@ export function FolderView({
                     className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <RemIcon rem={child} className="size-4 shrink-0" />
+                      <RemIcon
+                        rem={child}
+                        className={cn('size-4 shrink-0', childDisabled && 'opacity-55')}
+                      />
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium truncate">
+                        <div
+                          className={cn(
+                            'text-sm font-medium truncate',
+                            childDisabled && 'text-muted-foreground',
+                          )}
+                        >
                           {child.content || 'Untitled'}
                         </div>
                         <div className="text-[11px] text-muted-foreground tabular-nums">
@@ -631,7 +1144,11 @@ export function FolderView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {summary.dueCount > 0 ? (
+                      {childDisabled ? (
+                        <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
+                          Disabled
+                        </span>
+                      ) : summary.dueCount > 0 ? (
                         <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums">
                           {summary.dueCount} due
                         </span>
@@ -647,7 +1164,7 @@ export function FolderView({
                         </span>
                       ) : null}
 
-                      {summary.totalCards > 0 && (
+                      {!childDisabled && summary.totalCards > 0 && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -680,6 +1197,12 @@ export function FolderView({
           onSelect={(patch) => void updateRemAppearance(folder.id, patch)}
           onClose={() => setAppearancePicker(null)}
         />
+      )}
+
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-lg border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg">
+          {toast}
+        </div>
       )}
     </main>
   )
