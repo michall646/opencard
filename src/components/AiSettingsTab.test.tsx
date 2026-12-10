@@ -20,6 +20,29 @@ function setNativeInputValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+async function openProviderMenu(container: HTMLElement) {
+  const trigger = container.querySelector(
+    '[data-ai-provider-trigger]',
+  ) as HTMLButtonElement
+  expect(trigger).not.toBeNull()
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => {
+      trigger.click()
+    })
+  }
+}
+
+async function selectProvider(container: HTMLElement, presetId: string) {
+  await openProviderMenu(container)
+  const option = document.querySelector(
+    `[data-ai-preset="${presetId}"]`,
+  ) as HTMLButtonElement
+  expect(option).not.toBeNull()
+  await act(async () => {
+    option.click()
+  })
+}
+
 describe('AiSettingsTab', () => {
   let container: HTMLDivElement
   const fetchMock = vi.fn()
@@ -68,21 +91,18 @@ describe('AiSettingsTab', () => {
     ).not.toBeNull()
     expect(container.textContent).toContain('Match app language (Polski)')
 
-    // All provider tiles render a logo SVG
-    const presetTiles = Array.from(container.querySelectorAll('[data-ai-preset]'))
-    expect(presetTiles).toHaveLength(AI_PROVIDER_PRESETS.length)
-    expect(presetTiles.every((tile) => tile.querySelector('svg') !== null)).toBe(
-      true,
+    // Open provider picker and verify all provider options render a logo SVG
+    await openProviderMenu(container)
+    const presetOptions = Array.from(
+      document.querySelectorAll('[data-ai-preset]'),
     )
+    expect(presetOptions).toHaveLength(AI_PROVIDER_PRESETS.length)
+    expect(
+      presetOptions.every((opt) => opt.querySelector('svg') !== null),
+    ).toBe(true)
 
     // Select Ollama preset -> shows CORS hint and localhost URL
-    const ollamaBtn = container.querySelector(
-      '[data-ai-preset="ollama"]',
-    ) as HTMLButtonElement
-    expect(ollamaBtn).not.toBeNull()
-    await act(async () => {
-      ollamaBtn.click()
-    })
+    await selectProvider(container, 'ollama')
     expect(container.textContent).toContain('OLLAMA_ORIGINS')
 
     // Click Test Connection
@@ -132,12 +152,7 @@ describe('AiSettingsTab', () => {
     })
 
     // Select Anthropic preset
-    const anthropicBtn = container.querySelector(
-      '[data-ai-preset="anthropic"]',
-    ) as HTMLButtonElement
-    await act(async () => {
-      anthropicBtn.click()
-    })
+    await selectProvider(container, 'anthropic')
 
     // Fill API key
     const keyInput = container.querySelector(
@@ -211,14 +226,7 @@ describe('AiSettingsTab', () => {
       root.render(<AiSettingsTab appLanguage="en" />)
     })
 
-    const openCodeGoBtn = container.querySelector(
-      '[data-ai-preset="opencode-go"]',
-    ) as HTMLButtonElement
-    expect(openCodeGoBtn).not.toBeNull()
-
-    await act(async () => {
-      openCodeGoBtn.click()
-    })
+    await selectProvider(container, 'opencode-go')
 
     expect(fetchMock).toHaveBeenCalledWith(
       'https://opencode.ai/inference/go/openai/v1/models',
@@ -266,12 +274,7 @@ describe('AiSettingsTab', () => {
       root.render(<AiSettingsTab appLanguage="en" />)
     })
 
-    const anthropicBtn = container.querySelector(
-      '[data-ai-preset="anthropic"]',
-    ) as HTMLButtonElement
-    await act(async () => {
-      anthropicBtn.click()
-    })
+    await selectProvider(container, 'anthropic')
 
     // Proposed model chip works without fetching
     const haikuChip = container.querySelector(
@@ -330,12 +333,8 @@ describe('AiSettingsTab', () => {
 
     const keyInput = () =>
       container.querySelector('#ai-api-key-input') as HTMLInputElement
-    const openaiTile = () =>
-      container.querySelector('[data-ai-preset="openai"]') as HTMLButtonElement
-    const anthropicTile = () =>
-      container.querySelector('[data-ai-preset="anthropic"]') as HTMLButtonElement
-    const ollamaTile = () =>
-      container.querySelector('[data-ai-preset="ollama"]') as HTMLButtonElement
+    const getOption = (id: string) =>
+      document.querySelector(`[data-ai-preset="${id}"]`) as HTMLButtonElement
 
     // Enter & save OpenAI key
     await act(async () => {
@@ -345,15 +344,16 @@ describe('AiSettingsTab', () => {
     await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
-    expect(openaiTile().getAttribute('data-ai-has-key')).toBe('true')
-    expect(anthropicTile().getAttribute('data-ai-has-key')).toBe('false')
+
+    await openProviderMenu(container)
+    expect(getOption('openai').getAttribute('data-ai-has-key')).toBe('true')
+    expect(getOption('anthropic').getAttribute('data-ai-has-key')).toBe('false')
 
     // Switch to Anthropic -> key field is empty, OpenAI retains saved-key indicator
-    await act(async () => {
-      anthropicTile().click()
-    })
+    await selectProvider(container, 'anthropic')
     expect(keyInput().value).toBe('')
-    expect(openaiTile().getAttribute('data-ai-has-key')).toBe('true')
+    await openProviderMenu(container)
+    expect(getOption('openai').getAttribute('data-ai-has-key')).toBe('true')
 
     // Enter & save Anthropic key
     await act(async () => {
@@ -362,18 +362,15 @@ describe('AiSettingsTab', () => {
     await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
-    expect(anthropicTile().getAttribute('data-ai-has-key')).toBe('true')
+    await openProviderMenu(container)
+    expect(getOption('anthropic').getAttribute('data-ai-has-key')).toBe('true')
 
     // Switch back to OpenAI -> OpenAI key is restored without retyping
-    await act(async () => {
-      openaiTile().click()
-    })
+    await selectProvider(container, 'openai')
     expect(keyInput().value).toBe('sk-openai-1')
 
     // Switch to Ollama and save -> both OpenAI and Anthropic keys remain persisted
-    await act(async () => {
-      ollamaTile().click()
-    })
+    await selectProvider(container, 'ollama')
     expect(keyInput().value).toBe('')
     await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -384,9 +381,7 @@ describe('AiSettingsTab', () => {
     })
 
     // Switch to Anthropic and click "Clear key" -> removes only Anthropic's key
-    await act(async () => {
-      anthropicTile().click()
-    })
+    await selectProvider(container, 'anthropic')
     expect(keyInput().value).toBe('sk-ant-2')
     const clearBtn = container.querySelector(
       '[data-ai-clear-provider-key]',
@@ -396,8 +391,9 @@ describe('AiSettingsTab', () => {
       clearBtn.click()
     })
     expect(keyInput().value).toBe('')
-    expect(anthropicTile().getAttribute('data-ai-has-key')).toBe('false')
-    expect(openaiTile().getAttribute('data-ai-has-key')).toBe('true')
+    await openProviderMenu(container)
+    expect(getOption('anthropic').getAttribute('data-ai-has-key')).toBe('false')
+    expect(getOption('openai').getAttribute('data-ai-has-key')).toBe('true')
 
     // Disconnect clears all keys
     const disconnectBtn = Array.from(container.querySelectorAll('button')).find(
@@ -407,6 +403,54 @@ describe('AiSettingsTab', () => {
       disconnectBtn!.click()
     })
     expect(loadAiConfig().apiKeys).toEqual({})
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('supports Tutor Style dropdown and discards unsaved draft changes', async () => {
+    const onDirtyChange = vi.fn()
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <AiSettingsTab appLanguage="en" onDirtyChange={onDirtyChange} />,
+      )
+    })
+
+    const styleTrigger = container.querySelector(
+      '#ai-tutor-style',
+    ) as HTMLButtonElement
+    expect(styleTrigger).not.toBeNull()
+    expect(styleTrigger.getAttribute('data-value')).toBe('socratic')
+
+    await act(async () => {
+      styleTrigger.click()
+    })
+    const conciseOpt = document.querySelector(
+      '[role="option"][data-option-value="concise"]',
+    ) as HTMLButtonElement
+    expect(conciseOpt).not.toBeNull()
+    await act(async () => {
+      conciseOpt.click()
+    })
+
+    expect(styleTrigger.getAttribute('data-value')).toBe('concise')
+    expect(container.textContent).toContain('Unsaved changes')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+    const discardBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Discard',
+    ) as HTMLButtonElement
+    expect(discardBtn).toBeDefined()
+
+    await act(async () => {
+      discardBtn.click()
+    })
+
+    expect(styleTrigger.getAttribute('data-value')).toBe('socratic')
+    expect(container.textContent).not.toContain('Unsaved changes')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 
     await act(async () => {
       root.unmount()

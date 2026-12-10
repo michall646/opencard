@@ -1,51 +1,44 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  AlertTriangle,
+  ArrowLeft,
   BarChart3,
   Brain,
-  ChevronLeft,
+  Check,
   ChevronRight,
   Cloud,
-  Compass,
   Database,
-  Download,
-  Globe,
-  Keyboard,
   Palette,
-  RotateCcw,
+  Search,
   Sparkles,
-  Trash2,
-  Upload,
+  Type,
   User,
   X,
 } from 'lucide-react'
-import { useRef } from 'react'
 import { AiSettingsTab } from '@/components/AiSettingsTab'
-import { AnkiImportModal } from '@/components/AnkiImportModal'
 import { AppearanceSettingsTab } from '@/components/AppearanceSettingsTab'
+import { EditorSettingsTab } from '@/components/EditorSettingsTab'
 import { SchedulerSettingsTab } from '@/components/SchedulerSettingsTab'
+import { DataSettingsTab } from '@/components/settings/DataSettingsTab'
+import { GeneralSettingsTab } from '@/components/settings/GeneralSettingsTab'
 import { StatsSettingsTab } from '@/components/StatsSettingsTab'
 import { SyncSettingsPanel } from '@/components/SyncSettingsPanel'
 import { Button } from '@/components/ui/button'
-import { db } from '@/db/database'
-import { ensureWorkspaceSeed } from '@/db/remRepository'
-import {
-  exportCardsToAnkiDelimited,
-  exportWorkspaceToMarkdown,
-  exportWorkspaceWithMediaToJson,
-  triggerFileDownload,
-} from '@/lib/exportWorkspace'
-import {
-  commitAnkiImport,
-  importJsonBackup,
-  importMarkdownFile,
-  parseAnkiFile,
-  type ParsedAnkiImport,
-} from '@/lib/importWorkspace'
+import { useIsAiConfigured } from '@/lib/ai/config'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
-import { getOnboardingCopy } from '@/lib/onboarding/onboardingI18n'
-import type { AppSettings, SupportedLocale } from '@/lib/settingsStore'
-import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
+import {
+  normalizeSettingsTab,
+  searchSettings,
+  SETTINGS_TAB_LABELS,
+  type AppearanceSubTab,
+  type SettingsSearchItem,
+  type SettingsTab,
+  type SettingsTabId,
+} from '@/lib/settingsSearchIndex'
+import type { AppSettings } from '@/lib/settingsStore'
+import { getActiveSyncProviderId } from '@/lib/sync/registry'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
+import { resolveActiveTheme } from '@/lib/theme/themeEngine'
 import {
   loadActiveCssSnippets,
   loadActiveCustomThemes,
@@ -54,19 +47,12 @@ import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
-export type SettingsTab =
-  | 'profile'
-  | 'appearance'
-  | 'scheduler'
-  | 'stats'
-  | 'language'
-  | 'syncing'
-  | 'ai'
-  | 'more'
+export type { SettingsTab } from '@/lib/settingsSearchIndex'
 
 interface SettingsModalProps {
   open: boolean
   initialTab?: SettingsTab
+  openToDetailOnMobile?: boolean
   onClose: () => void
   settings: AppSettings
   onUpdateSettings: (next: AppSettings) => void
@@ -93,18 +79,65 @@ interface SettingsModalProps {
   onReplaySetup?: () => void
 }
 
-const ACCENT_COLORS = [
-  '#10b981',
-  '#3b82f6',
-  '#8b5cf6',
-  '#f59e0b',
-  '#ec4899',
-  '#64748b',
+interface NavGroup {
+  label: string
+  items: Array<{
+    id: SettingsTabId
+    label: string
+    icon: typeof User
+  }>
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'General',
+    items: [{ id: 'general', label: 'General', icon: User }],
+  },
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'appearance', label: 'Appearance', icon: Palette },
+      { id: 'editor', label: 'Editor & Reading', icon: Type },
+    ],
+  },
+  {
+    label: 'Study',
+    items: [
+      { id: 'scheduler', label: 'Scheduler', icon: Brain },
+      { id: 'stats', label: 'Stats & Privacy', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Connections & Data',
+    items: [
+      { id: 'syncing', label: 'Syncing', icon: Cloud },
+      { id: 'ai', label: 'AI Tutor', icon: Sparkles },
+      { id: 'data', label: 'Data & More', icon: Database },
+    ],
+  },
 ]
+
+const TAB_DESCRIPTIONS: Record<SettingsTabId, string> = {
+  general: 'Profile, interface language, and onboarding guides.',
+  appearance: 'Color mode, themes, token customization, and CSS snippets.',
+  editor: 'Fonts, typography scale, density, and outliner controls.',
+  scheduler: 'FSRS retention targets, daily limits, queue order, and steps.',
+  stats: 'Activity tracking, privacy controls, and study goals.',
+  syncing: 'GitHub BYOS, cloud folder linking, and snapshot merge.',
+  ai: 'Connect an AI provider key or local server for tutor features.',
+  data: 'Export, import, keyboard shortcuts, and local reset.',
+}
+
+type PendingNavigation =
+  | { kind: 'close' }
+  | { kind: 'mobile-home' }
+  | { kind: 'tab'; tab: SettingsTabId }
+  | { kind: 'search'; item: SettingsSearchItem }
 
 export function SettingsModal({
   open,
-  initialTab = 'profile',
+  initialTab = 'general',
+  openToDetailOnMobile,
   onClose,
   settings,
   onUpdateSettings,
@@ -130,22 +163,52 @@ export function SettingsModal({
   onReplayTour,
   onReplaySetup,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<SettingsTab>(initialTab)
-  const [mobileScreen, setMobileScreen] = useState<'list' | 'detail'>(() =>
-    initialTab === 'profile' ? 'list' : 'detail',
+  const normalizedInitialTab = normalizeSettingsTab(initialTab)
+  const resolvedOpenToDetail =
+    openToDetailOnMobile ?? normalizedInitialTab !== 'general'
+
+  const [tab, setTab] = useState<SettingsTabId>(normalizedInitialTab)
+  const [mobileView, setMobileView] = useState<'home' | 'detail'>(
+    resolvedOpenToDetail ? 'detail' : 'home',
   )
-  const [confirmReset, setConfirmReset] = useState(false)
-  const [importFeedback, setImportFeedback] = useState<{
-    kind: 'success' | 'error'
-    message: string
-    importedDocId?: string
-  } | null>(null)
-  const [importing, setImporting] = useState(false)
-  const [ankiPreview, setAnkiPreview] = useState<ParsedAnkiImport | null>(null)
-  const [ankiImportError, setAnkiImportError] = useState<string | null>(null)
-  const jsonInputRef = useRef<HTMLInputElement>(null)
-  const mdInputRef = useRef<HTMLInputElement>(null)
-  const ankiInputRef = useRef<HTMLInputElement>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [appearanceSubTab, setAppearanceSubTab] =
+    useState<AppearanceSubTab>('themes')
+  const [schedulerExpandAdvanced, setSchedulerExpandAdvanced] = useState(false)
+  const [highlightedSettingId, setHighlightedSettingId] = useState<
+    string | null
+  >(null)
+  const [savedPulse, setSavedPulse] = useState(false)
+  const [activeTabDirty, setActiveTabDirty] = useState(false)
+  const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null)
+
+  const headingId = useId()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const contentScrollRef = useRef<HTMLDivElement>(null)
+  const mouseDownOnBackdropRef = useRef(false)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const savedTimerRef = useRef<number | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
+
+  const aiConfigured = useIsAiConfigured()
+
+  const resolvedCustomThemes = useMemo(
+    () => customThemes ?? loadActiveCustomThemes(),
+    [customThemes],
+  )
+  const resolvedSnippets = useMemo(
+    () => cssSnippets ?? loadActiveCssSnippets(),
+    [cssSnippets],
+  )
+  const { theme: activeTheme } = useMemo(
+    () =>
+      resolveActiveTheme(
+        settings.appearance,
+        resolvedCustomThemes,
+        systemPrefersDark,
+      ),
+    [settings.appearance, resolvedCustomThemes, systemPrefersDark],
+  )
 
   const stats = useMemo(() => {
     const docs = allRems.filter(
@@ -165,939 +228,595 @@ export function SettingsModal({
     }
   }, [allRems, allCards, reviewLogs, pomoLogs])
 
+  const searchResults = useMemo(
+    () => searchSettings(searchQuery),
+    [searchQuery],
+  )
+
+  useEffect(() => {
+    if (!open) return
+    previousFocusRef.current = document.activeElement as HTMLElement | null
+    return () => {
+      const prev = previousFocusRef.current
+      if (prev && typeof prev.focus === 'function') {
+        prev.focus()
+      }
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current)
+      if (highlightTimerRef.current)
+        window.clearTimeout(highlightTimerRef.current)
+    }
+  }, [open])
+
+  const triggerSavedPulse = useCallback(() => {
+    setSavedPulse(true)
+    if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedPulse(false)
+    }, 1500)
+  }, [])
+
+  const handleUpdateSettings = useCallback(
+    (next: AppSettings) => {
+      onUpdateSettings(next)
+      triggerSavedPulse()
+    },
+    [onUpdateSettings, triggerSavedPulse],
+  )
+
+  const focusAndHighlightSetting = useCallback((id: string) => {
+    setHighlightedSettingId(id)
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedSettingId(null)
+    }, 1600)
+
+    window.setTimeout(() => {
+      const target = contentScrollRef.current?.querySelector(
+        `[data-setting-id="${id}"]`,
+      ) as HTMLElement | null
+      target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    }, 40)
+  }, [])
+
+  const executeNavigation = useCallback(
+    (nav: PendingNavigation) => {
+      setPendingNav(null)
+      setActiveTabDirty(false)
+      if (nav.kind === 'close') {
+        onClose()
+        return
+      }
+      if (nav.kind === 'mobile-home') {
+        setMobileView('home')
+        return
+      }
+      if (nav.kind === 'tab') {
+        setTab(nav.tab)
+        setMobileView('detail')
+        setHighlightedSettingId(null)
+        return
+      }
+      if (nav.kind === 'search') {
+        const item = nav.item
+        setTab(item.tab)
+        setMobileView('detail')
+        if (item.tab === 'appearance' && item.subTab) {
+          setAppearanceSubTab(item.subTab)
+        }
+        if (item.tab === 'scheduler' && item.expandAdvanced) {
+          setSchedulerExpandAdvanced(true)
+        }
+        setSearchQuery('')
+        focusAndHighlightSetting(item.id)
+      }
+    },
+    [focusAndHighlightSetting, onClose],
+  )
+
+  const attemptNavigation = useCallback(
+    (nav: PendingNavigation) => {
+      if (
+        nav.kind === 'tab' &&
+        nav.tab === tab &&
+        mobileView === 'detail'
+      ) {
+        return
+      }
+      if (activeTabDirty) {
+        setPendingNav(nav)
+        return
+      }
+      executeNavigation(nav)
+    },
+    [activeTabDirty, executeNavigation, mobileView, tab],
+  )
+
+  useEffect(() => {
+    if (!open) return
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
+        // Do not intercept Escape if a nested dialog (e.g. AnkiImportModal) is open
+        const dialogs = document.querySelectorAll('[role="dialog"]')
+        if (dialogs.length > 1) return
+
+        e.preventDefault()
+        if (searchQuery.trim()) {
+          setSearchQuery('')
+          return
+        }
+        attemptNavigation({ kind: 'close' })
+        return
+      }
+
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null
+        const tag = target?.tagName
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return
+        }
+        e.preventDefault()
+        if (mobileView === 'detail' && !activeTabDirty) {
+          setMobileView('home')
+        }
+        window.setTimeout(() => searchInputRef.current?.focus(), 0)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeTabDirty, attemptNavigation, mobileView, open, searchQuery])
+
   if (!open) return null
 
-  const navItems: Array<{
-    id: SettingsTab
-    label: string
-    description: string
-    icon: typeof User
-  }> = [
-    {
-      id: 'profile',
-      label: 'Profile',
-      description: 'Name, study goal & daily target',
-      icon: User,
-    },
-    {
-      id: 'appearance',
-      label: 'Appearance',
-      description: 'Themes, colors, layout & CSS',
-      icon: Palette,
-    },
-    {
-      id: 'scheduler',
-      label: 'Scheduler',
-      description: 'FSRS tuning, limits & order',
-      icon: Brain,
-    },
-    {
-      id: 'stats',
-      label: 'Stats & Privacy',
-      description: 'Tracking, goals & review history',
-      icon: BarChart3,
-    },
-    {
-      id: 'language',
-      label: 'Language',
-      description: 'Interface display language',
-      icon: Globe,
-    },
-    {
-      id: 'syncing',
-      label: 'Syncing',
-      description: 'GitHub & local folder sync',
-      icon: Cloud,
-    },
-    {
-      id: 'ai',
-      label: 'AI Tutor',
-      description: 'Provider, model & tutor style',
-      icon: Sparkles,
-    },
-    {
-      id: 'more',
-      label: 'Data & More',
-      description: 'Import, export, shortcuts & reset',
-      icon: Database,
-    },
-  ]
+  const activeProvider = getActiveSyncProviderId()
+  const localeLabel =
+    LOCALE_OPTIONS.find((l) => l.code === settings.language)?.nativeName ??
+    settings.language.toUpperCase()
 
-  async function handleResetWorkspace() {
-    await db.transaction(
-      'rw',
-      [
-        db.rems,
-        db.remRefs,
-        db.cards,
-        db.reviewLogs,
-        db.exams,
-        db.examItems,
-        db.examPlans,
-        db.pomoLogs,
-        db.syncOutbox,
-        db.mediaAssets,
-      ],
-      async () => {
-        await Promise.all([
-          db.rems.clear(),
-          db.remRefs.clear(),
-          db.cards.clear(),
-          db.reviewLogs.clear(),
-          db.exams.clear(),
-          db.examItems.clear(),
-          db.examPlans.clear(),
-          db.pomoLogs.clear(),
-          db.syncOutbox.clear(),
-          db.mediaAssets.clear(),
-        ])
-      },
-    )
-    clearGitHubDeltaState()
-    const defaultId = await ensureWorkspaceSeed({ locale: settings.language })
-    setConfirmReset(false)
-    onResetComplete(defaultId)
-    onClose()
+  const mobileSubtitles: Record<SettingsTabId, string> = {
+    general: `${settings.profile.displayName || 'Student'} · ${localeLabel}`,
+    appearance: `${settings.appearance.theme === 'system' ? 'System' : settings.appearance.theme === 'dark' ? 'Dark' : 'Light'} · ${activeTheme.name}`,
+    editor: `${settings.appearance.density} · ${settings.appearance.editorMaxWidthPx === 0 ? 'Full' : `${settings.appearance.editorMaxWidthPx}px`}`,
+    scheduler: `${Math.round(settings.scheduler.requestRetention * 100)}% retention`,
+    stats: settings.stats.trackingEnabled
+      ? `${settings.profile.dailyCardGoal} cards/day`
+      : 'Tracking paused',
+    syncing:
+      activeProvider === 'github'
+        ? `GitHub · ${syncStatus}`
+        : activeProvider === 'local-file'
+          ? `Cloud Folder · ${syncStatus}`
+          : 'Local only',
+    ai: aiConfigured ? 'Configured' : 'Disabled',
+    data: 'Export, import & shortcuts',
+  }
+
+  function renderStatusDot(id: SettingsTabId) {
+    if (id === 'syncing') {
+      if (syncStatus === 'error') {
+        return <span className="size-2 rounded-full bg-destructive shrink-0" />
+      }
+      if (syncStatus === 'synced') {
+        return <span className="size-2 rounded-full bg-success shrink-0" />
+      }
+      if (
+        syncStatus === 'pending' ||
+        syncStatus === 'offline' ||
+        syncStatus === 'unlinked'
+      ) {
+        return <span className="size-2 rounded-full bg-warning shrink-0" />
+      }
+    }
+    if (id === 'ai' && aiConfigured) {
+      return <span className="size-2 rounded-full bg-success shrink-0" />
+    }
+    if (
+      id === 'appearance' &&
+      (settings.appearance.snippetsSafeMode || urlSafeMode)
+    ) {
+      return <span className="size-2 rounded-full bg-warning shrink-0" />
+    }
+    return null
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-stretch md:items-center justify-center md:p-4"
+      onMouseDown={(e) => {
+        mouseDownOnBackdropRef.current = e.target === e.currentTarget
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && mouseDownOnBackdropRef.current) {
+          attemptNavigation({ kind: 'close' })
+        }
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
-        className="w-screen sm:w-full sm:max-w-4xl h-dvh sm:h-[85dvh] sm:max-h-[720px] rounded-none sm:rounded-xl border-0 sm:border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col sm:flex-row"
+        aria-labelledby={headingId}
+        data-mobile-view={mobileView}
+        className="w-full h-[100dvh] md:h-[min(86vh,780px)] md:max-w-5xl md:rounded-xl md:border bg-background md:bg-popover text-foreground shadow-2xl overflow-hidden flex flex-col md:flex-row pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile Top Bar */}
-        <div className="sm:hidden border-b px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 shrink-0 bg-card/40">
-          {mobileScreen === 'detail' ? (
-            <button
-              type="button"
-              aria-label="Back to settings"
-              onClick={() => setMobileScreen('list')}
-              className="justify-self-start inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <ChevronLeft className="size-4" />
-              <span>Settings</span>
-            </button>
-          ) : (
-            <span className="justify-self-start px-1 text-sm font-semibold">
-              Settings
-            </span>
-          )}
-
-          <span className="text-sm font-semibold truncate text-center">
-            {mobileScreen === 'detail'
-              ? navItems.find((n) => n.id === tab)?.label
-              : ''}
-          </span>
-
-          <button
-            type="button"
-            aria-label="Close settings"
-            onClick={onClose}
-            className="justify-self-end size-9 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        {/* Mobile Category Drill-Down List */}
-        {mobileScreen === 'list' && (
-          <div className="sm:hidden flex-1 overflow-y-auto px-3 py-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-            <div className="rounded-xl border bg-card/50 divide-y divide-border/60 overflow-hidden">
-              {navItems.map((item) => {
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setTab(item.id)
-                      setMobileScreen('detail')
-                    }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-accent/60 active:bg-accent transition-colors cursor-pointer"
-                  >
-                    <span className="size-8 rounded-lg bg-muted/70 flex items-center justify-center shrink-0 text-muted-foreground">
-                      <Icon className="size-4" />
-                    </span>
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-medium">
-                        {item.label}
-                      </span>
-                      <span className="block text-xs text-muted-foreground truncate">
-                        {item.description}
-                      </span>
-                    </span>
-                    <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Desktop Left Sidebar */}
-        <div className="hidden sm:flex sm:w-52 sm:flex-col border-r bg-card/40 p-3 gap-1 shrink-0">
-          <div className="flex items-center justify-between px-2 py-1.5 mb-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Settings
-            </span>
-          </div>
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const active = tab === item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={cn(
-                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-                  active
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                )}
-              >
-                <Icon className="size-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Right Content */}
-        <div
+        {/* Left Navigation Rail (Desktop) / Settings Home Index (Mobile) */}
+        <aside
+          aria-label="Settings navigation"
           className={cn(
-            'flex-1 flex-col min-w-0 min-h-0',
-            mobileScreen === 'detail' ? 'flex' : 'hidden sm:flex',
+            'md:flex md:w-64 md:shrink-0 md:border-r md:bg-sidebar md:text-sidebar-foreground flex-col min-h-0',
+            mobileView === 'home' ? 'flex flex-1 md:flex-initial' : 'hidden',
           )}
         >
-          <div className="hidden sm:flex border-b px-5 py-3 items-center justify-between shrink-0">
-            <h2 className="text-sm font-semibold capitalize">
-              {navItems.find((n) => n.id === tab)?.label}
-            </h2>
+          {/* Mobile Home Header */}
+          <div className="flex md:hidden items-center justify-between px-4 py-3 border-b shrink-0">
+            <h1 className="text-base font-semibold tracking-tight">Settings</h1>
             <button
               type="button"
               aria-label="Close settings"
-              onClick={onClose}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              onClick={() => attemptNavigation({ kind: 'close' })}
+              className="inline-flex items-center justify-center size-11 -mr-2 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
-              <X className="size-4" />
+              <X className="size-5" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-5 space-y-6">
-            {tab === 'profile' && (
-              <div className="space-y-5">
-                <div className="flex items-center gap-4">
-                  <div
-                    style={{ backgroundColor: settings.profile.accentColor }}
-                    className="size-12 rounded-full flex items-center justify-center text-white font-semibold text-lg shrink-0"
-                  >
-                    {(settings.profile.displayName || 'S')
-                      .trim()
-                      .slice(0, 2)
-                      .toUpperCase()}
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-sm font-semibold truncate">
-                      {settings.profile.displayName || 'Student'}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {settings.profile.studyGoal || 'Daily Active Recall'}
-                    </div>
-                  </div>
-                </div>
+          {/* Desktop Rail Header */}
+          <div className="hidden md:flex items-center justify-between px-4 pt-4 pb-2 shrink-0">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Settings
+            </span>
+            <kbd className="rounded border bg-background/60 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+              Ctrl+,
+            </kbd>
+          </div>
 
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Display Name
-                    </span>
-                    <input
-                      value={settings.profile.displayName}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          profile: {
-                            ...settings.profile,
-                            displayName: e.target.value,
-                          },
-                        })
-                      }
-                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Study Focus / Goal
-                    </span>
-                    <input
-                      value={settings.profile.studyGoal}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          profile: {
-                            ...settings.profile,
-                            studyGoal: e.target.value,
-                          },
-                        })
-                      }
-                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  </label>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3 items-end">
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Daily Review Goal (cards)
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={1000}
-                      value={settings.profile.dailyCardGoal}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          profile: {
-                            ...settings.profile,
-                            dailyCardGoal: Math.max(1, Number(e.target.value) || 30),
-                          },
-                        })
-                      }
-                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  </label>
-
-                  <div className="space-y-1.5">
-                    <span className="block text-xs font-medium text-muted-foreground">
-                      Avatar Color
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-2">
-                      {ACCENT_COLORS.map((color) => (
-                        <button
-                          key={color}
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({
-                              ...settings,
-                              profile: { ...settings.profile, accentColor: color },
-                            })
-                          }
-                          style={{ backgroundColor: color }}
-                          className={cn(
-                            'size-7 sm:size-6 rounded-full cursor-pointer transition-transform',
-                            settings.profile.accentColor === color &&
-                              'ring-2 ring-ring ring-offset-2 ring-offset-background scale-110',
-                          )}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
-                  {[
-                    { label: 'Documents', value: stats.docs },
-                    { label: 'Flashcards', value: stats.cards },
-                    {
-                      label: 'Total Reviews',
-                      value: stats.reviews,
-                      paused: !settings.stats.trackingEnabled,
-                    },
-                    {
-                      label: 'Focus Mins',
-                      value: stats.focusMin,
-                      paused:
-                        !settings.stats.trackingEnabled ||
-                        !settings.stats.trackPomodoroAndExams,
-                    },
-                  ].map((s) => (
-                    <div
-                      key={s.label}
-                      className="rounded-lg border bg-card/60 p-3 text-center"
-                    >
-                      <div className="text-lg font-semibold tabular-nums">
-                        {s.value}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {s.label}
-                        {s.paused ? ' (paused)' : ''}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {tab === 'appearance' && (
-              <AppearanceSettingsTab
-                appearance={settings.appearance}
-                onChangeAppearance={(nextAppearance) =>
-                  onUpdateSettings({
-                    ...settings,
-                    appearance: nextAppearance,
-                  })
-                }
-                customThemes={customThemes ?? loadActiveCustomThemes()}
-                cssSnippets={cssSnippets ?? loadActiveCssSnippets()}
-                systemPrefersDark={systemPrefersDark}
-                urlSafeMode={urlSafeMode}
-                onExitUrlSafeMode={onExitUrlSafeMode}
+          {/* Search Input */}
+          <div className="px-3.5 md:px-3 py-2.5 md:py-2 shrink-0">
+            <div className="relative">
+              <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                aria-label="Search settings"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings..."
+                className="w-full rounded-md border border-input bg-background pl-8 pr-7 py-1.5 min-h-10 md:min-h-8 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
-            )}
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
-            {tab === 'scheduler' && (
-              <SchedulerSettingsTab
-                scheduler={settings.scheduler}
-                onChange={(nextScheduler) =>
-                  onUpdateSettings({ ...settings, scheduler: nextScheduler })
-                }
-              />
-            )}
-
-            {tab === 'stats' && (
-              <StatsSettingsTab
-                stats={settings.stats}
-                dailyCardGoal={settings.profile.dailyCardGoal}
-                onChangeStats={(nextStats) =>
-                  onUpdateSettings({ ...settings, stats: nextStats })
-                }
-                onChangeDailyCardGoal={(nextGoal) =>
-                  onUpdateSettings({
-                    ...settings,
-                    profile: { ...settings.profile, dailyCardGoal: nextGoal },
-                  })
-                }
-                historyCounts={{
-                  reviews: reviewLogs.length,
-                  pomos: pomoLogs.length,
-                }}
-              />
-            )}
-
-            {tab === 'language' && (
-              <div className="space-y-3">
-                <p className="text-xs text-muted-foreground">
-                  Choose the interface language for navigation, buttons, and
-                  flashcard review controls.
-                </p>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  {LOCALE_OPTIONS.map((loc) => (
+          {/* Navigation Groups or Search Results */}
+          <nav className="flex-1 overflow-y-auto px-3 md:px-2.5 pb-4 space-y-4">
+            {searchQuery.trim() ? (
+              searchResults.length === 0 ? (
+                <div className="px-3 py-8 text-center text-xs text-muted-foreground">
+                  No settings match &ldquo;{searchQuery.trim()}&rdquo;.
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Matches ({searchResults.length})
+                  </div>
+                  {searchResults.map((item) => (
                     <button
-                      key={loc.code}
+                      key={item.id}
                       type="button"
+                      data-search-result={item.id}
                       onClick={() =>
-                        onUpdateSettings({
-                          ...settings,
-                          language: loc.code as SupportedLocale,
-                        })
+                        attemptNavigation({ kind: 'search', item })
                       }
-                      className={cn(
-                        'flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition-colors cursor-pointer',
-                        settings.language === loc.code
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background hover:bg-accent',
-                      )}
+                      className="w-full rounded-md px-2.5 py-2 text-left hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer space-y-0.5"
                     >
-                      <span className="text-sm font-medium">
-                        {loc.nativeName}
-                      </span>
-                      <span
-                        className={cn(
-                          'text-xs uppercase',
-                          settings.language === loc.code
-                            ? 'text-primary-foreground/80'
-                            : 'text-muted-foreground',
-                        )}
-                      >
-                        {loc.code}
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground truncate">
+                          {item.title}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground shrink-0">
+                          {SETTINGS_TAB_LABELS[item.tab]}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground line-clamp-1">
+                        {item.description}
+                      </p>
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-
-            {tab === 'syncing' && (
-              <SyncSettingsPanel
-                syncing={syncing}
-                syncStatus={syncStatus}
-                hasPendingChanges={hasPendingChanges}
-                lastSyncedAt={lastSyncedAt}
-                lastError={syncError}
-                onRunSync={onRunSync}
-                onClearError={onClearSyncError}
-              />
-            )}
-
-            {tab === 'ai' && <AiSettingsTab appLanguage={settings.language} />}
-
-            {tab === 'more' && (
-              <div className="space-y-5">
-                <div className="rounded-lg border bg-card/50 p-4 space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Backup, Export &amp; Import
+              )
+            ) : (
+              NAV_GROUPS.map((group) => (
+                <div key={group.label} className="space-y-1">
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {group.label}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5"
-                      onClick={() => {
-                        const md = exportWorkspaceToMarkdown(allRems)
-                        triggerFileDownload(
-                          'opencard-workspace.md',
-                          md,
-                          'text/markdown;charset=utf-8',
-                        )
-                      }}
-                    >
-                      <Download className="size-3.5" />
-                      <span>Export All Markdown (.md)</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5"
-                      onClick={async () => {
-                        const json = await exportWorkspaceWithMediaToJson({
-                          rems: allRems,
-                          cards: allCards,
-                          examPlans,
-                          reviewLogs,
-                          pomoLogs,
-                          customThemes: customThemes ?? loadActiveCustomThemes(),
-                          cssSnippets: cssSnippets ?? loadActiveCssSnippets(),
-                        })
-                        triggerFileDownload(
-                          'opencard-backup.json',
-                          json,
-                          'application/json;charset=utf-8',
-                        )
-                      }}
-                    >
-                      <Download className="size-3.5" />
-                      <span>Export Full JSON Backup</span>
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={importing}
-                      className="gap-1.5"
-                      onClick={() => jsonInputRef.current?.click()}
-                    >
-                      <Upload className="size-3.5" />
-                      <span>Import JSON Backup</span>
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={importing}
-                      className="gap-1.5"
-                      onClick={() => mdInputRef.current?.click()}
-                    >
-                      <Upload className="size-3.5" />
-                      <span>Import Markdown (.md)</span>
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={importing}
-                      className="gap-1.5"
-                      onClick={() => ankiInputRef.current?.click()}
-                    >
-                      <Upload className="size-3.5" />
-                      <span>Import Anki (.apkg / CSV / TSV)</span>
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5"
-                      onClick={() => {
-                        const res = exportCardsToAnkiDelimited({
-                          allRems,
-                          allCards,
-                          format: 'tsv',
-                        })
-                        if (res.cardCount === 0) {
-                          setImportFeedback({
-                            kind: 'error',
-                            message:
-                              res.skippedCount > 0
-                                ? `No text flashcards to export (${res.skippedCount} image occlusion card(s) skipped).`
-                                : 'No active flashcards to export yet.',
-                          })
-                          return
-                        }
-                        triggerFileDownload(
-                          'opencard-anki.tsv',
-                          res.content,
-                          'text/tab-separated-values;charset=utf-8',
-                        )
-                        if (res.skippedCount > 0) {
-                          setImportFeedback({
-                            kind: 'success',
-                            message: `Exported ${res.cardCount} cards to Anki TSV (${res.skippedCount} image occlusion card(s) skipped).`,
-                          })
-                        }
-                      }}
-                    >
-                      <Download className="size-3.5" />
-                      <span>Export Anki (.tsv)</span>
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5"
-                      onClick={() => {
-                        const res = exportCardsToAnkiDelimited({
-                          allRems,
-                          allCards,
-                          format: 'csv',
-                        })
-                        if (res.cardCount === 0) {
-                          setImportFeedback({
-                            kind: 'error',
-                            message:
-                              res.skippedCount > 0
-                                ? `No text flashcards to export (${res.skippedCount} image occlusion card(s) skipped).`
-                                : 'No active flashcards to export yet.',
-                          })
-                          return
-                        }
-                        triggerFileDownload(
-                          'opencard-anki.csv',
-                          res.content,
-                          'text/csv;charset=utf-8',
-                        )
-                        if (res.skippedCount > 0) {
-                          setImportFeedback({
-                            kind: 'success',
-                            message: `Exported ${res.cardCount} cards to Anki CSV (${res.skippedCount} image occlusion card(s) skipped).`,
-                          })
-                        }
-                      }}
-                    >
-                      <Download className="size-3.5" />
-                      <span>Export Anki (.csv)</span>
-                    </Button>
-
-                    <input
-                      ref={jsonInputRef}
-                      type="file"
-                      accept=".json,application/json"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0]
-                        if (!file) return
-                        setImporting(true)
-                        setImportFeedback(null)
-                        try {
-                          const text = await file.text()
-                          const res = await importJsonBackup(text, 'merge')
-                          const extras: string[] = []
-                          if (res.mediaAssets > 0) extras.push(`${res.mediaAssets} images`)
-                          if (res.customThemes > 0) extras.push(`${res.customThemes} themes`)
-                          if (res.cssSnippets > 0) extras.push(`${res.cssSnippets} snippets`)
-                          setImportFeedback({
-                            kind: 'success',
-                            message:
-                              extras.length > 0
-                                ? `Merged ${res.rems} rems, ${res.cards} cards, ${res.reviewLogs} reviews, and ${extras.join(', ')}.`
-                                : `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
-                          })
-                        } catch (err) {
-                          setImportFeedback({
-                            kind: 'error',
-                            message:
-                              err instanceof Error
-                                ? err.message
-                                : 'Failed to import JSON backup.',
-                          })
-                        } finally {
-                          setImporting(false)
-                          e.target.value = ''
-                        }
-                      }}
-                    />
-
-                    <input
-                      ref={mdInputRef}
-                      type="file"
-                      accept=".md,.markdown,.txt"
-                      multiple
-                      className="hidden"
-                      onChange={async (e) => {
-                        const files = Array.from(e.target.files ?? [])
-                        if (files.length === 0) return
-                        setImporting(true)
-                        setImportFeedback(null)
-                        try {
-                          let lastDocId: string | undefined
-                          let totalBullets = 0
-                          for (const file of files) {
-                            const text = await file.text()
-                            const res = await importMarkdownFile(file.name, text)
-                            lastDocId = res.docId
-                            totalBullets += res.bulletCount
-                          }
-                          setImportFeedback({
-                            kind: 'success',
-                            message:
-                              files.length === 1
-                                ? `Imported note with ${totalBullets} bullets.`
-                                : `Imported ${files.length} Markdown notes (${totalBullets} bullets).`,
-                            importedDocId: lastDocId,
-                          })
-                        } catch (err) {
-                          setImportFeedback({
-                            kind: 'error',
-                            message:
-                              err instanceof Error
-                                ? err.message
-                                : 'Failed to import Markdown file.',
-                          })
-                        } finally {
-                          setImporting(false)
-                          e.target.value = ''
-                        }
-                      }}
-                    />
-
-                    <input
-                      ref={ankiInputRef}
-                      type="file"
-                      accept=".apkg,.csv,.tsv,.txt"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0]
-                        if (!file) return
-                        setImporting(true)
-                        setImportFeedback(null)
-                        setAnkiImportError(null)
-                        try {
-                          const parsed = await parseAnkiFile(file)
-                          setAnkiPreview(parsed)
-                        } catch (err) {
-                          setImportFeedback({
-                            kind: 'error',
-                            message:
-                              err instanceof Error
-                                ? err.message
-                                : 'Failed to parse Anki file.',
-                          })
-                        } finally {
-                          setImporting(false)
-                          e.target.value = ''
-                        }
-                      }}
-                    />
-                  </div>
-
-                  {importFeedback && (
-                    <div
-                      className={cn(
-                        'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs',
-                        importFeedback.kind === 'error'
-                          ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                          : 'border-success/40 bg-success/10 text-success',
-                      )}
-                    >
-                      <span>{importFeedback.message}</span>
-                      {importFeedback.importedDocId && onSelectRem && (
+                  <div className="rounded-lg border md:border-0 bg-card/45 md:bg-transparent divide-y divide-border/60 md:divide-y-0 md:space-y-0.5 overflow-hidden">
+                    {group.items.map((item) => {
+                      const Icon = item.icon
+                      const active = tab === item.id
+                      const statusDot = renderStatusDot(item.id)
+                      return (
                         <button
+                          key={item.id}
                           type="button"
-                          onClick={() => {
-                            onSelectRem(importFeedback.importedDocId!)
-                            onClose()
-                          }}
-                          className="font-medium underline underline-offset-2 shrink-0 cursor-pointer"
+                          data-settings-nav={item.id}
+                          onClick={() =>
+                            attemptNavigation({ kind: 'tab', tab: item.id })
+                          }
+                          className={cn(
+                            'w-full flex items-center justify-between gap-3 px-3 md:px-2.5 py-3 md:py-2 md:rounded-md text-left transition-colors cursor-pointer',
+                            active
+                              ? 'md:bg-accent md:text-accent-foreground'
+                              : 'text-foreground md:text-muted-foreground md:hover:bg-accent/60 md:hover:text-foreground',
+                          )}
                         >
-                          Open Note
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon className="size-4 md:size-3.5 shrink-0 text-muted-foreground" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">
+                                {item.label}
+                              </div>
+                              <div className="md:hidden text-[11px] text-muted-foreground truncate">
+                                {mobileSubtitles[item.id]}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {statusDot}
+                            <ChevronRight className="size-4 text-muted-foreground md:hidden" />
+                          </div>
                         </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-lg border bg-card/50 p-3.5 sm:p-4 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <Keyboard className="size-3.5" />
-                    <span>Keyboard Shortcuts</span>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
-                    {[
-                      ['Ctrl / Cmd + K', 'Command palette & search'],
-                      ['Tab / Shift + Tab', 'Indent / Outdent bullet'],
-                      ['Alt + ↑ / ↓', 'Move bullet up / down'],
-                      ['Ctrl + Shift + C', 'Wrap selection as cloze'],
-                      ['[[', 'Link or create Rem'],
-                      ['Space / 1–4', 'Reveal & rate flashcard'],
-                      ['B / ← / E', 'Hide card / Previous / Edit'],
-                    ].map(([keys, desc]) => (
-                      <div
-                        key={keys}
-                        className="flex items-center justify-between rounded border bg-background/60 px-2.5 py-1.5 gap-2 min-w-0"
-                      >
-                        <kbd className="text-[11px] font-mono text-foreground shrink-0">
-                          {keys}
-                        </kbd>
-                        <span className="text-muted-foreground truncate min-w-0">
-                          {desc}
-                        </span>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
-
-                {(onReplayTour || onReplaySetup) && (() => {
-                  const onboardingCopy = getOnboardingCopy(settings.language)
-                  return (
-                    <div className="rounded-lg border bg-card/50 p-3.5 sm:p-4 space-y-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          <Compass className="size-3.5" />
-                          <span>{onboardingCopy.replay.sectionTitle}</span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {onboardingCopy.replay.sectionDescription}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {onReplayTour && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid="settings-replay-tour-btn"
-                            className="gap-1.5"
-                            onClick={() => {
-                              onClose()
-                              onReplayTour()
-                            }}
-                          >
-                            <Compass className="size-3.5" />
-                            <span>{onboardingCopy.replay.replayTourBtn}</span>
-                          </Button>
-                        )}
-                        {onReplaySetup && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid="settings-replay-setup-btn"
-                            className="gap-1.5"
-                            onClick={() => {
-                              onClose()
-                              onReplaySetup()
-                            }}
-                          >
-                            <RotateCcw className="size-3.5" />
-                            <span>{onboardingCopy.replay.replaySetupBtn}</span>
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })()}
-
-                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 sm:p-4 space-y-2">
-                  <div className="text-xs font-semibold text-destructive">
-                    Danger Zone
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Clear all local IndexedDB notes, cards, and exam schedules on
-                    this device and reset to the starter document.
-                  </p>
-                  {!confirmReset ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9 sm:h-8 gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
-                      onClick={() => setConfirmReset(true)}
-                    >
-                      <Trash2 className="size-3.5" />
-                      <span>Clear Local Workspace</span>
-                    </Button>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="h-9 sm:h-8"
-                        onClick={() => void handleResetWorkspace()}
-                      >
-                        Confirm Delete All Local Data
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-9 sm:h-8"
-                        onClick={() => setConfirmReset(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              ))
             )}
+          </nav>
+        </aside>
+
+        {/* Right Detail Content Pane */}
+        <div
+          className={cn(
+            'flex-1 flex-col min-w-0 min-h-0 bg-background',
+            mobileView === 'detail' ? 'flex' : 'hidden md:flex',
+          )}
+        >
+          {/* Sticky Header */}
+          <div className="border-b px-3 md:px-6 py-2.5 md:py-3.5 flex items-center justify-between gap-2 shrink-0 bg-background">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                aria-label="Back to settings"
+                onClick={() => attemptNavigation({ kind: 'mobile-home' })}
+                className="md:hidden inline-flex items-center gap-1 min-h-11 px-2 -ml-1 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="size-4" />
+                <span>Settings</span>
+              </button>
+
+              <div className="min-w-0">
+                <h2
+                  id={headingId}
+                  className="text-sm font-semibold truncate"
+                >
+                  {SETTINGS_TAB_LABELS[tab]}
+                </h2>
+                <p className="hidden md:block text-[11px] text-muted-foreground truncate">
+                  {TAB_DESCRIPTIONS[tab]}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {savedPulse && (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success"
+                >
+                  <Check className="size-3" />
+                  <span>Saved</span>
+                </span>
+              )}
+
+              <button
+                type="button"
+                aria-label="Close settings"
+                onClick={() => attemptNavigation({ kind: 'close' })}
+                className="inline-flex items-center justify-center size-11 md:size-8 -mr-1.5 md:mr-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Unsaved Changes Guard Banner */}
+          {pendingNav && (
+            <div
+              role="alertdialog"
+              aria-label="Unsaved changes confirmation"
+              className="border-b border-warning/40 bg-warning/10 px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+            >
+              <div className="flex items-center gap-2 text-foreground">
+                <AlertTriangle className="size-4 text-warning shrink-0" />
+                <span>
+                  You have unsaved changes. Discard them and leave this section?
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setPendingNav(null)}
+                >
+                  Keep Editing
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => executeNavigation(pendingNav)}
+                >
+                  Discard Changes
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Scrollable Tab Body */}
+          <div
+            ref={contentScrollRef}
+            className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5"
+          >
+            <div
+              className={cn(
+                'mx-auto',
+                tab === 'appearance' ? 'max-w-3xl' : 'max-w-2xl',
+              )}
+            >
+              {tab === 'general' && (
+                <GeneralSettingsTab
+                  settings={settings}
+                  onUpdateSettings={handleUpdateSettings}
+                  stats={stats}
+                  highlightedSettingId={highlightedSettingId}
+                  onNavigateTab={(nextTab) =>
+                    attemptNavigation({ kind: 'tab', tab: nextTab })
+                  }
+                  onClose={() => attemptNavigation({ kind: 'close' })}
+                  onReplayTour={onReplayTour}
+                  onReplaySetup={onReplaySetup}
+                />
+              )}
+
+              {tab === 'appearance' && (
+                <AppearanceSettingsTab
+                  appearance={settings.appearance}
+                  onChangeAppearance={(nextAppearance) =>
+                    handleUpdateSettings({
+                      ...settings,
+                      appearance: nextAppearance,
+                    })
+                  }
+                  customThemes={resolvedCustomThemes}
+                  cssSnippets={resolvedSnippets}
+                  systemPrefersDark={systemPrefersDark}
+                  urlSafeMode={urlSafeMode}
+                  onExitUrlSafeMode={onExitUrlSafeMode}
+                  initialSubTab={appearanceSubTab}
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'editor' && (
+                <EditorSettingsTab
+                  appearance={settings.appearance}
+                  onChangeAppearance={(nextAppearance) =>
+                    handleUpdateSettings({
+                      ...settings,
+                      appearance: nextAppearance,
+                    })
+                  }
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'scheduler' && (
+                <SchedulerSettingsTab
+                  scheduler={settings.scheduler}
+                  onChange={(nextScheduler) =>
+                    handleUpdateSettings({
+                      ...settings,
+                      scheduler: nextScheduler,
+                    })
+                  }
+                  forceExpandAdvanced={schedulerExpandAdvanced}
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'stats' && (
+                <StatsSettingsTab
+                  stats={settings.stats}
+                  dailyCardGoal={settings.profile.dailyCardGoal}
+                  onChangeStats={(nextStats) =>
+                    handleUpdateSettings({ ...settings, stats: nextStats })
+                  }
+                  onChangeDailyCardGoal={(nextGoal) =>
+                    handleUpdateSettings({
+                      ...settings,
+                      profile: { ...settings.profile, dailyCardGoal: nextGoal },
+                    })
+                  }
+                  historyCounts={{
+                    reviews: reviewLogs.length,
+                    pomos: pomoLogs.length,
+                  }}
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'syncing' && (
+                <SyncSettingsPanel
+                  syncing={syncing}
+                  syncStatus={syncStatus}
+                  hasPendingChanges={hasPendingChanges}
+                  lastSyncedAt={lastSyncedAt}
+                  lastError={syncError}
+                  onRunSync={onRunSync}
+                  onClearError={onClearSyncError}
+                  onDirtyChange={setActiveTabDirty}
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'ai' && (
+                <AiSettingsTab
+                  appLanguage={settings.language}
+                  onDirtyChange={setActiveTabDirty}
+                  highlightedSettingId={highlightedSettingId}
+                />
+              )}
+
+              {tab === 'data' && (
+                <DataSettingsTab
+                  language={settings.language}
+                  allRems={allRems}
+                  allCards={allCards}
+                  examPlans={examPlans}
+                  reviewLogs={reviewLogs}
+                  pomoLogs={pomoLogs}
+                  customThemes={customThemes}
+                  cssSnippets={cssSnippets}
+                  highlightedSettingId={highlightedSettingId}
+                  onResetComplete={onResetComplete}
+                  onSelectRem={onSelectRem}
+                  onClose={() => attemptNavigation({ kind: 'close' })}
+                />
+              )}
+            </div>
           </div>
         </div>
       </div>
-      <AnkiImportModal
-        key={ankiPreview?.sourceFilename ?? 'none'}
-        parsed={ankiPreview}
-        importing={importing}
-        error={ankiImportError}
-        onCancel={() => {
-          setAnkiPreview(null)
-          setAnkiImportError(null)
-        }}
-        onConfirm={async (options) => {
-          if (!ankiPreview) return
-          setImporting(true)
-          setAnkiImportError(null)
-          try {
-            const summary = await commitAnkiImport(ankiPreview, options)
-            setAnkiPreview(null)
-            const parts = [
-              `Imported ${summary.notesImported} notes (${summary.cardsCreated} cards) across ${summary.documentsCreated} deck document${summary.documentsCreated === 1 ? '' : 's'}`,
-            ]
-            if (summary.mediaImported > 0) {
-              parts.push(`${summary.mediaImported} images`)
-            }
-            if (summary.skippedCount > 0) {
-              parts.push(`${summary.skippedCount} skipped`)
-            }
-            setImportFeedback({
-              kind: 'success',
-              message: `${parts.join(', ')}.`,
-              importedDocId: summary.firstDocId ?? undefined,
-            })
-          } catch (err) {
-            setAnkiImportError(
-              err instanceof Error ? err.message : 'Failed to import Anki deck.',
-            )
-          } finally {
-            setImporting(false)
-          }
-        }}
-      />
     </div>
   )
 }
