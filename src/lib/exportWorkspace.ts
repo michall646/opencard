@@ -56,6 +56,26 @@ export function exportWorkspaceToMarkdown(allRems: Rem[]): string {
   return docs.map((doc) => exportRemTreeToMarkdown(allRems, doc)).join('\n\n---\n\n')
 }
 
+export function exportFolderToMarkdown(allRems: Rem[], folder: Rem): string {
+  const docs: Rem[] = []
+  function collectDocs(parentId: string) {
+    const children = getActiveChildren(allRems, parentId)
+    for (const child of children) {
+      if (child.type === 'document') {
+        docs.push(child)
+      } else if (child.type === 'folder') {
+        collectDocs(child.id)
+      }
+    }
+  }
+  collectDocs(folder.id)
+
+  const header = `# ${folder.content || 'Untitled Folder'}`
+  if (docs.length === 0) return `${header}\n`
+  const body = docs.map((doc) => exportRemTreeToMarkdown(allRems, doc)).join('\n\n---\n\n')
+  return `${header}\n\n${body}`
+}
+
 export function exportWorkspaceToJson(params: {
   rems: Rem[]
   cards: Card[]
@@ -129,6 +149,70 @@ export function triggerFileDownload(
   link.click()
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  if (typeof document === 'undefined') return false
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } catch {
+    copied = false
+  }
+  document.body.removeChild(textarea)
+  return copied
+}
+
+export function canUseNativeShare(): boolean {
+  return (
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  )
+}
+
+export async function shareMarkdownContent(params: {
+  title: string
+  filename: string
+  markdown: string
+}): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> {
+  if (canUseNativeShare()) {
+    try {
+      if (
+        typeof File !== 'undefined' &&
+        typeof navigator.canShare === 'function'
+      ) {
+        const file = new File([params.markdown], params.filename, {
+          type: 'text/markdown;charset=utf-8',
+        })
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: params.title, files: [file] })
+          return 'shared'
+        }
+      }
+      await navigator.share({ title: params.title, text: params.markdown })
+      return 'shared'
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return 'cancelled'
+      }
+    }
+  }
+  const copied = await copyTextToClipboard(params.markdown)
+  return copied ? 'copied' : 'failed'
 }
 
 export {

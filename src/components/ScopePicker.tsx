@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Check, Search, X } from 'lucide-react'
 import { RemIcon } from '@/components/RemIcon'
-import { buildBreadcrumbs, collectSubtreeIds } from '@/lib/tree'
+import {
+  buildBreadcrumbs,
+  collectSubtreeIds,
+  getDisabledDeckRemIds,
+} from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { Card, Rem } from '@/types/domain'
 
@@ -33,11 +37,22 @@ export function ScopePicker({
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
 
+  const disabledRemIds = useMemo(
+    () => getDisabledDeckRemIds(allRems),
+    [allRems],
+  )
+
   const cardCountByRemId = useMemo(() => {
     if (!allCards) return null
     const directCount = new Map<string, number>()
     for (const card of allCards) {
-      if (card.deletedAt !== null || card.suspended) continue
+      if (
+        card.deletedAt !== null ||
+        card.suspended ||
+        disabledRemIds.has(card.remId)
+      ) {
+        continue
+      }
       directCount.set(card.remId, (directCount.get(card.remId) ?? 0) + 1)
     }
     const result = new Map<string, number>()
@@ -56,7 +71,7 @@ export function ScopePicker({
       result.set(rem.id, total)
     }
     return result
-  }, [allRems, allCards])
+  }, [allRems, allCards, disabledRemIds])
 
   const candidates = useMemo(() => {
     return allRems
@@ -246,6 +261,7 @@ export function ScopePicker({
         ) : (
           filtered.map(({ rem, title, parentPath, cardCount }) => {
             const selected = selectedIds.includes(rem.id)
+            const isDisabled = disabledRemIds.has(rem.id)
             return (
               <button
                 key={rem.id}
@@ -260,12 +276,16 @@ export function ScopePicker({
                 )}
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <RemIcon rem={rem} className="size-4 mt-0.5 shrink-0" />
+                  <RemIcon
+                    rem={rem}
+                    className={cn('size-4 mt-0.5 shrink-0', isDisabled && 'opacity-55')}
+                  />
                   <div className="min-w-0 flex-1">
                     <div
                       className={cn(
                         'truncate font-medium',
                         expanded ? 'text-sm' : 'text-xs',
+                        isDisabled && 'text-muted-foreground',
                       )}
                     >
                       {title}
@@ -279,6 +299,11 @@ export function ScopePicker({
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
+                  {isDisabled && (
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      Disabled
+                    </span>
+                  )}
                   {cardCount !== null && (
                     <span className="text-[11px] text-muted-foreground tabular-nums">
                       {cardCount} {cardCount === 1 ? 'card' : 'cards'}

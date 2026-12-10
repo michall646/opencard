@@ -5,12 +5,14 @@ import {
   CalendarClock,
   CalendarDays,
   Cloud,
+  Compass,
   GraduationCap,
   Hash,
   Layers,
   Moon,
   Palette,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Sun,
@@ -24,6 +26,8 @@ import {
   createRem,
   getOrCreateDailyNote,
 } from '@/db/remRepository'
+import { getOnboardingCopy } from '@/lib/onboarding/onboardingI18n'
+import type { SupportedLocale } from '@/lib/settingsStore'
 import type { ThemeDefinition } from '@/lib/theme/types'
 import type { Card, Rem } from '@/types/domain'
 
@@ -47,6 +51,9 @@ interface CommandPaletteProps {
   onOpenSyncSettings?: () => void
   onStudyTag?: (tag: string) => void
   onStartTeachBack?: () => void
+  language?: SupportedLocale
+  onReplayTour?: () => void
+  onReplaySetup?: () => void
 }
 
 interface QuickActionDef {
@@ -76,6 +83,9 @@ function CommandPaletteDialog({
   onOpenSyncSettings,
   onStudyTag,
   onStartTeachBack,
+  language = 'en',
+  onReplayTour,
+  onReplaySetup,
 }: Omit<CommandPaletteProps, 'open'>) {
   const [query, setQuery] = useState(initialQuery)
 
@@ -271,6 +281,32 @@ function CommandPaletteDialog({
       })
     }
 
+    const onboardingCopy = getOnboardingCopy(language)
+    if (onReplayTour) {
+      actions.push({
+        id: 'replay-tour',
+        label: onboardingCopy.replay.cmdReplayTour,
+        keywords: 'onboarding tour guide tutorial help walkthrough',
+        icon: <Compass className="size-4 text-muted-foreground" />,
+        onSelect: () => {
+          onOpenChange(false)
+          onReplayTour()
+        },
+      })
+    }
+    if (onReplaySetup) {
+      actions.push({
+        id: 'replay-setup',
+        label: onboardingCopy.replay.cmdReplaySetup,
+        keywords: 'onboarding welcome setup wizard tutorial help',
+        icon: <RotateCcw className="size-4 text-muted-foreground" />,
+        onSelect: () => {
+          onOpenChange(false)
+          onReplaySetup()
+        },
+      })
+    }
+
     actions.push({
       id: 'toggle-theme',
       label: `Toggle ${dark ? 'Light' : 'Dark'} Theme`,
@@ -289,6 +325,7 @@ function CommandPaletteDialog({
     return actions
   }, [
     dark,
+    language,
     onOpenChange,
     onOpenExams,
     onOpenFlashcards,
@@ -296,6 +333,8 @@ function CommandPaletteDialog({
     onOpenSettings,
     onOpenSyncSettings,
     onOpenTrash,
+    onReplaySetup,
+    onReplayTour,
     onSelectRem,
     onStartTeachBack,
     onToggleTheme,

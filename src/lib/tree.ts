@@ -80,3 +80,98 @@ export function collectSubtreeIds(allRems: Rem[], rootId: string): string[] {
   }
   return result
 }
+
+export interface DeckDisabledState {
+  selfDisabled: boolean
+  inheritedFrom: Rem | null
+  isDisabled: boolean
+}
+
+function isDeckContainerRem(rem: Rem): boolean {
+  return rem.type === 'document' || rem.type === 'folder'
+}
+
+export function getDisabledDeckRemIds(allRems: Rem[]): Set<string> {
+  const byId = new Map<string, Rem>()
+  for (const rem of allRems) {
+    if (rem.deletedAt === null) {
+      byId.set(rem.id, rem)
+    }
+  }
+
+  const memo = new Map<string, boolean>()
+  const visiting = new Set<string>()
+
+  function isDisabled(remId: string): boolean {
+    const cached = memo.get(remId)
+    if (cached !== undefined) return cached
+
+    const rem = byId.get(remId)
+    if (!rem) {
+      memo.set(remId, false)
+      return false
+    }
+
+    if (isDeckContainerRem(rem) && rem.deckDisabled === true) {
+      memo.set(remId, true)
+      return true
+    }
+
+    if (visiting.has(remId)) {
+      return false
+    }
+
+    visiting.add(remId)
+    const parentDisabled = rem.parentId ? isDisabled(rem.parentId) : false
+    visiting.delete(remId)
+    memo.set(remId, parentDisabled)
+    return parentDisabled
+  }
+
+  const disabledIds = new Set<string>()
+  for (const rem of byId.values()) {
+    if (isDisabled(rem.id)) {
+      disabledIds.add(rem.id)
+    }
+  }
+  return disabledIds
+}
+
+export function getDeckDisabledState(
+  allRems: Rem[],
+  remId: string,
+): DeckDisabledState {
+  const byId = new Map<string, Rem>()
+  for (const rem of allRems) {
+    if (rem.deletedAt === null) {
+      byId.set(rem.id, rem)
+    }
+  }
+
+  const rem = byId.get(remId)
+  if (!rem) {
+    return { selfDisabled: false, inheritedFrom: null, isDisabled: false }
+  }
+
+  const selfDisabled = isDeckContainerRem(rem) && Boolean(rem.deckDisabled)
+  let inheritedFrom: Rem | null = null
+  const seen = new Set<string>([rem.id])
+  let curId = rem.parentId
+
+  while (curId && !seen.has(curId)) {
+    seen.add(curId)
+    const ancestor = byId.get(curId)
+    if (!ancestor) break
+    if (isDeckContainerRem(ancestor) && Boolean(ancestor.deckDisabled)) {
+      inheritedFrom = ancestor
+      break
+    }
+    curId = ancestor.parentId
+  }
+
+  return {
+    selfDisabled,
+    inheritedFrom,
+    isDisabled: selfDisabled || inheritedFrom !== null,
+  }
+}

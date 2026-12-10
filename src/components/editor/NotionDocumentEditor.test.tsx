@@ -1304,4 +1304,77 @@ describe('NotionDocumentEditor React integration', () => {
     container.remove()
     outsideBtn.remove()
   })
+
+  it('preserves indented [data-rem-group] DOM and open LaTeX editor when external scripts inject attributes onto divs', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', parentId: 'doc1', orderKey: 'a0', content: 'Parent' }),
+      makeRem({ id: 'b2', parentId: 'b1', orderKey: 'a0', content: 'Child' }),
+      makeRem({
+        id: 'b3',
+        parentId: 'b2',
+        orderKey: 'a0',
+        content: 'Formula $x^2$',
+      }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const groupsBefore = container.querySelectorAll('[data-rem-group]')
+    expect(groupsBefore).toHaveLength(2)
+    const outerGroup = groupsBefore[0]
+    const innerGroup = groupsBefore[1]
+
+    const mathBtn = container.querySelector(
+      '[data-math-inline-node] button',
+    ) as HTMLButtonElement | null
+    expect(mathBtn).toBeTruthy()
+    await act(async () => {
+      mathBtn!.click()
+    })
+
+    const mathInput = document.querySelector(
+      '[data-math-editor] input',
+    ) as HTMLInputElement | null
+    expect(mathInput).toBeTruthy()
+
+    await act(async () => {
+      container.querySelectorAll('.ProseMirror div').forEach((el) => {
+        el.setAttribute('bis_skin_checked', '1')
+      })
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    expect(outerGroup.isConnected).toBe(true)
+    expect(innerGroup.isConnected).toBe(true)
+    const groupsAfter = container.querySelectorAll('[data-rem-group]')
+    expect(groupsAfter[0]).toBe(outerGroup)
+    expect(groupsAfter[1]).toBe(innerGroup)
+    expect(outerGroup.getAttribute('bis_skin_checked')).toBe('1')
+    expect(innerGroup.getAttribute('bis_skin_checked')).toBe('1')
+    expect(mathInput!.isConnected).toBe(true)
+    expect(document.querySelector('[data-math-editor] input')).toBe(mathInput)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
 })
+

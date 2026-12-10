@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BookOpen,
   CalendarDays,
@@ -10,8 +10,10 @@ import {
   Moon,
   MoreHorizontal,
   Palette,
+  PauseCircle,
   Pencil,
   Pin,
+  PlayCircle,
   Plus,
   Search,
   Settings,
@@ -19,6 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { FloatingPortal } from '@/components/FloatingPortal'
 import { RemAppearancePicker } from '@/components/RemAppearancePicker'
 import { RemIcon } from '@/components/RemIcon'
 import { Button } from '@/components/ui/button'
@@ -26,16 +29,24 @@ import {
   createRem,
   getOrCreateDailyNote,
   moveSidebarRem,
+  setRemDeckDisabled,
   softDeleteRem,
   toggleRemCollapsed,
   toggleRemPinned,
   updateRemAppearance,
   updateRemContent,
 } from '@/db/remRepository'
+import type { RectLike } from '@/lib/floatingPosition'
 import { t } from '@/lib/i18n'
 import type { AppSettings } from '@/lib/settingsStore'
 import { canMoveSidebarRem } from '@/lib/sidebarTree'
-import { collectSubtreeIds, getActiveChildren } from '@/lib/tree'
+import {
+  collectSubtreeIds,
+  getActiveChildren,
+  getDeckDisabledState,
+  getDisabledDeckRemIds,
+} from '@/lib/tree'
+import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { Rem } from '@/types/domain'
 
@@ -113,12 +124,67 @@ export function Sidebar({
     remId: string
     anchorEl: HTMLElement
   } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{
+    remId: string
+    anchorRect: RectLike
+    rowEl: HTMLElement
+  } | null>(null)
+
+  const contextMenuRem = contextMenu
+    ? allRems.find(
+        (r) => r.id === contextMenu.remId && r.deletedAt === null,
+      ) ?? null
+    : null
+
+  const { floatingRef: contextMenuRef, style: contextMenuStyle } =
+    useFloatingPosition({
+      open: contextMenuRem !== null,
+      anchorRect: contextMenu?.anchorRect ?? null,
+      preferredPlacement: 'bottom',
+      align: 'start',
+      offset: 4,
+      margin: 10,
+      fallbackWidth: 210,
+      fallbackHeight: 210,
+    })
+
+  useEffect(() => {
+    if (!contextMenuRem) return
+    function handleDown(e: MouseEvent) {
+      const target = e.target as Node | null
+      if (!target) return
+      if (!contextMenuRef.current?.contains(target)) {
+        setContextMenu(null)
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setContextMenu(null)
+      }
+    }
+    function handleScroll() {
+      setContextMenu(null)
+    }
+    document.addEventListener('mousedown', handleDown)
+    window.addEventListener('keydown', handleKey)
+    window.addEventListener('scroll', handleScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', handleDown)
+      window.removeEventListener('keydown', handleKey)
+      window.removeEventListener('scroll', handleScroll, true)
+    }
+  }, [contextMenuRem, contextMenuRef])
 
   const appearanceRem = appearanceTarget
     ? allRems.find(
         (r) => r.id === appearanceTarget.remId && r.deletedAt === null,
       ) ?? null
     : null
+
+  const disabledRemIds = useMemo(
+    () => getDisabledDeckRemIds(allRems),
+    [allRems],
+  )
 
   const pinnedRems = allRems.filter(
     (r) =>
@@ -179,6 +245,7 @@ export function Sidebar({
         {children.map((item) => {
           const isFolder = item.type === 'folder'
           const isActive = item.id === activeRemId
+          const isDisabled = disabledRemIds.has(item.id)
           const isBeingDragged = draggedId === item.id
           const isDropBefore =
             dropTarget?.id === item.id && dropTarget.placement === 'before'
@@ -278,6 +345,23 @@ export function Sidebar({
                   onSelectRem(item.id)
                   onCloseMobile?.()
                 }}
+                onContextMenu={(e) => {
+                  if (renamingId === item.id) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setContextMenu({
+                    remId: item.id,
+                    anchorRect: {
+                      top: e.clientY,
+                      bottom: e.clientY,
+                      left: e.clientX,
+                      right: e.clientX,
+                      width: 0,
+                      height: 0,
+                    },
+                    rowEl: e.currentTarget,
+                  })
+                }}
               >
                 {isFolder ? (
                   <button
@@ -299,7 +383,10 @@ export function Sidebar({
                   <span className="w-3.5 shrink-0" />
                 )}
 
-                <RemIcon rem={item} className="size-4 shrink-0" />
+                <RemIcon
+                  rem={item}
+                  className={cn('size-4 shrink-0', isDisabled && 'opacity-55')}
+                />
 
                 {renamingId === item.id ? (
                   <form
@@ -327,7 +414,7 @@ export function Sidebar({
                   </form>
                 ) : (
                   <span
-                    className="truncate flex-1"
+                    className={cn('truncate flex-1', isDisabled && 'opacity-65')}
                     onDoubleClick={(e) => {
                       e.stopPropagation()
                       setRenamingId(item.id)
@@ -335,6 +422,12 @@ export function Sidebar({
                     }}
                   >
                     {item.content || 'Untitled'}
+                  </span>
+                )}
+
+                {isDisabled && renamingId !== item.id && (
+                  <span title="Deck disabled" className="shrink-0 flex items-center">
+                    <PauseCircle className="size-3 text-muted-foreground/75" />
                   </span>
                 )}
 
@@ -708,26 +801,39 @@ export function Sidebar({
             <div className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               {t(settings.language, 'nav.pinned')}
             </div>
-            {pinnedRems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectRem(item.id)
-                  onCloseMobile?.()
-                }}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm transition-colors text-left',
-                  item.id === activeRemId
-                    ? 'bg-accent text-accent-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                )}
-              >
-                <RemIcon rem={item} className="size-3.5 shrink-0" />
-                <span className="truncate flex-1">{item.content || 'Untitled'}</span>
-                <Pin className="size-3 shrink-0 opacity-45" />
-              </button>
-            ))}
+            {pinnedRems.map((item) => {
+              const isDisabled = disabledRemIds.has(item.id)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectRem(item.id)
+                    onCloseMobile?.()
+                  }}
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm transition-colors text-left',
+                    item.id === activeRemId
+                      ? 'bg-accent text-accent-foreground font-medium'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  )}
+                >
+                  <RemIcon
+                    rem={item}
+                    className={cn('size-3.5 shrink-0', isDisabled && 'opacity-55')}
+                  />
+                  <span className={cn('truncate flex-1', isDisabled && 'opacity-65')}>
+                    {item.content || 'Untitled'}
+                  </span>
+                  {isDisabled && (
+                    <span title="Deck disabled" className="shrink-0 flex items-center">
+                      <PauseCircle className="size-3 text-muted-foreground/75" />
+                    </span>
+                  )}
+                  <Pin className="size-3 shrink-0 opacity-45" />
+                </button>
+              )
+            })}
           </div>
         )}
 
@@ -902,6 +1008,144 @@ export function Sidebar({
           onClose={() => setAppearanceTarget(null)}
         />
       )}
+
+      {contextMenuRem && contextMenu && (() => {
+        const isCtxFolder = contextMenuRem.type === 'folder'
+        const ctxDisabledState = getDeckDisabledState(allRems, contextMenuRem.id)
+        return (
+          <FloatingPortal>
+            <div
+              ref={contextMenuRef}
+              role="menu"
+              data-testid="sidebar-context-menu"
+              style={contextMenuStyle}
+              className="w-52 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl z-50 space-y-0.5"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRenamingId(contextMenuRem.id)
+                  setRenameDraft(contextMenuRem.content)
+                  setContextMenu(null)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+              >
+                <Pencil className="size-3.5 text-muted-foreground shrink-0" />
+                <span>Rename</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  void toggleRemPinned(contextMenuRem.id)
+                  setContextMenu(null)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+              >
+                <Pin className="size-3.5 text-muted-foreground shrink-0" />
+                <span>{contextMenuRem.isPinned ? 'Unpin' : 'Pin'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const rowEl = contextMenu.rowEl
+                  setContextMenu(null)
+                  setAppearanceTarget({
+                    remId: contextMenuRem.id,
+                    anchorEl: rowEl,
+                  })
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+              >
+                <Palette className="size-3.5 text-muted-foreground shrink-0" />
+                <span>
+                  {isCtxFolder ? 'Change folder color' : 'Change icon & color'}
+                </span>
+              </button>
+
+              <div className="my-1 border-t border-border/60" />
+
+              {ctxDisabledState.inheritedFrom ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void setRemDeckDisabled(
+                      ctxDisabledState.inheritedFrom!.id,
+                      false,
+                    )
+                    setContextMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                >
+                  <PlayCircle className="size-3.5 text-muted-foreground shrink-0" />
+                  <span className="truncate">
+                    Enable &ldquo;
+                    {ctxDisabledState.inheritedFrom.content || 'Untitled'}
+                    &rdquo;
+                  </span>
+                </button>
+              ) : ctxDisabledState.selfDisabled ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void setRemDeckDisabled(contextMenuRem.id, false)
+                    setContextMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                >
+                  <PlayCircle className="size-3.5 text-muted-foreground shrink-0" />
+                  <span>{isCtxFolder ? 'Enable folder' : 'Enable deck'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void setRemDeckDisabled(contextMenuRem.id, true)
+                    setContextMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                >
+                  <PauseCircle className="size-3.5 text-muted-foreground shrink-0" />
+                  <span>{isCtxFolder ? 'Disable folder' : 'Disable deck'}</span>
+                </button>
+              )}
+
+              <div className="my-1 border-t border-border/60" />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  setContextMenu(null)
+                  const subtree = new Set(
+                    collectSubtreeIds(allRems, contextMenuRem.id),
+                  )
+                  await softDeleteRem(contextMenuRem.id)
+                  if (activeRemId && subtree.has(activeRemId)) {
+                    onDeletedActiveRem(subtree)
+                  }
+                  onDeletedRem({
+                    id: contextMenuRem.id,
+                    title: contextMenuRem.content || 'Untitled',
+                    type: isCtxFolder ? 'folder' : 'document',
+                  })
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
+              >
+                <Trash2 className="size-3.5 shrink-0" />
+                <span>Delete</span>
+              </button>
+            </div>
+          </FloatingPortal>
+        )
+      })()}
     </aside>
   )
 }

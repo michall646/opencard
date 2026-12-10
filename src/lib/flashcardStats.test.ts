@@ -200,4 +200,62 @@ describe('computeFlashcardStats', () => {
     expect(stats.totalDue).toBe(0)
     expect(stats.deferralReason).toBe('daily_limit')
   })
+
+  it('excludes disabled decks from due counts, active card totals, and sorts them after enabled decks', () => {
+    const now = new Date(2026, 6, 26, 12, 0, 0).getTime()
+    const rems: Rem[] = [
+      { ...makeRem('f-off', null, 'document', 'Archived'), type: 'folder', deckDisabled: true },
+      makeRem('doc-off', 'f-off', 'document', 'Old Bio'),
+      makeRem('b-off', 'doc-off', 'bullet', 'Q1'),
+      makeRem('doc-on', null, 'document', 'Active Chem'),
+      makeRem('b-on', 'doc-on', 'bullet', 'Q2'),
+    ]
+    const cards: Card[] = [
+      makeCard({ id: 'c-off', remId: 'b-off', fsrsState: 'new', dueAt: now - 1000 }),
+      makeCard({ id: 'c-on', remId: 'b-on', fsrsState: 'review', reps: 3, scheduledDays: 30, dueAt: now - 1000 }),
+    ]
+
+    const mixed = computeFlashcardStats({
+      allRems: rems,
+      allCards: cards,
+      reviewLogs: [],
+      activeExamPlans: [],
+      scheduler: DEFAULT_SETTINGS.scheduler,
+      now,
+    })
+
+    expect(mixed.totalDue).toBe(1)
+    expect(mixed.activeCards).toBe(1)
+    expect(mixed.disabledCount).toBe(1)
+    expect(mixed.disabledDeckCount).toBe(1)
+    expect(mixed.masteredPercent).toBe(100)
+    expect(mixed.decks.map((d) => d.remId)).toEqual(['doc-on', 'doc-off'])
+    expect(mixed.decks[1]).toMatchObject({
+      remId: 'doc-off',
+      isDisabled: true,
+      selfDisabled: false,
+      disabledByFolderId: 'f-off',
+      disabledByFolderTitle: 'Archived',
+      dueCount: 0,
+      activeCards: 0,
+      deferralReason: 'deck_disabled',
+    })
+
+    const allDisabledRems = rems.map((r) =>
+      r.id === 'doc-on' ? { ...r, deckDisabled: true } : r,
+    )
+    const allOff = computeFlashcardStats({
+      allRems: allDisabledRems,
+      allCards: cards,
+      reviewLogs: [],
+      activeExamPlans: [],
+      scheduler: DEFAULT_SETTINGS.scheduler,
+      now,
+    })
+    expect(allOff.totalDue).toBe(0)
+    expect(allOff.activeCards).toBe(0)
+    expect(allOff.disabledCount).toBe(2)
+    expect(allOff.disabledDeckCount).toBe(2)
+    expect(allOff.deferralReason).toBe('deck_disabled')
+  })
 })

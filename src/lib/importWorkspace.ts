@@ -131,6 +131,9 @@ export async function importJsonBackup(
           iconColor: isValidRemColor(r.iconColor) ? r.iconColor : null,
         }
       : {}),
+    ...(r.deckDisabled !== undefined
+      ? { deckDisabled: Boolean(r.deckDisabled) }
+      : {}),
     updatedHlc: typeof r.updatedHlc === 'string' && r.updatedHlc ? r.updatedHlc : fallbackHlc,
     deletedAt: r.deletedAt === undefined ? null : r.deletedAt,
     tags: Array.isArray(r.tags) ? r.tags : extractTags(r.content ?? ''),

@@ -10,12 +10,22 @@ import {
 import {
   BookOpen,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Copy,
   Download,
   GraduationCap,
   Hash,
+  Link2,
   MessageSquare,
+  MoreHorizontal,
+  Palette,
+  PauseCircle,
+  Pin,
+  PlayCircle,
   Search,
+  Share2,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -39,6 +49,8 @@ import {
   createRem,
   insertGeneratedCardRems,
   openOrCreateDocumentByTitle,
+  setRemDeckDisabled,
+  toggleRemPinned,
   updateRemAppearance,
   updateRemContent,
   type GeneratedCardInsertSpec,
@@ -57,12 +69,16 @@ import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { useBuriedCardIds } from '@/lib/buriedCards'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import {
+  canUseNativeShare,
+  copyTextToClipboard,
   exportCardsToAnkiDelimited,
   exportRemTreeToMarkdown,
   exportWorkspaceWithMediaToJson,
   exportWorkspaceToMarkdown,
+  shareMarkdownContent,
   triggerFileDownload,
 } from '@/lib/exportWorkspace'
+import { formatHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
 import { findBacklinks } from '@/lib/referenceParser'
 import { getRemColorConfig } from '@/lib/remAppearance'
@@ -71,6 +87,7 @@ import {
   buildBreadcrumbs,
   collectSubtreeIds,
   getActiveChildren,
+  getDeckDisabledState,
   sortRems,
 } from '@/lib/tree'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
@@ -278,7 +295,8 @@ export function DocumentEditor({
     imageSrc: string
     imageAlt?: string
   } | null>(null)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [moreMenuPage, setMoreMenuPage] = useState<'root' | 'share' | 'export'>('root')
   const [findState, setFindState] = useState<{
     open: boolean
     remId: string | null
@@ -288,7 +306,8 @@ export function DocumentEditor({
   const findInputRef = useRef<HTMLInputElement>(null)
   const editorAreaRef = useRef<HTMLDivElement>(null)
   const headerActionsRef = useRef<HTMLDivElement>(null)
-  const exportBtnRef = useRef<HTMLDivElement>(null)
+  const moreBtnRef = useRef<HTMLDivElement>(null)
+  const appearanceBtnRef = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(() => Date.now())
 
   const { floatingRef: portalMenuRef, style: portalMenuStyle } =
@@ -303,20 +322,20 @@ export function DocumentEditor({
       fallbackHeight: 260,
     })
 
-  const { floatingRef: exportMenuRef, style: exportMenuStyle } =
+  const { floatingRef: moreMenuRef, style: moreMenuStyle } =
     useFloatingPosition({
-      open: exportMenuOpen,
-      anchorRef: exportBtnRef,
+      open: moreMenuOpen,
+      anchorRef: moreBtnRef,
       preferredPlacement: 'bottom',
       align: 'end',
       offset: 8,
       margin: 10,
-      fallbackWidth: 224,
-      fallbackHeight: 200,
+      fallbackWidth: 240,
+      fallbackHeight: 240,
     })
 
   useEffect(() => {
-    if (!portalPickerOpen && !exportMenuOpen) return
+    if (!portalPickerOpen && !moreMenuOpen) return
     function handleDown(e: PointerEvent) {
       const target = e.target as Node
       if (
@@ -327,17 +346,19 @@ export function DocumentEditor({
         setPortalPickerOpen(false)
       }
       if (
-        exportMenuOpen &&
-        !exportMenuRef.current?.contains(target) &&
-        !exportBtnRef.current?.contains(target)
+        moreMenuOpen &&
+        !moreMenuRef.current?.contains(target) &&
+        !moreBtnRef.current?.contains(target)
       ) {
-        setExportMenuOpen(false)
+        setMoreMenuOpen(false)
+        setMoreMenuPage('root')
       }
     }
     function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setPortalPickerOpen(false)
-        setExportMenuOpen(false)
+        setMoreMenuOpen(false)
+        setMoreMenuPage('root')
       }
     }
     document.addEventListener('pointerdown', handleDown)
@@ -346,7 +367,7 @@ export function DocumentEditor({
       document.removeEventListener('pointerdown', handleDown)
       window.removeEventListener('keydown', handleKey)
     }
-  }, [portalPickerOpen, exportMenuOpen, portalMenuRef, exportMenuRef])
+  }, [portalPickerOpen, moreMenuOpen, portalMenuRef, moreMenuRef])
 
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -381,6 +402,14 @@ export function DocumentEditor({
     () =>
       allRems.find((r) => r.id === activeRemId && r.deletedAt === null) ?? null,
     [allRems, activeRemId],
+  )
+
+  const deckDisabledState = useMemo(
+    () =>
+      activeRem
+        ? getDeckDisabledState(allRems, activeRem.id)
+        : { selfDisabled: false, inheritedFrom: null, isDisabled: false },
+    [allRems, activeRem],
   )
 
   const activeExamPlans = useMemo(
@@ -967,6 +996,7 @@ export function DocumentEditor({
             <div className="flex items-start gap-2 sm:gap-2.5 flex-1 min-w-0">
               {activeRem.type === 'document' && (
                 <button
+                  ref={appearanceBtnRef}
                   type="button"
                   data-testid="doc-appearance-trigger"
                   title="Change icon & color"
@@ -998,7 +1028,7 @@ export function DocumentEditor({
               ref={headerActionsRef}
               className="flex flex-wrap items-center justify-between sm:justify-end gap-1 w-full sm:w-auto shrink-0 relative"
             >
-              <div className="flex items-center gap-0.5 sm:gap-1 order-last sm:order-first">
+              <div className="flex items-center gap-0.5 sm:gap-1 order-last sm:order-first ml-auto sm:ml-0">
                 <ExamIndicator
                   exams={upcomingExams}
                   onStudyExamPlan={onStudyExamPlan}
@@ -1094,78 +1124,86 @@ export function DocumentEditor({
                   </>
                 )}
 
-                <div ref={exportBtnRef} className="inline-flex">
+                <div ref={moreBtnRef} className="inline-flex">
                   <Button
                     type="button"
-                    variant={exportMenuOpen ? 'secondary' : 'ghost'}
+                    variant={moreMenuOpen ? 'secondary' : 'ghost'}
                     size="icon"
-                    className="size-8"
-                    aria-label={t(settings.language, 'editor.export')}
-                    aria-expanded={exportMenuOpen}
-                    title="Export Markdown or JSON"
+                    className="size-8 text-muted-foreground hover:text-foreground"
+                    data-testid="doc-more-menu-btn"
+                    aria-label="More note options"
+                    aria-haspopup="menu"
+                    aria-expanded={moreMenuOpen}
+                    title="More note options"
                     onClick={() => {
                       setPortalPickerOpen(false)
-                      setExportMenuOpen((prev) => !prev)
+                      setMoreMenuPage('root')
+                      setMoreMenuOpen((prev) => !prev)
                     }}
                   >
-                    <Download className="size-3.5" />
+                    <MoreHorizontal className="size-4" />
                   </Button>
                 </div>
               </div>
 
-              {totalCards === 0 ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled
-                  className="order-first sm:order-last h-8 gap-1.5 text-muted-foreground"
-                  title={
-                    docSuspendedCount > 0
-                      ? `0 active cards (${docSuspendedCount} suspended)`
-                      : 'Add flashcards with ::, >>, <>, :::, or {{cloze}}'
-                  }
+              {!deckDisabledState.isDisabled && (
+                <div
+                  data-onboarding="study-action"
+                  className="inline-flex order-first sm:order-last"
                 >
-                  <BookOpen className="size-3.5" />
-                  <span className="tabular-nums">0 cards</span>
-                </Button>
-              ) : (
-                <StudySplitButton
-                  dueCount={dueCount}
-                  totalCards={totalCards}
-                  onStudy={(cram, order) =>
-                    onStudyScope(activeRem.id, cram, order)
-                  }
-                  label={t(settings.language, 'editor.study')}
-                  practiceLabel={
-                    deferralReason === 'exam_scheduled'
-                      ? 'Scheduled'
-                      : deferralReason === 'daily_limit'
-                        ? 'Daily limit'
-                        : 'Practice'
-                  }
-                  practiceCountLabel={
-                    deferralReason === 'exam_scheduled'
-                      ? `${deferredByExamCount} queued`
-                      : deferralReason === 'daily_limit'
-                        ? `${deferredByDailyLimitCount} left`
-                        : undefined
-                  }
-                  size="sm"
-                  showCounts
-                  icon="book"
-                  className="order-first sm:order-last"
-                  title={
-                    dueCount > 0
-                      ? `${dueCount} due out of ${totalCards} active flashcards in this note`
-                      : deferralReason === 'exam_scheduled'
-                        ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
-                        : deferralReason === 'daily_limit'
-                          ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
-                          : `All ${totalCards} cards caught up — click to practice ahead`
-                  }
-                />
+                  {totalCards === 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className="h-8 gap-1.5 text-muted-foreground"
+                      title={
+                        docSuspendedCount > 0
+                          ? `0 active cards (${docSuspendedCount} suspended)`
+                          : 'Add flashcards with ::, >>, <>, :::, or {{cloze}}'
+                      }
+                    >
+                      <BookOpen className="size-3.5" />
+                      <span className="tabular-nums">0 cards</span>
+                    </Button>
+                  ) : (
+                    <StudySplitButton
+                      dueCount={dueCount}
+                      totalCards={totalCards}
+                      onStudy={(cram, order) =>
+                        onStudyScope(activeRem.id, cram, order)
+                      }
+                      label={t(settings.language, 'editor.study')}
+                      practiceLabel={
+                        deferralReason === 'exam_scheduled'
+                          ? 'Scheduled'
+                          : deferralReason === 'daily_limit'
+                            ? 'Daily limit'
+                            : 'Practice'
+                      }
+                      practiceCountLabel={
+                        deferralReason === 'exam_scheduled'
+                          ? `${deferredByExamCount} queued`
+                          : deferralReason === 'daily_limit'
+                            ? `${deferredByDailyLimitCount} left`
+                            : undefined
+                      }
+                      size="sm"
+                      showCounts
+                      icon="book"
+                      title={
+                        dueCount > 0
+                          ? `${dueCount} due out of ${totalCards} active flashcards in this note`
+                          : deferralReason === 'exam_scheduled'
+                            ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+                            : deferralReason === 'daily_limit'
+                              ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
+                              : `All ${totalCards} cards caught up — click to practice ahead`
+                      }
+                    />
+                  )}
+                </div>
               )}
-
               {portalPickerOpen && (
                 <FloatingPortal>
                   <div
@@ -1207,167 +1245,504 @@ export function DocumentEditor({
                 </FloatingPortal>
               )}
 
-              {exportMenuOpen && (
+              {moreMenuOpen && (
                 <FloatingPortal>
                   <div
-                    ref={exportMenuRef}
-                    style={exportMenuStyle}
-                    className="w-[min(14rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
+                    ref={moreMenuRef}
+                    role="menu"
+                    data-testid="doc-more-menu"
+                    style={moreMenuStyle}
+                    className="w-[min(15rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const md = exportRemTreeToMarkdown(allRems, activeRem)
-                        const slug =
-                          activeRem.content
-                            .trim()
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, '-') || 'document'
-                        triggerFileDownload(
-                          `${slug}.md`,
-                          md,
-                          'text/markdown;charset=utf-8',
-                        )
-                        setExportMenuOpen(false)
-                      }}
-                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      Export Current Doc (.md)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const md = exportWorkspaceToMarkdown(allRems)
-                        triggerFileDownload(
-                          'opencard-workspace.md',
-                          md,
-                          'text/markdown;charset=utf-8',
-                        )
-                        setExportMenuOpen(false)
-                      }}
-                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      Export All Docs (.md)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const json = await exportWorkspaceWithMediaToJson({
-                          rems: allRems,
-                          cards: allCards,
-                          examPlans,
-                          reviewLogs,
-                          pomoLogs,
-                        })
-                        triggerFileDownload(
-                          'opencard-backup.json',
-                          json,
-                          'application/json;charset=utf-8',
-                        )
-                        setExportMenuOpen(false)
-                      }}
-                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      Export Full Backup (.json)
-                    </button>
-                    <div className="my-1 border-t border-border/60" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = exportCardsToAnkiDelimited({
-                          allRems,
-                          allCards,
-                          scopeRemIds: [activeRem.id],
-                          format: 'tsv',
-                        })
-                        if (res.cardCount > 0) {
-                          const slug =
-                            activeRem.content
-                              .trim()
-                              .toLowerCase()
-                              .replace(/[^a-z0-9]+/g, '-') || 'deck'
-                          triggerFileDownload(
-                            `${slug}-anki.tsv`,
-                            res.content,
-                            'text/tab-separated-values;charset=utf-8',
-                          )
-                        }
-                        setExportMenuOpen(false)
-                      }}
-                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      Export for Anki (.tsv)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = exportCardsToAnkiDelimited({
-                          allRems,
-                          allCards,
-                          scopeRemIds: [activeRem.id],
-                          format: 'csv',
-                        })
-                        if (res.cardCount > 0) {
-                          const slug =
-                            activeRem.content
-                              .trim()
-                              .toLowerCase()
-                              .replace(/[^a-z0-9]+/g, '-') || 'deck'
-                          triggerFileDownload(
-                            `${slug}-anki.csv`,
-                            res.content,
-                            'text/csv;charset=utf-8',
-                          )
-                        }
-                        setExportMenuOpen(false)
-                      }}
-                      className="w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      Export for Anki (.csv)
-                    </button>
+                    {moreMenuPage === 'root' && (
+                      <>
+                        {activeRem.type === 'document' && (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                void toggleRemPinned(activeRem.id)
+                                setMoreMenuOpen(false)
+                                setMoreMenuPage('root')
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                            >
+                              <Pin className="size-3.5 text-muted-foreground shrink-0" />
+                              <span>
+                                {activeRem.isPinned
+                                  ? 'Unpin from sidebar'
+                                  : 'Pin to sidebar'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                const anchor =
+                                  appearanceBtnRef.current ?? moreBtnRef.current
+                                setMoreMenuOpen(false)
+                                setMoreMenuPage('root')
+                                if (anchor) {
+                                  setAppearancePicker({
+                                    remId: activeRem.id,
+                                    anchorEl: anchor,
+                                  })
+                                }
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                            >
+                              <Palette className="size-3.5 text-muted-foreground shrink-0" />
+                              <span>Change icon &amp; color</span>
+                            </button>
+
+                            <div className="my-1 border-t border-border/60" />
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="doc-menu-share"
+                          onClick={() => setMoreMenuPage('share')}
+                          className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Share2 className="size-3.5 text-muted-foreground shrink-0" />
+                            <span>Share</span>
+                          </span>
+                          <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="doc-menu-export"
+                          onClick={() => setMoreMenuPage('export')}
+                          className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Download className="size-3.5 text-muted-foreground shrink-0" />
+                            <span>Export</span>
+                          </span>
+                          <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+                        </button>
+
+                        {(activeRem.type === 'document' ||
+                          deckDisabledState.isDisabled) && (
+                          <>
+                            <div className="my-1 border-t border-border/60" />
+
+                            {deckDisabledState.inheritedFrom ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  void setRemDeckDisabled(
+                                    deckDisabledState.inheritedFrom!.id,
+                                    false,
+                                  )
+                                  setMoreMenuOpen(false)
+                                  setMoreMenuPage('root')
+                                }}
+                                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                              >
+                                <PlayCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="font-medium truncate">
+                                    Enable folder &ldquo;
+                                    {deckDisabledState.inheritedFrom.content ||
+                                      'Untitled'}
+                                    &rdquo;
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    Re-enable parent folder to resume cards
+                                  </div>
+                                </div>
+                              </button>
+                            ) : deckDisabledState.selfDisabled ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  void setRemDeckDisabled(activeRem.id, false)
+                                  setMoreMenuOpen(false)
+                                  setMoreMenuPage('root')
+                                }}
+                                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                              >
+                                <PlayCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="font-medium">Enable deck</div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    Include cards in study queues
+                                  </div>
+                                </div>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  void setRemDeckDisabled(activeRem.id, true)
+                                  setMoreMenuOpen(false)
+                                  setMoreMenuPage('root')
+                                }}
+                                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                              >
+                                <PauseCircle className="size-3.5 mt-0.5 text-muted-foreground shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="font-medium">Disable deck</div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    Pause cards from study queues
+                                  </div>
+                                </div>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
+
+                    {moreMenuPage === 'share' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMoreMenuPage('root')}
+                          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                        >
+                          <ChevronLeft className="size-3.5 shrink-0" />
+                          <span>Share</span>
+                        </button>
+                        <div className="my-1 border-t border-border/60" />
+
+                        {canUseNativeShare() && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={async () => {
+                              const md = exportRemTreeToMarkdown(
+                                allRems,
+                                activeRem,
+                              )
+                              const slug =
+                                activeRem.content
+                                  .trim()
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, '-') || 'document'
+                              setMoreMenuOpen(false)
+                              setMoreMenuPage('root')
+                              const outcome = await shareMarkdownContent({
+                                title: activeRem.content.trim() || 'Untitled',
+                                filename: `${slug}.md`,
+                                markdown: md,
+                              })
+                              if (outcome === 'copied') {
+                                setAiToast('Copied note as Markdown')
+                              } else if (outcome === 'failed') {
+                                setAiToast('Could not share note')
+                              }
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                          >
+                            <Share2 className="size-3.5 text-muted-foreground shrink-0" />
+                            <span>Share note&hellip;</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            const md = exportRemTreeToMarkdown(
+                              allRems,
+                              activeRem,
+                            )
+                            const ok = await copyTextToClipboard(md)
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            setAiToast(
+                              ok
+                                ? 'Copied note as Markdown'
+                                : 'Could not copy to clipboard',
+                            )
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <Copy className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Copy as Markdown</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            const res = exportCardsToAnkiDelimited({
+                              allRems,
+                              allCards,
+                              scopeRemIds: [activeRem.id],
+                              format: 'tsv',
+                            })
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            if (res.cardCount === 0) {
+                              setAiToast('No flashcards in this note')
+                              return
+                            }
+                            const ok = await copyTextToClipboard(res.content)
+                            setAiToast(
+                              ok
+                                ? `Copied ${res.cardCount} Anki ${res.cardCount === 1 ? 'card' : 'cards'}`
+                                : 'Could not copy to clipboard',
+                            )
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <Copy className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Copy Anki cards</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            const url = `${window.location.origin}${window.location.pathname}${formatHashRoute({ kind: 'rem', remId: activeRem.id })}`
+                            const ok = await copyTextToClipboard(url)
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            setAiToast(
+                              ok
+                                ? 'Copied note link'
+                                : 'Could not copy to clipboard',
+                            )
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <Link2 className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>Copy link</span>
+                        </button>
+                      </>
+                    )}
+
+                    {moreMenuPage === 'export' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMoreMenuPage('root')}
+                          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                        >
+                          <ChevronLeft className="size-3.5 shrink-0" />
+                          <span>Export</span>
+                        </button>
+                        <div className="my-1 border-t border-border/60" />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const md = exportRemTreeToMarkdown(
+                              allRems,
+                              activeRem,
+                            )
+                            const slug =
+                              activeRem.content
+                                .trim()
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, '-') || 'document'
+                            triggerFileDownload(
+                              `${slug}.md`,
+                              md,
+                              'text/markdown;charset=utf-8',
+                            )
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          Current Doc (.md)
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const md = exportWorkspaceToMarkdown(allRems)
+                            triggerFileDownload(
+                              'opencard-workspace.md',
+                              md,
+                              'text/markdown;charset=utf-8',
+                            )
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          All Docs (.md)
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            const json = await exportWorkspaceWithMediaToJson({
+                              rems: allRems,
+                              cards: allCards,
+                              examPlans,
+                              reviewLogs,
+                              pomoLogs,
+                            })
+                            triggerFileDownload(
+                              'opencard-backup.json',
+                              json,
+                              'application/json;charset=utf-8',
+                            )
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                          }}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          Full Backup (.json)
+                        </button>
+                        <div className="my-1 border-t border-border/60" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const res = exportCardsToAnkiDelimited({
+                              allRems,
+                              allCards,
+                              scopeRemIds: [activeRem.id],
+                              format: 'tsv',
+                            })
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            if (res.cardCount === 0) {
+                              setAiToast('No flashcards to export')
+                              return
+                            }
+                            const slug =
+                              activeRem.content
+                                .trim()
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                            triggerFileDownload(
+                              `${slug}-anki.tsv`,
+                              res.content,
+                              'text/tab-separated-values;charset=utf-8',
+                            )
+                          }}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          For Anki (.tsv)
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const res = exportCardsToAnkiDelimited({
+                              allRems,
+                              allCards,
+                              scopeRemIds: [activeRem.id],
+                              format: 'csv',
+                            })
+                            setMoreMenuOpen(false)
+                            setMoreMenuPage('root')
+                            if (res.cardCount === 0) {
+                              setAiToast('No flashcards to export')
+                              return
+                            }
+                            const slug =
+                              activeRem.content
+                                .trim()
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, '-') || 'deck'
+                            triggerFileDownload(
+                              `${slug}-anki.csv`,
+                              res.content,
+                              'text/csv;charset=utf-8',
+                            )
+                          }}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          For Anki (.csv)
+                        </button>
+                      </>
+                    )}
                   </div>
                 </FloatingPortal>
               )}
             </div>
           </div>
 
-          <NotionDocumentEditor
-            key={activeRem.id}
-            rootRemId={activeRem.id}
-            allRems={allRems}
-            cardsByRem={cardsByRem}
-            bulletDots={settings.appearance.bulletDots}
-            insertToolbarMode={settings.appearance.insertToolbarMode}
-            toolbarPortalTarget={toolbarHostEl}
-            onZoomRem={onSelectRem}
-            onOpenReference={(title) => void handleOpenReference(title)}
-            onOpenCardConfig={(remId, rect) =>
-              setConfigPopover((cur) =>
-                cur?.remId === remId ? null : { remId, rect },
-              )
-            }
-            onOpenPortalPicker={() => setPortalPickerOpen(true)}
-            onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
-              setOcclusionTarget({ remId, imageSrc, imageAlt })
-            }
-            onSelectTag={onSelectTag}
-            onOpenAiCardGenerator={
-              aiConfigured ? handleOpenCardGenFromEditor : undefined
-            }
-            onOpenAiAsk={
-              aiConfigured
-                ? (blockIds) => {
-                    setAskAiDocState((prev) => ({
-                      remId: activeRemId,
-                      messages:
-                        prev.remId === activeRemId ? prev.messages : [],
-                      scope: { mode: 'selection', blockIds },
-                    }))
-                    setAskAiOpen(true)
-                  }
-                : undefined
-            }
-          />
+          {deckDisabledState.isDisabled && (
+            <div
+              data-testid="doc-deck-disabled-banner"
+              className="rounded-xl border border-border bg-muted/40 px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0 text-muted-foreground">
+                <PauseCircle className="size-4 shrink-0" />
+                <span className="truncate">
+                  {deckDisabledState.inheritedFrom
+                    ? `Disabled via folder "${deckDisabledState.inheritedFrom.content || 'Untitled'}". Cards here are paused from study queues.`
+                    : 'This deck is disabled. Its flashcards are paused and excluded from study queues.'}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="doc-enable-deck-banner-btn"
+                className="h-7 text-[11px] shrink-0"
+                onClick={() => {
+                  const targetId = deckDisabledState.inheritedFrom
+                    ? deckDisabledState.inheritedFrom.id
+                    : activeRem.id
+                  void setRemDeckDisabled(targetId, false)
+                }}
+              >
+                {deckDisabledState.inheritedFrom ? 'Enable Folder' : 'Enable Deck'}
+              </Button>
+            </div>
+          )}
+
+          <div data-onboarding="editor-surface">
+            <NotionDocumentEditor
+              key={activeRem.id}
+              rootRemId={activeRem.id}
+              allRems={allRems}
+              cardsByRem={cardsByRem}
+              bulletDots={settings.appearance.bulletDots}
+              insertToolbarMode={settings.appearance.insertToolbarMode}
+              toolbarPortalTarget={toolbarHostEl}
+              onZoomRem={onSelectRem}
+              onOpenReference={(title) => void handleOpenReference(title)}
+              onOpenCardConfig={(remId, rect) =>
+                setConfigPopover((cur) =>
+                  cur?.remId === remId ? null : { remId, rect },
+                )
+              }
+              onOpenPortalPicker={() => setPortalPickerOpen(true)}
+              onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
+                setOcclusionTarget({ remId, imageSrc, imageAlt })
+              }
+              onSelectTag={onSelectTag}
+              onOpenAiCardGenerator={
+                aiConfigured ? handleOpenCardGenFromEditor : undefined
+              }
+              onOpenAiAsk={
+                aiConfigured
+                  ? (blockIds) => {
+                      setAskAiDocState((prev) => ({
+                        remId: activeRemId,
+                        messages:
+                          prev.remId === activeRemId ? prev.messages : [],
+                        scope: { mode: 'selection', blockIds },
+                      }))
+                      setAskAiOpen(true)
+                    }
+                  : undefined
+              }
+            />
+          </div>
 
           {/* Backlinks / References */}
           {backlinks.length > 0 && (

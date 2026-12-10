@@ -8,8 +8,10 @@ import {
   swapCardSides,
 } from '@/lib/cardParser'
 import { setBlockPrefix, toggleTodoLine } from '@/lib/markdownParser'
+import { getOnboardingCopy } from '@/lib/onboarding/onboardingI18n'
 import { isValidRemColor } from '@/lib/remAppearance'
 import { normalizeOcclusionData } from '@/lib/imageOcclusion'
+import type { SupportedLocale } from '@/lib/settingsStore'
 import {
   TABLE_ROW_LABEL_COL_ID,
   collectTableTags,
@@ -50,49 +52,132 @@ import type {
 
 const DAILY_NOTES_FOLDER_TITLE = 'Daily Notes'
 
+export interface WorkspaceSeedOptions {
+  locale?: SupportedLocale
+  mode?: 'starter' | 'blank'
+  forceNewDoc?: boolean
+}
+
+export interface WorkspaceSeedResult {
+  docId: string
+  remIds: string[]
+  cardIds: string[]
+}
+
 let seedPromise: Promise<string> | null = null
 
-export function ensureWorkspaceSeed(): Promise<string> {
+export function ensureWorkspaceSeed(
+  options?: WorkspaceSeedOptions,
+): Promise<string> {
   if (!seedPromise) {
-    seedPromise = runWorkspaceSeed().finally(() => {
-      seedPromise = null
-    })
+    seedPromise = seedOnboardingWorkspace(options)
+      .then((res) => res.docId)
+      .finally(() => {
+        seedPromise = null
+      })
   }
   return seedPromise
 }
 
-async function runWorkspaceSeed(): Promise<string> {
-  const activeCount = await db.rems
-    .filter((r) => r.deletedAt === null)
-    .count()
+export async function seedOnboardingWorkspace(
+  options?: WorkspaceSeedOptions,
+): Promise<WorkspaceSeedResult> {
+  const locale = options?.locale ?? 'en'
+  const mode = options?.mode ?? 'starter'
+  const forceNewDoc = Boolean(options?.forceNewDoc)
 
-  if (activeCount > 0) {
-    const firstDoc = await db.rems
-      .filter((r) => r.deletedAt === null && r.type === 'document')
-      .first()
-    if (firstDoc) return firstDoc.id
+  if (!forceNewDoc) {
+    const activeCount = await db.rems
+      .filter((r) => r.deletedAt === null)
+      .count()
+
+    if (activeCount > 0) {
+      const firstDoc = await db.rems
+        .filter((r) => r.deletedAt === null && r.type === 'document')
+        .first()
+      if (firstDoc) {
+        return { docId: firstDoc.id, remIds: [], cardIds: [] }
+      }
+    }
   }
 
+  const copy = getOnboardingCopy(locale).starterDoc
   const now = Date.now()
   const hlc = nextHlc()
 
+  const rootSiblings = forceNewDoc
+    ? await db.rems
+        .filter((r) => r.deletedAt === null && r.parentId === null)
+        .toArray()
+    : []
+
+  if (mode === 'blank') {
+    const docId = newId()
+    const bulletId = newId()
+    const docOrderKey = forceNewDoc
+      ? computeKeyAfterLast(rootSiblings)
+      : computeKeyBetween(null, null)
+    const bulletOrderKey = computeKeyBetween(null, null)
+
+    await db.rems.bulkAdd([
+      {
+        id: docId,
+        parentId: null,
+        orderKey: docOrderKey,
+        type: 'document',
+        content: copy.blankDocTitle,
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: now,
+        updatedHlc: hlc,
+        deletedAt: null,
+      },
+      {
+        id: bulletId,
+        parentId: docId,
+        orderKey: bulletOrderKey,
+        type: 'bullet',
+        content: '',
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [],
+        createdAt: now,
+        updatedHlc: hlc,
+        deletedAt: null,
+      },
+    ])
+
+    return { docId, remIds: [docId, bulletId], cardIds: [] }
+  }
+
   const welcomeDocId = newId()
+  const docOrderKey = forceNewDoc
+    ? computeKeyAfterLast(rootSiblings)
+    : computeKeyBetween(null, null)
   const k1 = computeKeyBetween(null, null)
   const k2 = computeKeyBetween(k1, null)
   const k3 = computeKeyBetween(k2, null)
   const k4 = computeKeyBetween(k3, null)
+  const k5 = computeKeyBetween(k4, null)
   const childKey = computeKeyBetween(null, null)
 
   const b1Id = newId()
-  const cardBulletId = newId()
+  const b1ChildId = newId()
+  const forwardCardId = newId()
+  const clozeCardId = newId()
+  const bidiCardId = newId()
+  const tryYourOwnId = newId()
 
-  await db.rems.bulkAdd([
+  const seededRems: Rem[] = [
     {
       id: welcomeDocId,
       parentId: null,
-      orderKey: k1,
+      orderKey: docOrderKey,
       type: 'document',
-      content: 'Welcome to openCard',
+      content: copy.title,
       portalTargetId: null,
       isPinned: true,
       collapsed: false,
@@ -106,7 +191,7 @@ async function runWorkspaceSeed(): Promise<string> {
       parentId: welcomeDocId,
       orderKey: k1,
       type: 'bullet',
-      content: 'Press Enter to add a bullet, Tab / Shift+Tab to indent or outdent',
+      content: copy.bullets.outlineParent,
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -116,11 +201,11 @@ async function runWorkspaceSeed(): Promise<string> {
       deletedAt: null,
     },
     {
-      id: newId(),
+      id: b1ChildId,
       parentId: b1Id,
       orderKey: childKey,
       type: 'bullet',
-      content: 'Click any bullet dot to zoom in (hoist) and focus on a subtree',
+      content: copy.bullets.outlineChild,
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -130,11 +215,11 @@ async function runWorkspaceSeed(): Promise<string> {
       deletedAt: null,
     },
     {
-      id: newId(),
+      id: forwardCardId,
       parentId: welcomeDocId,
       orderKey: k2,
       type: 'bullet',
-      content: 'Press Ctrl+K (or Cmd+K) to jump to any folder, document, or bullet',
+      content: copy.bullets.forwardCard,
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -144,11 +229,11 @@ async function runWorkspaceSeed(): Promise<string> {
       deletedAt: null,
     },
     {
-      id: cardBulletId,
+      id: clozeCardId,
       parentId: welcomeDocId,
       orderKey: k3,
       type: 'bullet',
-      content: 'Spaced repetition algorithm used in openCard :: FSRS v5',
+      content: copy.bullets.clozeCard,
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -158,11 +243,11 @@ async function runWorkspaceSeed(): Promise<string> {
       deletedAt: null,
     },
     {
-      id: newId(),
+      id: bidiCardId,
       parentId: welcomeDocId,
       orderKey: k4,
       type: 'bullet',
-      content: 'Use ::, >>, ==, <<, <>, :::, or {{c1::cloze}} to create flashcards',
+      content: copy.bullets.bidiCard,
       portalTargetId: null,
       isPinned: false,
       collapsed: false,
@@ -171,10 +256,42 @@ async function runWorkspaceSeed(): Promise<string> {
       updatedHlc: hlc,
       deletedAt: null,
     },
+    {
+      id: tryYourOwnId,
+      parentId: welcomeDocId,
+      orderKey: k5,
+      type: 'bullet',
+      content: copy.bullets.tryYourOwn,
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: [],
+      createdAt: now,
+      updatedHlc: hlc,
+      deletedAt: null,
+    },
+  ]
+
+  await db.rems.bulkAdd(seededRems)
+
+  await Promise.all([
+    syncCardsForRem(forwardCardId),
+    syncCardsForRem(clozeCardId),
+    syncCardsForRem(bidiCardId),
   ])
 
-  await syncCardsForRem(cardBulletId)
-  return welcomeDocId
+  const cardRemIds = [forwardCardId, clozeCardId, bidiCardId]
+  const createdCards = await db.cards
+    .where('remId')
+    .anyOf(cardRemIds)
+    .filter((c) => c.deletedAt === null)
+    .toArray()
+
+  return {
+    docId: welcomeDocId,
+    remIds: seededRems.map((r) => r.id),
+    cardIds: createdCards.map((c) => c.id),
+  }
 }
 
 export async function syncRefsForRem(remId: string): Promise<void> {
@@ -531,6 +648,40 @@ export async function toggleRemPinned(id: string): Promise<void> {
   if (!rem) return
   await db.rems.update(id, {
     isPinned: !rem.isPinned,
+    updatedHlc: nextHlc(),
+  })
+}
+
+export async function setRemDeckDisabled(
+  id: string,
+  disabled: boolean,
+): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (
+    !rem ||
+    rem.deletedAt !== null ||
+    (rem.type !== 'document' && rem.type !== 'folder')
+  ) {
+    return
+  }
+  if (Boolean(rem.deckDisabled) === disabled) return
+  await db.rems.update(id, {
+    deckDisabled: disabled,
+    updatedHlc: nextHlc(),
+  })
+}
+
+export async function toggleRemDeckDisabled(id: string): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (
+    !rem ||
+    rem.deletedAt !== null ||
+    (rem.type !== 'document' && rem.type !== 'folder')
+  ) {
+    return
+  }
+  await db.rems.update(id, {
+    deckDisabled: !rem.deckDisabled,
     updatedHlc: nextHlc(),
   })
 }

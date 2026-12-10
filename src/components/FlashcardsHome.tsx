@@ -19,6 +19,7 @@ import { DecksTab } from '@/components/stats/DecksTab'
 import { ExamsTab } from '@/components/stats/ExamsTab'
 import { StatisticsTab } from '@/components/stats/StatisticsTab'
 import { Button } from '@/components/ui/button'
+import { setRemDeckDisabled } from '@/db/remRepository'
 import { computeDetailedStats } from '@/lib/detailedStats'
 import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { useBuriedCardIds } from '@/lib/buriedCards'
@@ -163,7 +164,11 @@ export function FlashcardsHome({
   const dailyGoal = Math.max(1, settings.profile.dailyCardGoal)
   const goalPct = Math.min(100, Math.round((stats.reviewedToday / dailyGoal) * 100))
   const maxDayCount = Math.max(1, ...stats.dailyHistory.map((d) => d.count))
-  const unsuspendedTotal = Math.max(1, stats.totalCards - stats.suspendedCount)
+  const unsuspendedTotal = Math.max(1, stats.activeCards)
+  const enabledDecks = useMemo(
+    () => stats.decks.filter((d) => !d.isDisabled),
+    [stats.decks],
+  )
 
   const openStatsSettings = onOpenStatsSettings ?? onOpenSchedulerSettings
 
@@ -315,33 +320,37 @@ export function FlashcardsHome({
                       <h2 className="text-xl font-semibold tracking-tight">
                         {stats.totalCards === 0
                           ? 'No flashcards yet'
-                          : stats.deferralReason === 'all_suspended'
-                            ? 'All cards suspended'
-                            : stats.deferralReason === 'daily_limit'
-                              ? 'Daily limit reached'
-                              : stats.deferralReason === 'exam_scheduled'
-                                ? 'Scheduled for exam'
-                                : 'All caught up'}
+                          : stats.deferralReason === 'deck_disabled'
+                            ? 'All decks disabled'
+                            : stats.deferralReason === 'all_suspended'
+                              ? 'All cards suspended'
+                              : stats.deferralReason === 'daily_limit'
+                                ? 'Daily limit reached'
+                                : stats.deferralReason === 'exam_scheduled'
+                                  ? 'Scheduled for exam'
+                                  : 'All caught up'}
                       </h2>
                       <p className="text-xs text-muted-foreground">
                         {stats.totalCards === 0
                           ? 'Write a >> or {{cloze}} bullet in any document to create cards.'
-                          : stats.deferralReason === 'all_suspended'
-                            ? `All ${stats.totalCards} cards are currently suspended.`
-                            : stats.deferralReason === 'daily_limit'
-                              ? `${stats.deferredByDailyLimitCount} ${stats.deferredByDailyLimitCount === 1 ? 'card' : 'cards'} waiting behind your daily limit — practice ahead anytime.`
-                              : stats.deferralReason === 'exam_scheduled'
-                                ? `${stats.deferredByExamCount} ${stats.deferredByExamCount === 1 ? 'card' : 'cards'} queued for upcoming exam prep days.`
-                                : `No cards due right now across ${stats.totalCards} cards.`}
+                          : stats.deferralReason === 'deck_disabled'
+                            ? `All ${stats.totalCards} ${stats.totalCards === 1 ? 'card is' : 'cards are'} in disabled decks. Enable a deck to resume studying.`
+                            : stats.deferralReason === 'all_suspended'
+                              ? `All ${stats.totalCards} cards are currently suspended.`
+                              : stats.deferralReason === 'daily_limit'
+                                ? `${stats.deferredByDailyLimitCount} ${stats.deferredByDailyLimitCount === 1 ? 'card' : 'cards'} waiting behind your daily limit — practice ahead anytime.`
+                                : stats.deferralReason === 'exam_scheduled'
+                                  ? `${stats.deferredByExamCount} ${stats.deferredByExamCount === 1 ? 'card' : 'cards'} queued for upcoming exam prep days.`
+                                  : `No cards due right now across ${stats.activeCards} cards.`}
                       </p>
                     </>
                   )}
                 </div>
 
-                {stats.totalCards > 0 && (
+                {stats.activeCards > 0 ? (
                   <StudySplitButton
                     dueCount={stats.totalDue}
-                    totalCards={stats.totalCards}
+                    totalCards={stats.activeCards}
                     onStudy={(cram, order) => onStartStudy(null, cram, order)}
                     label="Study Now"
                     practiceLabel="Practice Ahead"
@@ -349,6 +358,18 @@ export function FlashcardsHome({
                     icon="play"
                     className="w-full sm:w-auto shrink-0"
                   />
+                ) : (
+                  stats.deferralReason === 'deck_disabled' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      onClick={() => handleSelectTab('decks')}
+                      className="shrink-0"
+                    >
+                      Manage Decks
+                    </Button>
+                  )
                 )}
               </div>
 
@@ -421,7 +442,7 @@ export function FlashcardsHome({
                     {stats.masteredPercent}%
                   </div>
                   <div className="text-[11px] text-muted-foreground tabular-nums leading-tight">
-                    {stats.matureCount} of {stats.totalCards - stats.suspendedCount} active
+                    {stats.matureCount} of {stats.activeCards} active
                   </div>
                 </div>
               </div>
@@ -439,84 +460,105 @@ export function FlashcardsHome({
                     onClick={() => handleSelectTab('decks')}
                     className="text-xs text-muted-foreground hover:text-foreground transition-colors tabular-nums cursor-pointer"
                   >
-                    {stats.decks.length}{' '}
-                    {stats.decks.length === 1 ? 'document' : 'documents'} · View details →
+                    {stats.disabledDeckCount > 0
+                      ? `${enabledDecks.length} active · ${stats.disabledDeckCount} disabled · Manage →`
+                      : `${stats.decks.length} ${stats.decks.length === 1 ? 'document' : 'documents'} · View details →`}
                   </button>
                 </div>
 
                 <div className="rounded-xl border divide-y bg-card/30 overflow-hidden">
-                  {stats.decks.slice(0, 6).map((deck) => {
-                    const hasDue = deck.dueCount > 0
-                    return (
-                      <button
-                        key={deck.remId}
+                  {enabledDecks.length === 0 ? (
+                    <div className="px-4 py-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <span>
+                        All {stats.disabledDeckCount}{' '}
+                        {stats.disabledDeckCount === 1 ? 'deck is' : 'decks are'}{' '}
+                        currently disabled.
+                      </span>
+                      <Button
                         type="button"
-                        onClick={() => onStartStudy(deck.remId, !hasDue)}
-                        className="w-full flex items-center justify-between gap-2.5 sm:gap-4 px-3 sm:px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs shrink-0"
+                        onClick={() => handleSelectTab('decks')}
                       >
-                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                          <RemIcon
-                            rem={{
-                              type: 'document',
-                              icon: deck.icon ?? null,
-                              iconColor: deck.iconColor ?? null,
-                            }}
-                            className="size-4 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium truncate">
-                              {deck.title}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums truncate">
-                              {deck.totalCards}{' '}
-                              {deck.totalCards === 1 ? 'card' : 'cards'}
-                              {deck.matureCount > 0
-                                ? ` · ${deck.matureCount} mature`
-                                : ''}
+                        Manage Decks
+                      </Button>
+                    </div>
+                  ) : (
+                    enabledDecks.slice(0, 6).map((deck) => {
+                      const hasDue = deck.dueCount > 0
+                      return (
+                        <button
+                          key={deck.remId}
+                          type="button"
+                          onClick={() => onStartStudy(deck.remId, !hasDue)}
+                          className="w-full flex items-center justify-between gap-2.5 sm:gap-4 px-3 sm:px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                            <RemIcon
+                              rem={{
+                                type: 'document',
+                                icon: deck.icon ?? null,
+                                iconColor: deck.iconColor ?? null,
+                              }}
+                              className="size-4 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium truncate">
+                                {deck.title}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums truncate">
+                                {deck.totalCards}{' '}
+                                {deck.totalCards === 1 ? 'card' : 'cards'}
+                                {deck.matureCount > 0
+                                  ? ` · ${deck.matureCount} mature`
+                                  : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                          {hasDue ? (
-                            <span className="rounded-full bg-primary/12 text-foreground px-2.5 py-0.5 text-xs font-medium tabular-nums">
-                              {deck.dueCount} due
-                            </span>
-                          ) : deck.deferralReason === 'exam_scheduled' ? (
-                            <span
-                              title={`${deck.deferredByExamCount} cards queued for exam prep`}
-                              className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums"
-                            >
-                              {deck.deferredByExamCount} queued
-                            </span>
-                          ) : deck.deferralReason === 'daily_limit' ? (
-                            <span
-                              title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
-                              className="text-xs text-muted-foreground whitespace-nowrap"
-                            >
-                              Daily limit
-                            </span>
-                          ) : deck.deferralReason === 'all_suspended' ? (
-                            <span className="text-xs text-muted-foreground whitespace-nowrap">
-                              Suspended
-                            </span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              Caught up
-                            </span>
-                          )}
-                          <ChevronRight className="size-4 text-muted-foreground" />
-                        </div>
-                      </button>
-                    )
-                  })}
-                  {stats.decks.length > 6 && (
+                          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                            {hasDue ? (
+                              <span className="rounded-full bg-primary/12 text-foreground px-2.5 py-0.5 text-xs font-medium tabular-nums">
+                                {deck.dueCount} due
+                              </span>
+                            ) : deck.deferralReason === 'exam_scheduled' ? (
+                              <span
+                                title={`${deck.deferredByExamCount} cards queued for exam prep`}
+                                className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                              >
+                                {deck.deferredByExamCount} queued
+                              </span>
+                            ) : deck.deferralReason === 'daily_limit' ? (
+                              <span
+                                title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
+                                className="text-xs text-muted-foreground whitespace-nowrap"
+                              >
+                                Daily limit
+                              </span>
+                            ) : deck.deferralReason === 'all_suspended' ? (
+                              <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                Suspended
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                Caught up
+                              </span>
+                            )}
+                            <ChevronRight className="size-4 text-muted-foreground" />
+                          </div>
+                        </button>
+                      )
+                    })
+                  )}
+                  {(enabledDecks.length > 6 ||
+                    (enabledDecks.length > 0 && stats.disabledDeckCount > 0)) && (
                     <button
                       type="button"
                       onClick={() => handleSelectTab('decks')}
                       className="w-full px-4 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors text-center cursor-pointer"
                     >
-                      Show all {stats.decks.length} decks
+                      Manage all {stats.decks.length} decks
                     </button>
                   )}
                 </div>
@@ -624,6 +666,11 @@ export function FlashcardsHome({
                         · {stats.suspendedCount} suspended
                       </span>
                     )}
+                    {stats.disabledCount > 0 && (
+                      <span className="text-muted-foreground/80">
+                        · {stats.disabledCount} disabled
+                      </span>
+                    )}
                   </div>
                 </div>
               </section>
@@ -651,6 +698,9 @@ export function FlashcardsHome({
             decks={detailedForDecks.decks}
             onStartStudy={onStartStudy}
             onOpenRem={onOpenRem}
+            onToggleDeckDisabled={(remId, disabled) =>
+              void setRemDeckDisabled(remId, disabled)
+            }
             onViewDeckStats={(remId) => {
               setStatsScopeRemId(remId)
               handleSelectTab('statistics')

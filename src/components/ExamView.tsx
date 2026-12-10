@@ -67,6 +67,7 @@ import { getRemColorConfig, resolveRemNoteColor } from '@/lib/remAppearance'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
+  getDisabledDeckRemIds,
   newId,
   todayIsoDate,
 } from '@/lib/tree'
@@ -203,6 +204,7 @@ export function ExamView({
   )
 
   const availableMatchingCount = useMemo(() => {
+    const disabledRemIds = getDisabledDeckRemIds(allRems)
     let allowedRemIds: Set<string> | null = null
     if (selectedScopeIds.length > 0) {
       allowedRemIds = new Set<string>()
@@ -213,7 +215,9 @@ export function ExamView({
       }
     }
     return allCards.filter((c) => {
-      if (c.deletedAt !== null || c.suspended) return false
+      if (c.deletedAt !== null || c.suspended || disabledRemIds.has(c.remId)) {
+        return false
+      }
       if (allowedRemIds && !allowedRemIds.has(c.remId)) return false
       if (filter === 'weak') return c.lapses > 0 || c.fsrsState === 'relearning'
       if (filter === 'new') return c.fsrsState === 'new' || c.reps === 0
