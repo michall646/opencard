@@ -373,3 +373,66 @@ export function simulateSchedulerPreview(
     workloadHint,
   }
 }
+
+export interface SimulatedReviewPoint {
+  dayOffset: number
+  intervalLabel: string
+  isShortTerm: boolean
+}
+
+export interface PresetSchedulePreview {
+  intervals: string[]
+  timelinePoints: SimulatedReviewPoint[]
+  reviewsInWindow: number
+}
+
+const ONE_DAY_MS = 86_400_000
+
+export function simulatePresetSchedule(
+  prefs?: Partial<SchedulerPrefs> | null,
+  windowDays = 30,
+  maxIntervals = 4,
+): PresetSchedulePreview {
+  const startMs = Date.UTC(2026, 0, 1)
+  let nowMs = startMs
+  let fsrsCard = createEmptyCard(new Date(startMs))
+  const scheduler = getScheduler(startMs, null, {
+    ...prefs,
+    enableFuzz: false,
+  })
+
+  const intervals: string[] = []
+  const timelinePoints: SimulatedReviewPoint[] = []
+
+  for (let i = 0; i < 12; i++) {
+    const record = scheduler.repeat(fsrsCard, new Date(nowMs))[Rating.Good]
+    const nextMs = record.card.due.getTime()
+    const deltaMs = Math.max(60_000, nextMs - nowMs)
+    const dayOffset = (nextMs - startMs) / ONE_DAY_MS
+    const intervalLabel = formatInterval(deltaMs)
+
+    if (intervals.length < maxIntervals) {
+      intervals.push(intervalLabel)
+    }
+    if (dayOffset <= windowDays) {
+      timelinePoints.push({
+        dayOffset,
+        intervalLabel,
+        isShortTerm: deltaMs < ONE_DAY_MS,
+      })
+    }
+
+    fsrsCard = record.card
+    nowMs = nextMs
+
+    if (dayOffset > windowDays && intervals.length >= maxIntervals) {
+      break
+    }
+  }
+
+  return {
+    intervals,
+    timelinePoints,
+    reviewsInWindow: timelinePoints.length,
+  }
+}

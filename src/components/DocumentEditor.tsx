@@ -1086,57 +1086,59 @@ export function DocumentEditor({
                 </Button>
               </div>
 
-              {totalCards === 0 ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled
-                  className="gap-1.5 text-muted-foreground"
-                  title={
-                    docSuspendedCount > 0
-                      ? `0 active cards (${docSuspendedCount} suspended)`
-                      : 'Add flashcards with ::, >>, <>, :::, or {{cloze}}'
-                  }
-                >
-                  <BookOpen className="size-3.5" />
-                  <span className="tabular-nums">0 cards</span>
-                </Button>
-              ) : (
-                <StudySplitButton
-                  dueCount={dueCount}
-                  totalCards={totalCards}
-                  onStudy={(cram, order) =>
-                    onStudyScope(activeRem.id, cram, order)
-                  }
-                  label={t(settings.language, 'editor.study')}
-                  practiceLabel={
-                    deferralReason === 'exam_scheduled'
-                      ? 'Scheduled'
-                      : deferralReason === 'daily_limit'
-                        ? 'Daily limit'
-                        : 'Practice'
-                  }
-                  practiceCountLabel={
-                    deferralReason === 'exam_scheduled'
-                      ? `${deferredByExamCount} queued`
-                      : deferralReason === 'daily_limit'
-                        ? `${deferredByDailyLimitCount} left`
-                        : undefined
-                  }
-                  size="sm"
-                  showCounts
-                  icon="book"
-                  title={
-                    dueCount > 0
-                      ? `${dueCount} due out of ${totalCards} active flashcards in this note`
-                      : deferralReason === 'exam_scheduled'
-                        ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+              <div data-onboarding="study-action" className="inline-flex">
+                {totalCards === 0 ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    className="gap-1.5 text-muted-foreground"
+                    title={
+                      docSuspendedCount > 0
+                        ? `0 active cards (${docSuspendedCount} suspended)`
+                        : 'Add flashcards with ::, >>, <>, :::, or {{cloze}}'
+                    }
+                  >
+                    <BookOpen className="size-3.5" />
+                    <span className="tabular-nums">0 cards</span>
+                  </Button>
+                ) : (
+                  <StudySplitButton
+                    dueCount={dueCount}
+                    totalCards={totalCards}
+                    onStudy={(cram, order) =>
+                      onStudyScope(activeRem.id, cram, order)
+                    }
+                    label={t(settings.language, 'editor.study')}
+                    practiceLabel={
+                      deferralReason === 'exam_scheduled'
+                        ? 'Scheduled'
                         : deferralReason === 'daily_limit'
-                          ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
-                          : `All ${totalCards} cards caught up — click to practice ahead`
-                  }
-                />
-              )}
+                          ? 'Daily limit'
+                          : 'Practice'
+                    }
+                    practiceCountLabel={
+                      deferralReason === 'exam_scheduled'
+                        ? `${deferredByExamCount} queued`
+                        : deferralReason === 'daily_limit'
+                          ? `${deferredByDailyLimitCount} left`
+                          : undefined
+                    }
+                    size="sm"
+                    showCounts
+                    icon="book"
+                    title={
+                      dueCount > 0
+                        ? `${dueCount} due out of ${totalCards} active flashcards in this note`
+                        : deferralReason === 'exam_scheduled'
+                          ? `${deferredByExamCount} ${deferredByExamCount === 1 ? 'card' : 'cards'} scheduled for later exam prep days — click to practice ahead`
+                          : deferralReason === 'daily_limit'
+                            ? `Daily study limit reached (${deferredByDailyLimitCount} remaining) — click to practice ahead`
+                            : `All ${totalCards} cards caught up — click to practice ahead`
+                    }
+                  />
+                )}
+              </div>
 
               {portalPickerOpen && (
                 <FloatingPortal>
@@ -1303,43 +1305,45 @@ export function DocumentEditor({
             </div>
           </div>
 
-          <NotionDocumentEditor
-            key={activeRem.id}
-            rootRemId={activeRem.id}
-            allRems={allRems}
-            cardsByRem={cardsByRem}
-            bulletDots={settings.appearance.bulletDots}
-            insertToolbarMode={settings.appearance.insertToolbarMode}
-            toolbarPortalTarget={toolbarHostEl}
-            onZoomRem={onSelectRem}
-            onOpenReference={(title) => void handleOpenReference(title)}
-            onOpenCardConfig={(remId, rect) =>
-              setConfigPopover((cur) =>
-                cur?.remId === remId ? null : { remId, rect },
-              )
-            }
-            onOpenPortalPicker={() => setPortalPickerOpen(true)}
-            onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
-              setOcclusionTarget({ remId, imageSrc, imageAlt })
-            }
-            onSelectTag={onSelectTag}
-            onOpenAiCardGenerator={
-              aiConfigured ? handleOpenCardGenFromEditor : undefined
-            }
-            onOpenAiAsk={
-              aiConfigured
-                ? (blockIds) => {
-                    setAskAiDocState((prev) => ({
-                      remId: activeRemId,
-                      messages:
-                        prev.remId === activeRemId ? prev.messages : [],
-                      scope: { mode: 'selection', blockIds },
-                    }))
-                    setAskAiOpen(true)
-                  }
-                : undefined
-            }
-          />
+          <div data-onboarding="editor-surface">
+            <NotionDocumentEditor
+              key={activeRem.id}
+              rootRemId={activeRem.id}
+              allRems={allRems}
+              cardsByRem={cardsByRem}
+              bulletDots={settings.appearance.bulletDots}
+              insertToolbarMode={settings.appearance.insertToolbarMode}
+              toolbarPortalTarget={toolbarHostEl}
+              onZoomRem={onSelectRem}
+              onOpenReference={(title) => void handleOpenReference(title)}
+              onOpenCardConfig={(remId, rect) =>
+                setConfigPopover((cur) =>
+                  cur?.remId === remId ? null : { remId, rect },
+                )
+              }
+              onOpenPortalPicker={() => setPortalPickerOpen(true)}
+              onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
+                setOcclusionTarget({ remId, imageSrc, imageAlt })
+              }
+              onSelectTag={onSelectTag}
+              onOpenAiCardGenerator={
+                aiConfigured ? handleOpenCardGenFromEditor : undefined
+              }
+              onOpenAiAsk={
+                aiConfigured
+                  ? (blockIds) => {
+                      setAskAiDocState((prev) => ({
+                        remId: activeRemId,
+                        messages:
+                          prev.remId === activeRemId ? prev.messages : [],
+                        scope: { mode: 'selection', blockIds },
+                      }))
+                      setAskAiOpen(true)
+                    }
+                  : undefined
+              }
+            />
+          </div>
 
           {/* Backlinks / References */}
           {backlinks.length > 0 && (

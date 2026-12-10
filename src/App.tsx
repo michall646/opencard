@@ -18,6 +18,12 @@ import {
   type FlashcardsTab,
 } from '@/components/FlashcardsHome'
 import { FolderView } from '@/components/FolderView'
+import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist'
+import { OnboardingSpotlight } from '@/components/onboarding/OnboardingSpotlight'
+import {
+  OnboardingWizard,
+  type OnboardingWizardResult,
+} from '@/components/onboarding/OnboardingWizard'
 import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
@@ -29,8 +35,10 @@ import { Button } from '@/components/ui/button'
 import { buildStudyQueue } from '@/db/cardRepository'
 import { db } from '@/db/database'
 import {
+  createRem,
   ensureWorkspaceSeed,
   restoreRemSubtree,
+  seedOnboardingWorkspace,
 } from '@/db/remRepository'
 import { useLiveQuery, useLiveQueryWithStatus } from '@/db/useLiveQuery'
 import { useIsAiConfigured } from '@/lib/ai/config'
@@ -38,6 +46,14 @@ import type { TeachBackScope } from '@/lib/ai/teachBack'
 import { useBuriedCardIds } from '@/lib/buriedCards'
 import { formatHashRoute, parseHashRoute } from '@/lib/hashRoute'
 import { t } from '@/lib/i18n'
+import {
+  buildOnboardingBaseline,
+  createDefaultOnboardingState,
+  evaluateOnboardingChecklist,
+  resolveInitialOnboardingState,
+  saveOnboardingState,
+  type OnboardingState,
+} from '@/lib/onboarding/onboardingStore'
 import {
   applyOutlinerIndentCssVars,
   loadAppSettings,
@@ -120,6 +136,10 @@ export function App() {
     tab: SettingsTab
   }>({ open: false, tab: 'profile' })
   const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [onboarding, setOnboarding] = useState<OnboardingState | null>(null)
+  const [replaySetupOpen, setReplaySetupOpen] = useState(false)
+  const [mobileChecklistOpen, setMobileChecklistOpen] = useState(false)
+  const initialLanguageRef = useRef(settings.language)
   const [activeRemId, setActiveRemId] = useState<string | null>(() => {
     const initial =
       typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : null
@@ -353,11 +373,340 @@ export function App() {
   )
 
   useEffect(() => {
-    void ensureWorkspaceSeed().then((defaultId) => {
+    let cancelled = false
+    async function bootstrapWorkspace() {
+      const [activeRemCount, reviewLogCount] = await Promise.all([
+        db.rems.filter((r) => r.deletedAt === null).count(),
+        db.reviewLogs.count(),
+      ])
+      if (cancelled) return
+
+      const initialOnboarding = resolveInitialOnboardingState({
+        activeRemCount,
+        reviewLogCount,
+      })
+
+      if (initialOnboarding.phase === 'setup' && activeRemCount === 0) {
+        setOnboarding(initialOnboarding)
+        setWorkspaceReady(true)
+        return
+      }
+
+      const defaultId = await ensureWorkspaceSeed({
+        locale: initialLanguageRef.current,
+      })
+      if (cancelled) return
       setActiveRemId((current) => current ?? defaultId)
+      setOnboarding(initialOnboarding)
       setWorkspaceReady(true)
-    })
+    }
+    void bootstrapWorkspace()
+    return () => {
+      cancelled = true
+    }
   }, [])
+
+  useEffect(() => {
+    if (onboarding) {
+      saveOnboardingState(onboarding)
+    }
+  }, [onboarding])
+
+  const markUsedPowerTool = useCallback(() => {
+    setOnboarding((prev) =>
+      prev && prev.phase !== 'completed' && !prev.signals.usedPowerTool
+        ? { ...prev, signals: { ...prev.signals, usedPowerTool: true } }
+        : prev,
+    )
+  }, [])
+
+  const openSearchPalette = useCallback(
+    (initialQuery = '') => {
+      markUsedPowerTool()
+      setSearchState({ open: true, initialQuery })
+    },
+    [markUsedPowerTool],
+  )
+
+  const checklistEvaluation = useMemo(() => {
+    if (!onboarding) {
+      return evaluateOnboardingChecklist({
+        state: createDefaultOnboardingState('completed'),
+        allRems: [],
+        allCards: [],
+        reviewLogs: [],
+        pomoLogs: [],
+        examPlans: [],
+        syncProviderId: null,
+      })
+    }
+    const effectiveState: OnboardingState =
+      searchState.open ||
+      view.kind === 'exam' ||
+      pomodoro.running ||
+      syncProviderId !== null
+        ? {
+            ...onboarding,
+            signals: { ...onboarding.signals, usedPowerTool: true },
+          }
+        : onboarding
+    return evaluateOnboardingChecklist({
+      state: effectiveState,
+      allRems,
+      allCards,
+      reviewLogs,
+      pomoLogs,
+      examPlans,
+      syncProviderId,
+    })
+  }, [
+    onboarding,
+    searchState.open,
+    view.kind,
+    pomodoro.running,
+    allRems,
+    allCards,
+    reviewLogs,
+    pomoLogs,
+    examPlans,
+    syncProviderId,
+  ])
+
+  async function handleCompleteOnboardingSetup(result: OnboardingWizardResult) {
+    if (result.path === 'replay') {
+      setReplaySetupOpen(false)
+      if (result.addStarterDoc) {
+        const seed = await seedOnboardingWorkspace({
+          locale: settings.language,
+          mode: 'starter',
+          forceNewDoc: true,
+        })
+        handleSelectRem(seed.docId)
+      } else if (view.kind !== 'editor') {
+        setView({ kind: 'editor' })
+      }
+      const [freshRems, freshCards, freshReviews] = await Promise.all([
+        db.rems.toArray(),
+        db.cards.toArray(),
+        db.reviewLogs.toArray(),
+      ])
+      setOnboarding((prev) => {
+        const existingBaseline = prev?.baseline
+        const hasBaseline =
+          existingBaseline &&
+          (existingBaseline.starterRemIds.length > 0 ||
+            existingBaseline.initialDocCount > 0 ||
+            existingBaseline.initialCardCount > 0)
+        const baseline = hasBaseline
+          ? existingBaseline
+          : buildOnboardingBaseline({
+              allRems: freshRems,
+              allCards: freshCards,
+              reviewLogs: freshReviews,
+            })
+        return {
+          version: 1,
+          phase: result.startSpotlight ? 'spotlight' : 'checklist',
+          setupCompleted: true,
+          spotlightCompleted: !result.startSpotlight,
+          checklistDismissed: false,
+          checklistCollapsed: false,
+          startPath: prev?.startPath ?? null,
+          baseline,
+          signals: prev?.signals ?? { usedPowerTool: false },
+        }
+      })
+      return
+    }
+
+    if (result.path === 'starter' || result.path === 'blank') {
+      const seed = await seedOnboardingWorkspace({
+        locale: settings.language,
+        mode: result.path,
+      })
+      handleSelectRem(seed.docId)
+      const [freshRems, freshCards, freshReviews] = await Promise.all([
+        db.rems.toArray(),
+        db.cards.toArray(),
+        db.reviewLogs.toArray(),
+      ])
+      const baseline = buildOnboardingBaseline({
+        allRems: freshRems,
+        allCards: freshCards,
+        reviewLogs: freshReviews,
+        starterRemIds: seed.remIds,
+        starterCardIds: seed.cardIds,
+      })
+      setOnboarding({
+        version: 1,
+        phase: 'spotlight',
+        setupCompleted: true,
+        spotlightCompleted: false,
+        checklistDismissed: false,
+        checklistCollapsed: false,
+        startPath: result.path,
+        baseline,
+        signals: { usedPowerTool: false },
+      })
+      return
+    }
+
+    // Import or Sync: never seed starter clutter; pick imported/synced doc if present
+    const [freshRems, freshCards, freshReviews] = await Promise.all([
+      db.rems.toArray(),
+      db.cards.toArray(),
+      db.reviewLogs.toArray(),
+    ])
+    const activeDocs = freshRems.filter(
+      (r) => r.deletedAt === null && r.type === 'document',
+    )
+    const targetDocId =
+      result.path === 'import' && result.importedDocId
+        ? result.importedDocId
+        : activeDocs[0]?.id ?? null
+    if (targetDocId) {
+      handleSelectRem(targetDocId)
+    } else {
+      const fallbackSeed = await seedOnboardingWorkspace({
+        locale: settings.language,
+        mode: 'blank',
+      })
+      handleSelectRem(fallbackSeed.docId)
+    }
+    const baseline = buildOnboardingBaseline({
+      allRems: freshRems,
+      allCards: freshCards,
+      reviewLogs: freshReviews,
+    })
+    setOnboarding({
+      version: 1,
+      phase: 'checklist',
+      setupCompleted: true,
+      spotlightCompleted: true,
+      checklistDismissed: false,
+      checklistCollapsed: true,
+      startPath: result.path,
+      baseline,
+      signals: {
+        usedPowerTool: result.path === 'sync',
+      },
+    })
+  }
+
+  async function handleSkipOnboardingSetup() {
+    if (replaySetupOpen) {
+      setReplaySetupOpen(false)
+      return
+    }
+    const activeCount = await db.rems
+      .filter((r) => r.deletedAt === null)
+      .count()
+    if (activeCount === 0) {
+      const seed = await seedOnboardingWorkspace({
+        locale: settings.language,
+        mode: 'starter',
+      })
+      handleSelectRem(seed.docId)
+    } else if (!activeRemId) {
+      const firstDoc = await db.rems
+        .filter((r) => r.deletedAt === null && r.type === 'document')
+        .first()
+      if (firstDoc) handleSelectRem(firstDoc.id)
+    }
+    setOnboarding({
+      ...createDefaultOnboardingState('completed'),
+      setupCompleted: true,
+      spotlightCompleted: true,
+      checklistDismissed: true,
+    })
+  }
+
+  function handleCompleteSpotlight() {
+    setOnboarding((prev) =>
+      prev
+        ? {
+            ...prev,
+            phase: prev.checklistDismissed ? 'completed' : 'checklist',
+            spotlightCompleted: true,
+          }
+        : prev,
+    )
+  }
+
+  function handleSkipSpotlight() {
+    setOnboarding((prev) =>
+      prev
+        ? {
+            ...prev,
+            phase: prev.checklistDismissed ? 'completed' : 'checklist',
+            spotlightCompleted: true,
+          }
+        : prev,
+    )
+  }
+
+  async function handleReplayTour() {
+    setMobileDrawerOpen(false)
+    setView({ kind: 'editor' })
+    if (!activeRemId) {
+      const firstDoc = allRems.find(
+        (r) => r.deletedAt === null && r.type === 'document',
+      )
+      if (firstDoc) handleSelectRem(firstDoc.id)
+    }
+    setOnboarding((prev) => {
+      const base = prev ?? createDefaultOnboardingState('spotlight')
+      const hasBaseline =
+        base.baseline.starterRemIds.length > 0 ||
+        base.baseline.initialDocCount > 0 ||
+        base.baseline.initialCardCount > 0
+      const baseline = hasBaseline
+        ? base.baseline
+        : buildOnboardingBaseline({
+            allRems,
+            allCards,
+            reviewLogs,
+          })
+      return {
+        ...base,
+        phase: 'spotlight',
+        setupCompleted: true,
+        spotlightCompleted: false,
+        checklistDismissed: false,
+        checklistCollapsed: false,
+        baseline,
+      }
+    })
+  }
+
+  function handleReplaySetup() {
+    setMobileDrawerOpen(false)
+    setReplaySetupOpen(true)
+  }
+
+  async function handleChecklistCreateNote() {
+    const doc = await createRem({
+      parentId: null,
+      type: 'document',
+      content: 'Untitled Document',
+    })
+    await createRem({
+      parentId: doc.id,
+      type: 'bullet',
+      content: '',
+    })
+    handleSelectRem(doc.id)
+  }
+
+  function handleChecklistFocusEditor() {
+    setView({ kind: 'editor' })
+    window.requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(
+        '.notion-tiptap .ProseMirror',
+      )
+      el?.focus()
+    })
+  }
 
   useEffect(() => {
     function handleHashChange() {
@@ -489,6 +838,7 @@ export function App() {
   }
 
   function handleOpenExam(tab: 'scheduler' | 'quiz' = 'scheduler') {
+    markUsedPowerTool()
     setView({ kind: 'exam', tab })
   }
 
@@ -549,7 +899,10 @@ export function App() {
     <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
       {sidebarOpen && !isStudyMode && (
-        <div className="hidden md:flex h-full shrink-0">
+        <div
+          data-onboarding="sidebar"
+          className="hidden md:flex h-full shrink-0"
+        >
           <Sidebar
             allRems={allRems}
             dueCount={dueCount}
@@ -597,7 +950,7 @@ export function App() {
               onOpenExam={() => handleOpenExam()}
               onOpenSearch={() => {
                 setMobileDrawerOpen(false)
-                setSearchState({ open: true, initialQuery: '' })
+                openSearchPalette('')
               }}
               onOpenSettings={() =>
                 setSettingsState({ open: true, tab: 'profile' })
@@ -654,6 +1007,7 @@ export function App() {
             <Button
               variant="ghost"
               size="icon"
+              data-onboarding="mobile-menu"
               className="md:hidden size-8"
               aria-label="Open menu"
               onClick={() => setMobileDrawerOpen(true)}
@@ -664,6 +1018,7 @@ export function App() {
             <Button
               variant="ghost"
               size="icon"
+              data-onboarding="sidebar-toggle"
               className="hidden md:inline-flex size-8"
               aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
               onClick={() => setSidebarOpen((prev) => !prev)}
@@ -676,7 +1031,10 @@ export function App() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div
+            data-onboarding="header-tools"
+            className="flex items-center gap-1.5 sm:gap-2"
+          >
             <SyncStatusPopover
               status={syncStatus}
               hasPendingChanges={hasPendingChanges}
@@ -707,7 +1065,7 @@ export function App() {
               className="h-8 gap-2 text-xs text-muted-foreground"
               aria-label={t(settings.language, 'nav.search')}
               title={`${t(settings.language, 'nav.search')} (Ctrl+K)`}
-              onClick={() => setSearchState({ open: true, initialQuery: '' })}
+              onClick={() => openSearchPalette('')}
             >
               <Search className="size-3.5" />
               <span className="hidden sm:inline">
@@ -740,6 +1098,34 @@ export function App() {
             </Button>
           </div>
         </header>
+
+        {!isStudyMode &&
+          onboarding?.phase === 'checklist' &&
+          !onboarding.checklistDismissed && (
+            <OnboardingChecklist
+              variant="mobile"
+              language={settings.language}
+              evaluation={checklistEvaluation}
+              collapsed={!mobileChecklistOpen}
+              onToggleCollapsed={() => setMobileChecklistOpen((v) => !v)}
+              onCollapse={() => setMobileChecklistOpen(false)}
+              onDismiss={() =>
+                setOnboarding((prev) =>
+                  prev
+                    ? { ...prev, phase: 'completed', checklistDismissed: true }
+                    : prev,
+                )
+              }
+              onReplayTour={() => void handleReplayTour()}
+              onFocusEditor={handleChecklistFocusEditor}
+              onStartStudy={() =>
+                handleOpenStudy(activeRemId, dueCount === 0, 'editor')
+              }
+              onCreateNote={() => void handleChecklistCreateNote()}
+              onOpenSearch={() => openSearchPalette('')}
+              onOpenExam={() => handleOpenExam('scheduler')}
+            />
+          )}
 
         {view.kind === 'study' ? (
           <ReviewView
@@ -875,13 +1261,14 @@ export function App() {
 
       <CommandPalette
         open={searchState.open}
-        onOpenChange={(nextOpen) =>
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) markUsedPowerTool()
           setSearchState((cur) =>
             nextOpen
               ? { ...cur, open: true }
               : { open: false, initialQuery: '' },
           )
-        }
+        }}
         allRems={allRems}
         allCards={allCards}
         initialQuery={searchState.initialQuery}
@@ -905,6 +1292,9 @@ export function App() {
         onStartTeachBack={
           aiConfigured ? () => handleOpenTeachBack() : undefined
         }
+        language={settings.language}
+        onReplayTour={() => void handleReplayTour()}
+        onReplaySetup={handleReplaySetup}
       />
 
       {settingsState.open && (
@@ -933,6 +1323,8 @@ export function App() {
           systemPrefersDark={systemPrefersDark}
           urlSafeMode={urlSafeMode}
           onExitUrlSafeMode={handleExitUrlSafeMode}
+          onReplayTour={() => void handleReplayTour()}
+          onReplaySetup={handleReplaySetup}
         />
       )}
 
@@ -989,6 +1381,76 @@ export function App() {
           </button>
         </div>
       )}
+
+      {!isStudyMode &&
+        onboarding?.phase === 'checklist' &&
+        !onboarding.checklistDismissed && (
+          <OnboardingChecklist
+            variant="desktop"
+            language={settings.language}
+            evaluation={checklistEvaluation}
+            collapsed={onboarding.checklistCollapsed}
+            hasToastAbove={Boolean(undoDeleteToast)}
+            onToggleCollapsed={() =>
+              setOnboarding((prev) =>
+                prev
+                  ? { ...prev, checklistCollapsed: !prev.checklistCollapsed }
+                  : prev,
+              )
+            }
+            onCollapse={() =>
+              setOnboarding((prev) =>
+                prev ? { ...prev, checklistCollapsed: true } : prev,
+              )
+            }
+            onDismiss={() =>
+              setOnboarding((prev) =>
+                prev
+                  ? { ...prev, phase: 'completed', checklistDismissed: true }
+                  : prev,
+              )
+            }
+            onReplayTour={() => void handleReplayTour()}
+            onFocusEditor={handleChecklistFocusEditor}
+            onStartStudy={() =>
+              handleOpenStudy(activeRemId, dueCount === 0, 'editor')
+            }
+            onCreateNote={() => void handleChecklistCreateNote()}
+            onOpenSearch={() =>
+              setSearchState({ open: true, initialQuery: '' })
+            }
+            onOpenExam={() => handleOpenExam('scheduler')}
+          />
+        )}
+
+      <OnboardingSpotlight
+        open={onboarding?.phase === 'spotlight' && !isStudyMode}
+        language={settings.language}
+        onEnsureSidebarOpen={() => setSidebarOpen(true)}
+        onComplete={handleCompleteSpotlight}
+        onSkip={handleSkipSpotlight}
+      />
+
+      <OnboardingWizard
+        open={
+          workspaceReady &&
+          (onboarding?.phase === 'setup' || replaySetupOpen)
+        }
+        isReplay={replaySetupOpen}
+        settings={settings}
+        onUpdateSettings={setSettings}
+        systemPrefersDark={systemPrefersDark}
+        syncing={syncing}
+        syncStatus={syncStatus}
+        hasPendingChanges={hasPendingChanges}
+        lastSyncedAt={lastSyncedAt}
+        syncError={syncError}
+        onClearSyncError={clearSyncError}
+        onRunSync={handleRunSync}
+        syncedNoteCount={syncStats.notes}
+        onComplete={handleCompleteOnboardingSetup}
+        onSkip={handleSkipOnboardingSetup}
+      />
     </div>
   )
 }

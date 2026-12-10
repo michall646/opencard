@@ -3,11 +3,13 @@ import {
   BarChart3,
   Brain,
   Cloud,
+  Compass,
   Database,
   Download,
   Globe,
   Keyboard,
   Palette,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -38,6 +40,7 @@ import {
   type ParsedAnkiImport,
 } from '@/lib/importWorkspace'
 import { LOCALE_OPTIONS } from '@/lib/i18n'
+import { getOnboardingCopy } from '@/lib/onboarding/onboardingI18n'
 import type { AppSettings, SupportedLocale } from '@/lib/settingsStore'
 import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
@@ -84,6 +87,8 @@ interface SettingsModalProps {
   systemPrefersDark?: boolean
   urlSafeMode?: boolean
   onExitUrlSafeMode?: () => void
+  onReplayTour?: () => void
+  onReplaySetup?: () => void
 }
 
 const ACCENT_COLORS = [
@@ -120,6 +125,8 @@ export function SettingsModal({
   systemPrefersDark = false,
   urlSafeMode = false,
   onExitUrlSafeMode,
+  onReplayTour,
+  onReplaySetup,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -201,7 +208,7 @@ export function SettingsModal({
       },
     )
     clearGitHubDeltaState()
-    const defaultId = await ensureWorkspaceSeed()
+    const defaultId = await ensureWorkspaceSeed({ locale: settings.language })
     setConfirmReset(false)
     onResetComplete(defaultId)
     onClose()
@@ -833,6 +840,57 @@ export function SettingsModal({
                     ))}
                   </div>
                 </div>
+
+                {(onReplayTour || onReplaySetup) && (() => {
+                  const onboardingCopy = getOnboardingCopy(settings.language)
+                  return (
+                    <div className="rounded-lg border bg-card/50 p-4 space-y-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          <Compass className="size-3.5" />
+                          <span>{onboardingCopy.replay.sectionTitle}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {onboardingCopy.replay.sectionDescription}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {onReplayTour && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="settings-replay-tour-btn"
+                            className="gap-1.5"
+                            onClick={() => {
+                              onClose()
+                              onReplayTour()
+                            }}
+                          >
+                            <Compass className="size-3.5" />
+                            <span>{onboardingCopy.replay.replayTourBtn}</span>
+                          </Button>
+                        )}
+                        {onReplaySetup && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="settings-replay-setup-btn"
+                            className="gap-1.5"
+                            onClick={() => {
+                              onClose()
+                              onReplaySetup()
+                            }}
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span>{onboardingCopy.replay.replaySetupBtn}</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
 
                 <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-2">
                   <div className="text-xs font-semibold text-destructive">

@@ -5,7 +5,9 @@ import {
   createInitialCardSchedule,
   previewCardRatings,
   scheduleCardReview,
+  simulatePresetSchedule,
 } from '@/lib/fsrsEngine'
+import { SCHEDULER_PRESETS } from '@/lib/settingsStore'
 import type { Card, ExamPlan, Rem } from '@/types/domain'
 
 function makeCard(overrides: Partial<Card> = {}): Card {
@@ -204,5 +206,22 @@ describe('fsrsEngine & studyQueue', () => {
       now,
     })
     expect(cramQueue.map((c) => c.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('simulates meaningful FSRS intervals and 30-day review density for scheduler presets', () => {
+    const byId = Object.fromEntries(
+      SCHEDULER_PRESETS.map((p) => [p.id, simulatePresetSchedule(p.patch, 30, 4)]),
+    )
+
+    expect(byId.balanced.intervals).toHaveLength(4)
+    expect(byId.light.intervals).toHaveLength(4)
+    expect(byId.high_recall.intervals).toHaveLength(4)
+    expect(byId.pure_fsrs.intervals).toHaveLength(4)
+
+    expect(byId.high_recall.reviewsInWindow).toBeGreaterThan(
+      byId.light.reviewsInWindow,
+    )
+    expect(byId.pure_fsrs.timelinePoints[0]?.isShortTerm).toBe(false)
+    expect(byId.balanced.timelinePoints[0]?.isShortTerm).toBe(true)
   })
 })
