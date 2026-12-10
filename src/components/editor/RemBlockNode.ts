@@ -18,6 +18,9 @@ export const NotionDoc = Node.create({
   content: 'remBlock+',
 })
 
+const REM_GROUP_CLASS =
+  'border-l border-border/50 hover:border-primary/40 transition-colors'
+
 export const RemGroupNode = Node.create({
   name: 'remGroup',
   content: 'remBlock+',
@@ -32,11 +35,37 @@ export const RemGroupNode = Node.create({
       'div',
       mergeAttributes(HTMLAttributes, {
         'data-rem-group': '',
-        class:
-          'border-l border-border/50 hover:border-primary/40 transition-colors',
+        class: REM_GROUP_CLASS,
       }),
       0,
     ]
+  },
+
+  addNodeView() {
+    return ({ HTMLAttributes }) => {
+      const dom = document.createElement('div')
+      const attrs = mergeAttributes(HTMLAttributes, {
+        'data-rem-group': '',
+        class: REM_GROUP_CLASS,
+      })
+      for (const [key, value] of Object.entries(attrs)) {
+        if (value != null) {
+          dom.setAttribute(key, String(value))
+        }
+      }
+
+      return {
+        dom,
+        contentDOM: dom,
+        ignoreMutation(mutation) {
+          // Ignore external attribute mutations on the wrapper div itself
+          // (e.g., browser extensions injecting `bis_skin_checked="1"`), which
+          // otherwise mark the remGroup structurally damaged and make
+          // ProseMirror tear down and recreate the entire indented subtree.
+          return mutation.type === 'attributes' && mutation.target === dom
+        },
+      }
+    }
   },
 })
 
