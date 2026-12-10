@@ -185,11 +185,11 @@ function SectionShell({
       id={id}
       className="rounded-2xl border bg-card/40 overflow-hidden scroll-mt-4"
     >
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/60 bg-card/40">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 py-3 border-b border-border/60 bg-card/40">
         <button
           type="button"
           onClick={onToggle}
-          className="flex items-center gap-2 text-left min-w-0 cursor-pointer"
+          className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
         >
           {open ? (
             <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
@@ -198,11 +198,11 @@ function SectionShell({
           )}
           <span className="text-muted-foreground shrink-0">{icon}</span>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold tracking-tight truncate">
+            <h2 className="text-sm font-semibold tracking-tight leading-snug">
               {title}
             </h2>
             {subtitle && (
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-[11px] text-muted-foreground leading-snug">
                 {subtitle}
               </p>
             )}
@@ -211,7 +211,7 @@ function SectionShell({
         {rightSlot && <div className="shrink-0">{rightSlot}</div>}
       </div>
 
-      {open && <div className="p-4 sm:p-5 space-y-5">{children}</div>}
+      {open && <div className="p-3.5 sm:p-5 space-y-5">{children}</div>}
     </section>
   )
 }
@@ -407,11 +407,11 @@ export function StatisticsTab({
 
       {/* Top Filter Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
           <div
             role="group"
             aria-label="Time range"
-            className="inline-flex rounded-lg border bg-card/40 p-0.5"
+            className="inline-flex rounded-lg border bg-card/40 p-0.5 max-w-full overflow-x-auto no-scrollbar"
           >
             {RANGE_OPTIONS.map((opt) => (
               <button
@@ -419,7 +419,7 @@ export function StatisticsTab({
                 type="button"
                 onClick={() => setRange(opt.value)}
                 className={cn(
-                  'px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer',
+                  'px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                   range === opt.value
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -434,7 +434,7 @@ export function StatisticsTab({
             aria-label="Scope filter"
             value={scopeRemId ?? ''}
             onChange={(e) => onScopeChange(e.target.value || null)}
-            className="h-8 max-w-[260px] rounded-lg border border-input bg-background px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 sm:h-8 w-full sm:w-auto sm:max-w-[260px] rounded-lg border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">All Decks ({stats.decks.length})</option>
             {scopeOptions.map((opt) => (
@@ -446,7 +446,7 @@ export function StatisticsTab({
         </div>
 
         {/* Quick Section Jump Pills */}
-        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 text-[11px]">
           {[
             { id: 'stats-summary', label: 'Summary' },
             { id: 'stats-heatmap', label: 'Heatmap' },
@@ -457,7 +457,7 @@ export function StatisticsTab({
             <a
               key={sec.id}
               href={`#${sec.id}`}
-              className="rounded-full border bg-card/40 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+              className="rounded-full border bg-card/40 px-2.5 py-1 whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
             >
               {sec.label}
             </a>
@@ -476,12 +476,12 @@ export function StatisticsTab({
       >
         {showStreaksAndGoals && (
           <div className="grid sm:grid-cols-3 gap-3">
-            <div className="rounded-xl border bg-background/60 p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground font-medium">
+            <div className="rounded-xl border bg-background/60 p-3.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground font-medium truncate">
                   Today&apos;s Cards
                 </span>
-                <span className="tabular-nums font-semibold">
+                <span className="tabular-nums font-semibold shrink-0">
                   {stats.summary.todayCards} / {dailyCardGoal}
                 </span>
               </div>
@@ -498,12 +498,12 @@ export function StatisticsTab({
               </div>
             </div>
 
-            <div className="rounded-xl border bg-background/60 p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground font-medium">
+            <div className="rounded-xl border bg-background/60 p-3.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground font-medium truncate">
                   Weekly Consistency
                 </span>
-                <span className="tabular-nums font-semibold">
+                <span className="tabular-nums font-semibold shrink-0">
                   {stats.summary.weeklyGoalProgress.daysStudiedThisWeek} /{' '}
                   {stats.summary.weeklyGoalProgress.weeklyDaysGoal} days
                 </span>
@@ -522,15 +522,15 @@ export function StatisticsTab({
               </div>
             </div>
 
-            <div className="rounded-xl border bg-background/60 p-3.5 flex items-center justify-between">
-              <div className="space-y-0.5">
+            <div className="rounded-xl border bg-background/60 p-3.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <div className="text-xs text-muted-foreground font-medium">
                   Current Streak
                 </div>
                 <div className="text-xl font-semibold tabular-nums flex items-center gap-1.5">
                   <Flame
                     className={cn(
-                      'size-4',
+                      'size-4 shrink-0',
                       stats.summary.currentStreakDays > 0
                         ? 'text-warning'
                         : 'text-muted-foreground/50',
@@ -542,52 +542,56 @@ export function StatisticsTab({
                   Best streak: {stats.summary.longestStreakDays}d
                 </div>
               </div>
-              <Award className="size-7 text-muted-foreground/30" />
+              <Award className="size-7 text-muted-foreground/30 shrink-0" />
             </div>
           </div>
         )}
 
         {/* Core KPI Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5 min-w-0">
             <div className="text-[11px] text-muted-foreground">Total Reviews</div>
             <div className="text-lg font-semibold tabular-nums">
               {stats.summary.totalReviews.toLocaleString()}
             </div>
-            <div className="text-[11px] text-muted-foreground tabular-nums">
+            <div className="text-[11px] text-muted-foreground tabular-nums truncate">
               {stats.summary.uniqueCardsStudied.toLocaleString()} unique cards
             </div>
           </div>
 
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5 min-w-0">
             <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-              <Clock className="size-3" />
-              <span>Study Time</span>
+              <Clock className="size-3 shrink-0" />
+              <span className="truncate">Study Time</span>
             </div>
             <div className="text-lg font-semibold tabular-nums">
               {formatMinutes(stats.summary.totalStudyMinutes)}
             </div>
-            <div className="text-[11px] text-muted-foreground tabular-nums">
+            <div className="text-[11px] text-muted-foreground tabular-nums truncate">
               {trackResponseTime
                 ? `Avg ${stats.summary.avgReviewSeconds.toFixed(1)}s · Med ${stats.summary.medianReviewSeconds.toFixed(1)}s`
                 : `Lifetime ${formatMinutes(stats.summary.lifetimeStudyMinutes)}`}
             </div>
           </div>
 
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5">
-            <div className="text-[11px] text-muted-foreground">Study Sessions</div>
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5 min-w-0">
+            <div className="text-[11px] text-muted-foreground truncate">
+              Study Sessions
+            </div>
             <div className="text-lg font-semibold tabular-nums">
               {trackSessionAnalytics ? stats.summary.totalSessions : '—'}
             </div>
-            <div className="text-[11px] text-muted-foreground tabular-nums">
+            <div className="text-[11px] text-muted-foreground tabular-nums truncate">
               {trackSessionAnalytics
                 ? `Avg ${stats.summary.avgSessionMinutes.toFixed(1)}m · ${stats.summary.avgCardsPerSession.toFixed(1)} cards`
                 : 'Session analytics hidden'}
             </div>
           </div>
 
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5">
-            <div className="text-[11px] text-muted-foreground">Personal Best</div>
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-0.5 min-w-0">
+            <div className="text-[11px] text-muted-foreground truncate">
+              Personal Best
+            </div>
             <div className="text-lg font-semibold tabular-nums">
               {stats.summary.personalBests.bestDayReviews.count} cards
             </div>
@@ -602,11 +606,11 @@ export function StatisticsTab({
         {/* Pomodoro & Exam Row */}
         {trackPomodoroAndExams && (
           <div className="grid sm:grid-cols-3 gap-3">
-            <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between">
-              <div className="space-y-0.5">
+            <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <Timer className="size-3" />
-                  <span>Pomodoro Focus</span>
+                  <Timer className="size-3 shrink-0" />
+                  <span className="truncate">Pomodoro Focus</span>
                 </div>
                 <div className="text-base font-semibold tabular-nums">
                   {stats.summary.totalPomodoroSessions} sessions ·{' '}
@@ -615,11 +619,11 @@ export function StatisticsTab({
               </div>
             </div>
 
-            <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between">
-              <div className="space-y-0.5">
+            <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <GraduationCap className="size-3" />
-                  <span>Practice Exams</span>
+                  <GraduationCap className="size-3 shrink-0" />
+                  <span className="truncate">Practice Exams</span>
                 </div>
                 <div className="text-base font-semibold tabular-nums">
                   {stats.summary.totalExamsCompleted} completed
@@ -631,8 +635,8 @@ export function StatisticsTab({
             </div>
 
             {trackSessionAnalytics && (
-              <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between">
-                <div className="space-y-0.5">
+              <div className="rounded-xl border bg-background/50 p-3.5 flex items-center justify-between min-w-0">
+                <div className="space-y-0.5 min-w-0">
                   <div className="text-[11px] text-muted-foreground">
                     Longest Session
                   </div>
@@ -700,7 +704,7 @@ export function StatisticsTab({
             return (
               <div
                 key={metric.label}
-                className="rounded-xl border bg-background/50 p-3 space-y-0.5"
+                className="rounded-xl border bg-background/50 p-3 space-y-0.5 min-w-0"
               >
                 <div className="text-[11px] text-muted-foreground truncate">
                   {metric.label}
@@ -708,7 +712,7 @@ export function StatisticsTab({
                 <div className="text-lg font-semibold tabular-nums">
                   {metric.value !== null ? `${metric.value.toFixed(1)}%` : '—'}
                 </div>
-                <div className={cn('text-[10px] tabular-nums', delta.tone)}>
+                <div className={cn('text-[10px] tabular-nums truncate', delta.tone)}>
                   {delta.text}
                 </div>
               </div>
@@ -717,7 +721,7 @@ export function StatisticsTab({
         </div>
 
         {/* Longitudinal Trends Chart */}
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 className="text-xs font-semibold flex items-center gap-1.5">
@@ -734,7 +738,7 @@ export function StatisticsTab({
                 type="button"
                 onClick={() => setTrendMode('retention')}
                 className={cn(
-                  'px-2 py-0.5 rounded cursor-pointer',
+                  'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                   trendMode === 'retention'
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -746,7 +750,7 @@ export function StatisticsTab({
                 type="button"
                 onClick={() => setTrendMode('volume')}
                 className={cn(
-                  'px-2 py-0.5 rounded cursor-pointer',
+                  'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                   trendMode === 'volume'
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -762,11 +766,11 @@ export function StatisticsTab({
           ) : trendMode === 'retention' ? (
             <ChartContainer
               config={RETENTION_CHART_CONFIG}
-              className="h-[230px] w-full aspect-auto"
+              className="h-[230px] w-full aspect-auto min-w-0"
             >
               <ComposedChart
                 data={stats.retention.longitudinalTrends}
-                margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                margin={{ top: 8, right: 8, left: -10, bottom: 0 }}
               >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
                 <XAxis
@@ -777,6 +781,7 @@ export function StatisticsTab({
                 />
                 <YAxis
                   domain={[0, 100]}
+                  width={40}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(v) => `${v}%`}
@@ -810,11 +815,11 @@ export function StatisticsTab({
           ) : (
             <ChartContainer
               config={VOLUME_CHART_CONFIG}
-              className="h-[230px] w-full aspect-auto"
+              className="h-[230px] w-full aspect-auto min-w-0"
             >
               <ComposedChart
                 data={stats.retention.longitudinalTrends}
-                margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                margin={{ top: 8, right: 4, left: -10, bottom: 0 }}
               >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
                 <XAxis
@@ -823,10 +828,11 @@ export function StatisticsTab({
                   axisLine={false}
                   minTickGap={24}
                 />
-                <YAxis yAxisId="left" tickLine={false} axisLine={false} />
+                <YAxis yAxisId="left" width={36} tickLine={false} axisLine={false} />
                 <YAxis
                   yAxisId="right"
                   orientation="right"
+                  width={36}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(v) => `${v}m`}
@@ -854,8 +860,8 @@ export function StatisticsTab({
 
         {/* Rating Breakdown Overall + By Card State */}
         <div className="grid lg:grid-cols-2 gap-4">
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
               <span className="font-semibold">Rating Distribution</span>
               <span className="text-muted-foreground tabular-nums">
                 {stats.retention.ratingBreakdownOverall.total} ratings
@@ -866,15 +872,15 @@ export function StatisticsTab({
             ) : (
               <ChartContainer
                 config={RATING_CHART_CONFIG}
-                className="h-[190px] w-full aspect-auto"
+                className="h-[190px] w-full aspect-auto min-w-0"
               >
                 <BarChart
                   data={ratingPieBarData}
-                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                  margin={{ top: 8, right: 8, left: -14, bottom: 0 }}
                 >
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                  <YAxis tickLine={false} axisLine={false} />
+                  <YAxis width={36} tickLine={false} axisLine={false} />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <Bar dataKey="count" name="Reviews" radius={[4, 4, 0, 0]}>
                     {ratingPieBarData.map((entry) => (
@@ -886,8 +892,8 @@ export function StatisticsTab({
             )}
           </div>
 
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
               <span className="font-semibold">Ratings by Card State (%)</span>
               <span className="text-muted-foreground">Forgot / Hard / Good / Easy</span>
             </div>
@@ -896,12 +902,12 @@ export function StatisticsTab({
             ) : (
               <ChartContainer
                 config={RATING_CHART_CONFIG}
-                className="h-[190px] w-full aspect-auto"
+                className="h-[190px] w-full aspect-auto min-w-0"
               >
                 <BarChart
                   data={stats.retention.ratingBreakdownByState}
                   layout="vertical"
-                  margin={{ top: 4, right: 8, left: 4, bottom: 0 }}
+                  margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
                 >
                   <CartesianGrid horizontal={false} strokeDasharray="3 3" />
                   <XAxis
@@ -914,7 +920,7 @@ export function StatisticsTab({
                   <YAxis
                     type="category"
                     dataKey="label"
-                    width={72}
+                    width={64}
                     tickLine={false}
                     axisLine={false}
                   />
@@ -1021,15 +1027,15 @@ export function StatisticsTab({
           <div className="space-y-5">
             {/* Session Fatigue + Time of Day */}
             <div className="grid lg:grid-cols-2 gap-4">
-              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold">Session Fatigue Curve</span>
                   <div className="inline-flex rounded-md border bg-background p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setFatigueMode('minutes')}
                       className={cn(
-                        'px-2 py-0.5 rounded cursor-pointer',
+                        'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                         fatigueMode === 'minutes'
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground',
@@ -1041,7 +1047,7 @@ export function StatisticsTab({
                       type="button"
                       onClick={() => setFatigueMode('position')}
                       className={cn(
-                        'px-2 py-0.5 rounded cursor-pointer',
+                        'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                         fatigueMode === 'position'
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground',
@@ -1057,7 +1063,7 @@ export function StatisticsTab({
                 ) : (
                   <ChartContainer
                     config={FATIGUE_CHART_CONFIG}
-                    className="h-[200px] w-full aspect-auto"
+                    className="h-[200px] w-full aspect-auto min-w-0"
                   >
                     <ComposedChart
                       data={
@@ -1065,14 +1071,15 @@ export function StatisticsTab({
                           ? stats.tendencies.sessionFatigueByMinutes
                           : stats.tendencies.sessionFatigueByPosition
                       }
-                      margin={{ top: 8, right: 8, left: -14, bottom: 0 }}
+                      margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
                     >
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                      <YAxis yAxisId="left" tickLine={false} axisLine={false} />
+                      <YAxis yAxisId="left" width={36} tickLine={false} axisLine={false} />
                       <YAxis
                         yAxisId="right"
                         orientation="right"
+                        width={38}
                         domain={[0, 100]}
                         tickLine={false}
                         axisLine={false}
@@ -1100,15 +1107,15 @@ export function StatisticsTab({
                 )}
               </div>
 
-              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold">Time of Day Performance</span>
                   <div className="inline-flex rounded-md border bg-background p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setTimeMode('blocks')}
                       className={cn(
-                        'px-2 py-0.5 rounded cursor-pointer',
+                        'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                         timeMode === 'blocks'
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground',
@@ -1120,7 +1127,7 @@ export function StatisticsTab({
                       type="button"
                       onClick={() => setTimeMode('hourly')}
                       className={cn(
-                        'px-2 py-0.5 rounded cursor-pointer',
+                        'px-2 py-1 sm:py-0.5 rounded cursor-pointer',
                         timeMode === 'hourly'
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground',
@@ -1136,7 +1143,7 @@ export function StatisticsTab({
                 ) : (
                   <ChartContainer
                     config={TIME_CHART_CONFIG}
-                    className="h-[200px] w-full aspect-auto"
+                    className="h-[200px] w-full aspect-auto min-w-0"
                   >
                     <ComposedChart
                       data={(timeMode === 'blocks'
@@ -1147,7 +1154,7 @@ export function StatisticsTab({
                         count: item.count,
                         retentionPercent: item.retentionPercent,
                       }))}
-                      margin={{ top: 8, right: 8, left: -14, bottom: 0 }}
+                      margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
                     >
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis
@@ -1156,10 +1163,11 @@ export function StatisticsTab({
                         axisLine={false}
                         interval={timeMode === 'hourly' ? 3 : 0}
                       />
-                      <YAxis yAxisId="left" tickLine={false} axisLine={false} />
+                      <YAxis yAxisId="left" width={36} tickLine={false} axisLine={false} />
                       <YAxis
                         yAxisId="right"
                         orientation="right"
+                        width={38}
                         domain={[0, 100]}
                         tickLine={false}
                         axisLine={false}
@@ -1190,7 +1198,7 @@ export function StatisticsTab({
 
             {/* Weekday + Speed vs Accuracy + Session Length */}
             <div className="grid lg:grid-cols-3 gap-4">
-              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
+              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
                 <span className="text-xs font-semibold block">
                   Day of Week Tendencies
                 </span>
@@ -1199,15 +1207,15 @@ export function StatisticsTab({
                 ) : (
                   <ChartContainer
                     config={TIME_CHART_CONFIG}
-                    className="h-[190px] w-full aspect-auto"
+                    className="h-[190px] w-full aspect-auto min-w-0"
                   >
                     <ComposedChart
                       data={stats.tendencies.weekdayTendencies}
-                      margin={{ top: 8, right: 4, left: -16, bottom: 0 }}
+                      margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
                     >
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="shortLabel" tickLine={false} axisLine={false} />
-                      <YAxis yAxisId="left" tickLine={false} axisLine={false} />
+                      <YAxis yAxisId="left" width={36} tickLine={false} axisLine={false} />
                       <YAxis
                         yAxisId="right"
                         orientation="right"
@@ -1237,7 +1245,7 @@ export function StatisticsTab({
                 )}
               </div>
 
-              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
+              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
                 <span className="text-xs font-semibold block">
                   Speed vs Accuracy
                 </span>
@@ -1248,16 +1256,17 @@ export function StatisticsTab({
                 ) : (
                   <ChartContainer
                     config={SPEED_ACCURACY_CONFIG}
-                    className="h-[190px] w-full aspect-auto"
+                    className="h-[190px] w-full aspect-auto min-w-0"
                   >
                     <BarChart
                       data={stats.tendencies.speedVsAccuracy}
-                      margin={{ top: 8, right: 4, left: -16, bottom: 0 }}
+                      margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
                     >
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="label" tickLine={false} axisLine={false} />
                       <YAxis
                         domain={[0, 100]}
+                        width={40}
                         tickLine={false}
                         axisLine={false}
                         tickFormatter={(v) => `${v}%`}
@@ -1279,7 +1288,7 @@ export function StatisticsTab({
                 )}
               </div>
 
-              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
+              <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
                 <span className="text-xs font-semibold block">
                   Session Length Distribution
                 </span>
@@ -1288,15 +1297,15 @@ export function StatisticsTab({
                 ) : (
                   <ChartContainer
                     config={SESSION_LENGTH_CONFIG}
-                    className="h-[190px] w-full aspect-auto"
+                    className="h-[190px] w-full aspect-auto min-w-0"
                   >
                     <ComposedChart
                       data={stats.tendencies.sessionLengthDistribution}
-                      margin={{ top: 8, right: 4, left: -16, bottom: 0 }}
+                      margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
                     >
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                      <YAxis yAxisId="left" tickLine={false} axisLine={false} />
+                      <YAxis yAxisId="left" width={36} tickLine={false} axisLine={false} />
                       <YAxis
                         yAxisId="right"
                         orientation="right"
@@ -1341,8 +1350,8 @@ export function StatisticsTab({
         onToggle={() => toggleSection('distributions')}
       >
         {/* 30-Day Forecast */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
+        <div className="space-y-2.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold flex items-center gap-1.5">
               <BarChart3 className="size-3.5 text-muted-foreground" />
               <span>30-Day Future Due Forecast</span>
@@ -1361,11 +1370,11 @@ export function StatisticsTab({
           ) : (
             <ChartContainer
               config={FORECAST_CHART_CONFIG}
-              className="h-[220px] w-full aspect-auto"
+              className="h-[220px] w-full aspect-auto min-w-0"
             >
               <BarChart
                 data={stats.distributions.futureDueForecast}
-                margin={{ top: 8, right: 8, left: -14, bottom: 0 }}
+                margin={{ top: 8, right: 4, left: -12, bottom: 0 }}
               >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
                 <XAxis
@@ -1374,7 +1383,7 @@ export function StatisticsTab({
                   axisLine={false}
                   minTickGap={20}
                 />
-                <YAxis tickLine={false} axisLine={false} />
+                <YAxis width={36} tickLine={false} axisLine={false} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
                 <Bar
@@ -1395,22 +1404,22 @@ export function StatisticsTab({
 
         {/* Card States + Type & Direction */}
         <div className="grid lg:grid-cols-2 gap-4">
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0">
             <span className="text-xs font-semibold block">Card States</span>
             {allCards.length === 0 ? (
               <EmptyChartBox message="No cards in scope." />
             ) : (
               <ChartContainer
                 config={DIST_BAR_CONFIG}
-                className="h-[190px] w-full aspect-auto"
+                className="h-[190px] w-full aspect-auto min-w-0"
               >
                 <BarChart
                   data={stats.distributions.stateDistribution}
-                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                  margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
                 >
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                  <YAxis tickLine={false} axisLine={false} />
+                  <YAxis width={36} tickLine={false} axisLine={false} />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <Bar dataKey="count" name="Reviews" radius={[4, 4, 0, 0]}>
                     {stats.distributions.stateDistribution.map((item) => (
@@ -1425,7 +1434,7 @@ export function StatisticsTab({
             )}
           </div>
 
-          <div className="rounded-xl border bg-background/50 p-3.5 space-y-3">
+          <div className="rounded-xl border bg-background/50 p-3.5 space-y-3 min-w-0">
             <span className="text-xs font-semibold block">
               Card Types & Directions
             </span>
@@ -1440,9 +1449,9 @@ export function StatisticsTab({
                   <div className="space-y-1.5">
                     {stats.distributions.cardTypeDistribution.map((item) => (
                       <div key={item.type} className="space-y-1 text-xs">
-                        <div className="flex justify-between tabular-nums">
-                          <span>{item.label}</span>
-                          <span className="text-muted-foreground">
+                        <div className="flex justify-between gap-2 tabular-nums">
+                          <span className="truncate">{item.label}</span>
+                          <span className="text-muted-foreground shrink-0">
                             {item.count} ({item.percent}%)
                           </span>
                         </div>
@@ -1464,9 +1473,9 @@ export function StatisticsTab({
                   <div className="space-y-1.5">
                     {stats.distributions.directionDistribution.map((item) => (
                       <div key={item.direction} className="space-y-1 text-xs">
-                        <div className="flex justify-between tabular-nums">
-                          <span>{item.label}</span>
-                          <span className="text-muted-foreground">
+                        <div className="flex justify-between gap-2 tabular-nums">
+                          <span className="truncate">{item.label}</span>
+                          <span className="text-muted-foreground shrink-0">
                             {item.count} ({item.percent}%)
                           </span>
                         </div>
@@ -1506,7 +1515,7 @@ export function StatisticsTab({
           ].map((dist) => (
             <div
               key={dist.title}
-              className="rounded-xl border bg-background/50 p-3.5 space-y-2.5"
+              className="rounded-xl border bg-background/50 p-3.5 space-y-2.5 min-w-0"
             >
               <span className="text-xs font-semibold block">{dist.title}</span>
               {allCards.length === 0 ? (
@@ -1514,15 +1523,15 @@ export function StatisticsTab({
               ) : (
                 <ChartContainer
                   config={DIST_BAR_CONFIG}
-                  className="h-[180px] w-full aspect-auto"
+                  className="h-[180px] w-full aspect-auto min-w-0"
                 >
                   <BarChart
                     data={dist.data}
-                    margin={{ top: 8, right: 4, left: -18, bottom: 0 }}
+                    margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
                   >
                     <CartesianGrid vertical={false} strokeDasharray="3 3" />
                     <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} />
+                    <YAxis width={36} tickLine={false} axisLine={false} />
                     <ChartTooltip content={<ChartTooltipContent />} />
                     <Bar dataKey="count" fill={dist.color} radius={[4, 4, 0, 0]} />
                   </BarChart>

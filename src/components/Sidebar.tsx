@@ -7,6 +7,8 @@ import {
   FolderPlus,
   GraduationCap,
   Layers,
+  Moon,
+  MoreHorizontal,
   Palette,
   PauseCircle,
   Pencil,
@@ -15,7 +17,9 @@ import {
   Plus,
   Search,
   Settings,
+  Sun,
   Trash2,
+  X,
 } from 'lucide-react'
 import { FloatingPortal } from '@/components/FloatingPortal'
 import { RemAppearancePicker } from '@/components/RemAppearancePicker'
@@ -54,6 +58,8 @@ interface SidebarProps {
   activeRemId: string | null
   activeMode: 'editor' | 'flashcards' | 'study' | 'exam'
   settings: AppSettings
+  isDark?: boolean
+  onToggleTheme?: () => void
   onSelectRem: (id: string) => void
   onDeletedActiveRem: (deletedSubtreeIds: Set<string>) => void
   onDeletedRem: (deleted: {
@@ -89,6 +95,8 @@ export function Sidebar({
   activeRemId,
   activeMode,
   settings,
+  isDark = false,
+  onToggleTheme,
   onSelectRem,
   onDeletedActiveRem,
   onDeletedRem,
@@ -106,6 +114,7 @@ export function Sidebar({
   const [newTitle, setNewTitle] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [mobileActionsId, setMobileActionsId] = useState<string | null>(null)
   const [draggedId, setDraggedId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{
     id: string | '__root__'
@@ -324,14 +333,14 @@ export function Sidebar({
                   setDropTarget(null)
                 }}
                 className={cn(
-                  'group flex items-center gap-1 rounded-md px-2 py-1.5 text-sm cursor-pointer transition-colors',
+                  'group flex items-center gap-1 rounded-md px-3 sm:px-2 py-2.5 sm:py-1.5 text-sm cursor-pointer transition-colors',
                   isActive
                     ? 'bg-accent text-accent-foreground font-medium'
                     : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   isBeingDragged && 'opacity-40',
                   isDropInside && 'ring-1 ring-primary bg-primary/10',
                 )}
-                style={{ paddingLeft: `${depth * 12 + 8}px` }}
+                style={{ paddingLeft: `${depth * 12 + 12}px` }}
                 onClick={() => {
                   onSelectRem(item.id)
                   onCloseMobile?.()
@@ -362,7 +371,7 @@ export function Sidebar({
                       e.stopPropagation()
                       void toggleRemCollapsed(item.id)
                     }}
-                    className="p-0.5 -ml-0.5 rounded hover:bg-background/80 shrink-0"
+                    className="p-1.5 -ml-1 sm:p-0.5 sm:-ml-0.5 rounded hover:bg-background/80 shrink-0"
                   >
                     {item.collapsed ? (
                       <ChevronRight className="size-3.5" />
@@ -400,7 +409,7 @@ export function Sidebar({
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') setRenamingId(null)
                       }}
-                      className="w-full rounded border bg-background px-1.5 py-0.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full rounded border bg-background px-1.5 py-0.5 text-base sm:text-xs outline-none focus:ring-1 focus:ring-ring"
                     />
                   </form>
                 ) : (
@@ -423,7 +432,7 @@ export function Sidebar({
                 )}
 
                 <div
-                  className="flex sm:opacity-0 sm:group-hover:opacity-100 items-center gap-0.5 transition-opacity"
+                  className="hidden sm:flex sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 items-center gap-0.5 transition-opacity"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {isFolder && (
@@ -517,9 +526,153 @@ export function Sidebar({
                     <Trash2 className="size-3" />
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  aria-label={`Actions for ${item.content || 'item'}`}
+                  aria-expanded={mobileActionsId === item.id}
+                  className={cn(
+                    'sm:hidden size-8 -mr-1 inline-flex items-center justify-center rounded-md text-muted-foreground/70 hover:text-foreground shrink-0',
+                    mobileActionsId === item.id &&
+                      'bg-background/80 text-foreground',
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMobileActionsId((cur) => (cur === item.id ? null : item.id))
+                  }}
+                >
+                  <MoreHorizontal className="size-4" />
+                </button>
               </div>
               {isDropAfter && (
                 <div className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full bg-primary pointer-events-none z-10" />
+              )}
+
+              {mobileActionsId === item.id && (
+                <div
+                  className="sm:hidden mx-2 mt-1 mb-1.5 flex flex-wrap items-center gap-1 rounded-lg border border-border/60 bg-background/70 p-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {isFolder && (
+                    <>
+                      <button
+                        type="button"
+                        title="New subfolder"
+                        aria-label="New subfolder"
+                        className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                        onClick={() => {
+                          if (item.collapsed) {
+                            void toggleRemCollapsed(item.id)
+                          }
+                          setCreatingInParent({
+                            parentId: item.id,
+                            type: 'folder',
+                          })
+                          setNewTitle('')
+                          setMobileActionsId(null)
+                        }}
+                      >
+                        <FolderPlus className="size-3.5" />
+                        <span>Folder</span>
+                      </button>
+                      <button
+                        type="button"
+                        title="New document in folder"
+                        aria-label="New document in folder"
+                        className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                        onClick={() => {
+                          if (item.collapsed) {
+                            void toggleRemCollapsed(item.id)
+                          }
+                          setCreatingInParent({
+                            parentId: item.id,
+                            type: 'document',
+                          })
+                          setNewTitle('')
+                          setMobileActionsId(null)
+                        }}
+                      >
+                        <Plus className="size-3.5" />
+                        <span>Doc</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    title="Rename"
+                    aria-label="Rename"
+                    className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                    onClick={() => {
+                      setRenamingId(item.id)
+                      setRenameDraft(item.content)
+                      setMobileActionsId(null)
+                    }}
+                  >
+                    <Pencil className="size-3.5" />
+                    <span>Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={isFolder ? 'Change folder color' : 'Change icon & color'}
+                    aria-label={
+                      isFolder
+                        ? `Change color for ${item.content || 'folder'}`
+                        : `Change icon and color for ${item.content || 'document'}`
+                    }
+                    className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                    onClick={(e) => {
+                      const el = e.currentTarget
+                      setAppearanceTarget((cur) =>
+                        cur?.remId === item.id
+                          ? null
+                          : { remId: item.id, anchorEl: el },
+                      )
+                    }}
+                  >
+                    <Palette className="size-3.5" />
+                    <span>Icon</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={item.isPinned ? 'Unpin' : 'Pin'}
+                    aria-label={item.isPinned ? 'Unpin' : 'Pin'}
+                    className={cn(
+                      'h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium hover:bg-accent',
+                      item.isPinned
+                        ? 'text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                    onClick={() => {
+                      void toggleRemPinned(item.id)
+                      setMobileActionsId(null)
+                    }}
+                  >
+                    <Pin className="size-3.5" />
+                    <span>{item.isPinned ? 'Unpin' : 'Pin'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete"
+                    aria-label="Delete"
+                    className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-destructive/90 hover:bg-destructive/10 hover:text-destructive"
+                    onClick={async () => {
+                      const subtree = new Set(collectSubtreeIds(allRems, item.id))
+                      setMobileActionsId(null)
+                      await softDeleteRem(item.id)
+                      if (activeRemId && subtree.has(activeRemId)) {
+                        onDeletedActiveRem(subtree)
+                      }
+                      onDeletedRem({
+                        id: item.id,
+                        title: item.content || 'Untitled',
+                        type: isFolder ? 'folder' : 'document',
+                      })
+                    }}
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
               )}
 
               {creatingInParent?.parentId === item.id && (
@@ -538,7 +691,7 @@ export function Sidebar({
                         ? 'Folder name...'
                         : 'Document title...'
                     }
-                    className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+                    className="w-full rounded border bg-background px-2 py-1 text-base sm:text-xs outline-none focus:ring-1 focus:ring-ring"
                   />
                 </form>
               )}
@@ -552,21 +705,35 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside className="flex h-full w-full md:w-64 flex-col md:border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="flex items-center gap-2 font-semibold text-sm tracking-tight">
           <Layers className="size-4" />
           <span>openCard</span>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          title="Search (Ctrl+K)"
-          onClick={onOpenSearch}
-        >
-          <Search className="size-3.5" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9 sm:size-7"
+            title="Search (Ctrl+K)"
+            aria-label="Search"
+            onClick={onOpenSearch}
+          >
+            <Search className="size-4 sm:size-3.5" />
+          </Button>
+          {onCloseMobile && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden size-9"
+              aria-label="Close sidebar"
+              onClick={onCloseMobile}
+            >
+              <X className="size-4" />
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="p-2 space-y-1 border-b">
@@ -577,7 +744,7 @@ export function Sidebar({
             onCloseMobile?.()
           }}
           className={cn(
-            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors cursor-pointer',
+            'flex w-full items-center justify-between rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm transition-colors cursor-pointer',
             activeMode === 'flashcards' || activeMode === 'study'
               ? 'bg-accent text-accent-foreground font-medium'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -601,7 +768,7 @@ export function Sidebar({
             onCloseMobile?.()
           }}
           className={cn(
-            'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors cursor-pointer',
+            'flex w-full items-center justify-between rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm transition-colors cursor-pointer',
             activeMode === 'exam'
               ? 'bg-accent text-accent-foreground font-medium'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -621,7 +788,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => void handleOpenDailyNote()}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="flex w-full items-center gap-2 rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
         >
           <CalendarDays className="size-4" />
           <span>{t(settings.language, 'nav.todaysNote')}</span>
@@ -645,7 +812,7 @@ export function Sidebar({
                     onCloseMobile?.()
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors text-left',
+                    'flex w-full items-center gap-2 rounded-md px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-sm transition-colors text-left',
                     item.id === activeRemId
                       ? 'bg-accent text-accent-foreground font-medium'
                       : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
@@ -679,24 +846,26 @@ export function Sidebar({
               <button
                 type="button"
                 title="New folder"
-                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                aria-label="New folder"
+                className="size-8 sm:size-auto sm:p-1 inline-flex items-center justify-center rounded hover:bg-accent text-muted-foreground hover:text-foreground"
                 onClick={() => {
                   setCreatingInParent({ parentId: null, type: 'folder' })
                   setNewTitle('')
                 }}
               >
-                <FolderPlus className="size-3.5" />
+                <FolderPlus className="size-4 sm:size-3.5" />
               </button>
               <button
                 type="button"
                 title="New document"
-                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                aria-label="New document"
+                className="size-8 sm:size-auto sm:p-1 inline-flex items-center justify-center rounded hover:bg-accent text-muted-foreground hover:text-foreground"
                 onClick={() => {
                   setCreatingInParent({ parentId: null, type: 'document' })
                   setNewTitle('')
                 }}
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-4 sm:size-3.5" />
               </button>
             </div>
           </div>
@@ -713,7 +882,7 @@ export function Sidebar({
                     ? 'Folder name...'
                     : 'Document title...'
                 }
-                className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+                className="w-full rounded border bg-background px-2 py-1 text-base sm:text-xs outline-none focus:ring-1 focus:ring-ring"
               />
             </form>
           )}
@@ -770,10 +939,10 @@ export function Sidebar({
             onOpenTrash()
             onCloseMobile?.()
           }}
-          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+          className="flex w-full items-center justify-between rounded-md px-3 sm:px-2 py-2.5 sm:py-1.5 text-sm sm:text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-4 sm:size-3.5" />
             <span>Trash</span>
           </span>
           {trashedCount > 0 && (
@@ -783,36 +952,50 @@ export function Sidebar({
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenSettings()
-            onCloseMobile?.()
-          }}
-          className="flex items-center gap-2 min-w-0 flex-1 rounded-md px-2 py-1.5 text-left hover:bg-accent transition-colors cursor-pointer"
-        >
-          <div
-            style={{
-              backgroundColor: settings.profile.accentColor,
-              color: getAvatarForeground(settings.profile.accentColor),
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSettings()
+              onCloseMobile?.()
             }}
-            className="size-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0"
+            className="flex flex-1 items-center gap-2 min-w-0 rounded-md px-3 sm:px-2 py-2 sm:py-1.5 text-left hover:bg-accent transition-colors cursor-pointer"
           >
-            {(settings.profile.displayName || 'S')
-              .trim()
-              .slice(0, 2)
-              .toUpperCase()}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium truncate">
-              {settings.profile.displayName || 'Student'}
+            <div
+              style={{
+                backgroundColor: settings.profile.accentColor,
+                color: getAvatarForeground(settings.profile.accentColor),
+              }}
+              className="size-7 sm:size-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0"
+            >
+              {(settings.profile.displayName || 'S')
+                .trim()
+                .slice(0, 2)
+                .toUpperCase()}
             </div>
-            <div className="text-[11px] text-muted-foreground truncate">
-              {t(settings.language, 'nav.settings')}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-medium truncate">
+                {settings.profile.displayName || 'Student'}
+              </div>
+              <div className="text-[11px] text-muted-foreground truncate">
+                {t(settings.language, 'nav.settings')}
+              </div>
             </div>
-          </div>
-          <Settings className="size-3.5 text-muted-foreground shrink-0" />
-        </button>
+            <Settings className="size-4 sm:size-3.5 text-muted-foreground shrink-0" />
+          </button>
+
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Toggle theme"
+              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="md:hidden size-10 shrink-0 rounded-lg border border-border/60 bg-background/50 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+            >
+              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+          )}
+        </div>
       </div>
 
       {appearanceTarget && appearanceRem && (

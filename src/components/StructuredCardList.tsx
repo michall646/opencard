@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { Check } from 'lucide-react'
 import { FormattedText } from '@/components/FormattedText'
 import { stripBlockPrefix } from '@/lib/markdownParser'
@@ -35,7 +35,9 @@ function IndentGuides({ depth, offsetRem = 0.2 }: { depth: number; offsetRem?: n
           key={i}
           aria-hidden="true"
           data-indent-guide={i + 1}
-          style={{ left: `${i * 1.25 + offsetRem}rem` }}
+          style={{
+            left: `calc(${i} * var(--structured-indent-step, 1.25rem) + ${offsetRem}rem)`,
+          }}
           className="pointer-events-none absolute top-0 bottom-0 w-px bg-border/75"
         />
       ))}
@@ -187,12 +189,18 @@ export function StructuredCardList({
                 return (
                   <div
                     key={row.remId}
+                    data-structured-sub-depth={subDepth}
                     className="relative flex items-start gap-2.5 text-[0.94em] text-foreground/85"
-                    style={{ paddingLeft: `${subDepth * 1.25 + 1.5}rem` }}
+                    style={
+                      {
+                        '--structured-sub-depth': String(subDepth),
+                        paddingLeft: `${subDepth * 1.25 + 1.5}rem`,
+                      } as CSSProperties
+                    }
                   >
                     <IndentGuides depth={subDepth} offsetRem={0.625} />
                     <GeometricBullet depth={subDepth} dotClass={topBulletDotClass} />
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 break-words">
                       <FormattedText
                         text={stripBlockPrefix(row.text)}
                         interactive={false}
@@ -282,8 +290,14 @@ export function StructuredCardList({
               <li
                 key={item.remId}
                 data-hidden-item={item.remId}
+                data-structured-depth={item.depth}
                 className="relative flex items-center gap-2.5 select-none"
-                style={{ paddingLeft: `${item.depth * 1.25}rem` }}
+                style={
+                  {
+                    '--structured-depth': String(item.depth),
+                    paddingLeft: `${item.depth * 1.25}rem`,
+                  } as CSSProperties
+                }
               >
                 <IndentGuides depth={normalizedDepth} offsetRem={0.2} />
                 {checkable && variant === 'list' ? (
@@ -294,7 +308,7 @@ export function StructuredCardList({
                     data-check-item={item.remId}
                     onClick={() => toggleChecked(item.remId)}
                     className={cn(
-                      'inline-flex items-center gap-2.5 rounded-md px-1.5 py-0.5 -ml-1.5 transition-colors cursor-pointer',
+                      'inline-flex items-center gap-2.5 rounded-md px-1.5 py-1.5 sm:py-0.5 -ml-1.5 transition-colors cursor-pointer',
                       isChecked
                         ? (colorCfg?.checkedRowClass ??
                             'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')
@@ -303,7 +317,7 @@ export function StructuredCardList({
                   >
                     <span
                       className={cn(
-                        'size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
+                        'size-5 sm:size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
                         isChecked
                           ? (colorCfg?.checkedBoxClass ??
                               'border-emerald-500 bg-emerald-500 text-white')
@@ -327,7 +341,7 @@ export function StructuredCardList({
                     type="button"
                     onClick={onRevealNextGroup}
                     title="Click to reveal next point"
-                    className="flex items-center gap-2.5 py-0.5 text-left hover:opacity-85 transition-opacity cursor-pointer"
+                    className="flex items-center gap-2.5 py-1.5 sm:py-0.5 text-left hover:opacity-85 transition-opacity cursor-pointer"
                   >
                     <GeometricBullet depth={item.depth} dotClass={topBulletDotClass} />
                     <span
@@ -356,11 +370,17 @@ export function StructuredCardList({
             <li
               key={item.remId}
               data-revealed-item={item.remId}
+              data-structured-depth={item.depth}
               className={cn(
                 'relative flex items-start gap-2.5',
                 revealedGroupCount !== undefined && 'study-reveal-enter',
               )}
-              style={{ paddingLeft: `${item.depth * 1.25}rem` }}
+              style={
+                {
+                  '--structured-depth': String(item.depth),
+                  paddingLeft: `${item.depth * 1.25}rem`,
+                } as CSSProperties
+              }
             >
               <IndentGuides depth={normalizedDepth} offsetRem={0.2} />
               {checkable && variant === 'list' ? (
@@ -370,7 +390,7 @@ export function StructuredCardList({
                   data-check-item={item.remId}
                   onClick={() => toggleChecked(item.remId)}
                   className={cn(
-                    'flex items-start gap-2.5 text-left w-full rounded-md px-1.5 py-0.5 -mx-1.5 transition-colors cursor-pointer',
+                    'flex items-start gap-2.5 text-left w-full rounded-md px-1.5 py-1.5 sm:py-0.5 -mx-1.5 transition-colors cursor-pointer',
                     isChecked
                       ? (colorCfg?.checkedRowBgClass ?? 'bg-emerald-500/10')
                       : 'hover:bg-accent/40',
@@ -378,7 +398,7 @@ export function StructuredCardList({
                 >
                   <span
                     className={cn(
-                      'mt-1 size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
+                      'mt-0.5 sm:mt-1 size-5 sm:size-4 rounded border flex items-center justify-center shrink-0 transition-colors',
                       isChecked
                         ? (colorCfg?.checkedBoxClass ??
                             'border-emerald-500 bg-emerald-500 text-white')

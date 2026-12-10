@@ -372,18 +372,18 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
               placeholder={preset.apiKeyPlaceholder}
               autoComplete="off"
               spellCheck={false}
-              className="w-full rounded-md border bg-background px-3 py-1.5 pr-9 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 pr-10 text-base sm:text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
             />
             <button
               type="button"
               aria-label={showKey ? 'Hide API key' : 'Show API key'}
               onClick={() => setShowKey((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 sm:p-1 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               {showKey ? (
-                <EyeOff className="size-3.5" />
+                <EyeOff className="size-4 sm:size-3.5" />
               ) : (
-                <Eye className="size-3.5" />
+                <Eye className="size-4 sm:size-3.5" />
               )}
             </button>
           </div>
@@ -430,7 +430,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                 preset.defaultBaseUrl || 'https://your-endpoint.example/v1'
               }
               spellCheck={false}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm font-mono outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
 
@@ -462,7 +462,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
             <span className="text-xs font-medium text-muted-foreground">
               Tutor Style
             </span>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               {AI_TUTOR_STYLE_OPTIONS.map((style) => {
                 const active = draft.tutorStyle === style.id
                 return (
@@ -474,7 +474,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                       setDraft((prev) => ({ ...prev, tutorStyle: style.id }))
                     }
                     className={cn(
-                      'rounded-md border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer text-left',
+                      'rounded-md border px-3 sm:px-2.5 py-2.5 sm:py-2 text-xs font-medium transition-colors cursor-pointer text-left',
                       active
                         ? 'bg-primary text-primary-foreground border-primary'
                         : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -483,7 +483,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                     <div>{style.label}</div>
                     <div
                       className={cn(
-                        'text-[10px] font-normal mt-0.5 leading-tight',
+                        'text-[11px] sm:text-[10px] font-normal mt-0.5 leading-tight',
                         active
                           ? 'text-primary-foreground/80'
                           : 'text-muted-foreground/80',
@@ -510,7 +510,7 @@ export function AiSettingsTab({ appLanguage }: AiSettingsTabProps) {
                   responseLanguage: e.target.value as AiResponseLanguage,
                 }))
               }
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="auto">
                 Match app language ({appLocaleMeta.nativeName})

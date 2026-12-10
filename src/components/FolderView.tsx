@@ -418,21 +418,21 @@ export function FolderView({
   const deferredByDailyLimitCount = folderQueueStatus.deferredByDailyLimitCount
 
   return (
-    <main className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 pb-24">
+    <main className="flex-1 overflow-y-auto px-3.5 sm:px-10 py-4 sm:py-6 pb-24">
       <div className="max-w-3xl mx-auto space-y-5">
         {breadcrumbs.length > 1 && (
           <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             {breadcrumbs.map((crumb, index) => {
               const isLast = index === breadcrumbs.length - 1
               return (
-                <span key={crumb.id} className="flex items-center gap-1">
+                <span key={crumb.id} className="flex items-center gap-1 min-w-0">
                   {index > 0 && <span>/</span>}
                   <button
                     type="button"
                     disabled={isLast}
                     onClick={() => onSelectRem(crumb.id)}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors',
+                      'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors max-w-full',
                       isLast
                         ? 'text-foreground font-medium'
                         : 'hover:bg-accent hover:text-foreground cursor-pointer',
@@ -441,7 +441,9 @@ export function FolderView({
                     {(crumb.type === 'folder' || crumb.type === 'document') && (
                       <RemIcon rem={crumb} className="size-3.5 shrink-0" />
                     )}
-                    <span>{crumb.content || 'Untitled'}</span>
+                    <span className="max-w-[140px] sm:max-w-none truncate">
+                      {crumb.content || 'Untitled'}
+                    </span>
                   </button>
                 </span>
               )
@@ -450,7 +452,7 @@ export function FolderView({
         )}
 
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <button
               ref={appearanceBtnRef}
@@ -481,7 +483,7 @@ export function FolderView({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end shrink-0">
             <ExamIndicator
               exams={upcomingExams}
               onStudyExamPlan={onStudyExamPlan}
@@ -498,9 +500,9 @@ export function FolderView({
                 onClick={() =>
                   onStartTeachBack({ kind: 'folder', remId: folder.id })
                 }
-                className="gap-1.5"
+                className="h-9 w-9 px-0 sm:w-auto sm:h-8 sm:px-2.5 gap-1.5"
               >
-                <GraduationCap className="size-3.5 text-primary" />
+                <GraduationCap className="size-4 sm:size-3.5 text-primary" />
                 <span className="hidden sm:inline">Teach-Back</span>
               </Button>
             )}
@@ -509,10 +511,11 @@ export function FolderView({
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="h-9 w-9 px-0 sm:w-auto sm:h-8 sm:px-2.5 gap-1.5"
+              aria-label="New Document"
               onClick={() => void handleCreateDocument()}
             >
-              <FilePlus className="size-3.5" />
+              <FilePlus className="size-4 sm:size-3.5" />
               <span className="hidden sm:inline">New Document</span>
             </Button>
 
@@ -520,13 +523,14 @@ export function FolderView({
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="h-9 w-9 px-0 sm:w-auto sm:h-8 sm:px-2.5 gap-1.5"
+              aria-label="New Folder"
               onClick={() => {
                 setCreatingSubfolder(true)
                 setSubfolderTitle('')
               }}
             >
-              <FolderPlus className="size-3.5" />
+              <FolderPlus className="size-4 sm:size-3.5" />
               <span className="hidden sm:inline">New Folder</span>
             </Button>
 
@@ -536,7 +540,7 @@ export function FolderView({
                   variant="outline"
                   size="sm"
                   disabled
-                  className="gap-1.5 text-muted-foreground"
+                  className="h-9 sm:h-8 gap-1.5 text-muted-foreground"
                   title={
                     folderSuspendedCount > 0
                       ? `0 active cards (${folderSuspendedCount} suspended)`
@@ -1009,34 +1013,34 @@ export function FolderView({
 
         {/* Compact 3-Stat Strip */}
         <section className="grid grid-cols-3 divide-x rounded-xl border bg-card/30">
-          <div className="px-4 py-3 space-y-0.5">
-            <div className="text-[11px] font-medium text-muted-foreground">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 space-y-0.5 min-w-0">
+            <div className="text-[11px] font-medium text-muted-foreground truncate">
               Documents
             </div>
-            <div className="text-lg font-semibold tabular-nums">
+            <div className="text-base sm:text-lg font-semibold tabular-nums">
               {descendantDocCount}
             </div>
           </div>
-          <div className="px-4 py-3 space-y-0.5">
-            <div className="text-[11px] font-medium text-muted-foreground">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 space-y-0.5 min-w-0">
+            <div className="text-[11px] font-medium text-muted-foreground truncate">
               Flashcards
             </div>
-            <div className="text-lg font-semibold tabular-nums">
+            <div className="text-base sm:text-lg font-semibold tabular-nums">
               {totalCards}
             </div>
           </div>
-          <div className="px-4 py-3 space-y-0.5">
-            <div className="text-[11px] font-medium text-muted-foreground">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 space-y-0.5 min-w-0">
+            <div className="text-[11px] font-medium text-muted-foreground truncate">
               Due Today
             </div>
-            <div className="text-lg font-semibold tabular-nums">{dueCount}</div>
+            <div className="text-base sm:text-lg font-semibold tabular-nums">{dueCount}</div>
           </div>
         </section>
 
         {creatingSubfolder && (
           <form
             onSubmit={(e) => void handleCreateSubfolder(e)}
-            className="rounded-xl border bg-card/40 p-3 flex items-center gap-2"
+            className="rounded-xl border bg-card/40 p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
           >
             <Folder className="size-4 text-muted-foreground shrink-0" />
             <input
@@ -1047,16 +1051,16 @@ export function FolderView({
                 if (e.key === 'Escape') setCreatingSubfolder(false)
               }}
               placeholder="New subfolder name..."
-              className="flex-1 min-w-0 rounded border bg-background px-2.5 py-1 text-sm outline-none focus:ring-1 focus:ring-ring"
+              className="flex-1 min-w-[140px] rounded border bg-background px-2.5 py-1.5 text-base sm:text-sm outline-none focus:ring-1 focus:ring-ring"
             />
-            <Button type="submit" size="sm" className="h-8 text-xs">
+            <Button type="submit" size="sm" className="h-9 sm:h-8 text-xs">
               Create
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 text-xs"
+              className="h-9 sm:h-8 text-xs"
               onClick={() => setCreatingSubfolder(false)}
             >
               Cancel
@@ -1071,7 +1075,7 @@ export function FolderView({
           </div>
 
           {directChildren.length === 0 ? (
-            <div className="rounded-xl border border-dashed bg-card/20 p-8 text-center space-y-3">
+            <div className="rounded-xl border border-dashed bg-card/20 p-6 sm:p-8 text-center space-y-3">
               <p className="text-sm text-muted-foreground">
                 This folder is empty.
               </p>
@@ -1080,7 +1084,7 @@ export function FolderView({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="gap-1.5"
+                  className="h-9 sm:h-8 gap-1.5"
                   onClick={() => void handleCreateDocument()}
                 >
                   <FilePlus className="size-3.5" />
@@ -1090,7 +1094,7 @@ export function FolderView({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="gap-1.5"
+                  className="h-9 sm:h-8 gap-1.5"
                   onClick={() => {
                     setCreatingSubfolder(true)
                     setSubfolderTitle('')
@@ -1119,9 +1123,9 @@ export function FolderView({
                   <div
                     key={child.id}
                     onClick={() => onSelectRem(child.id)}
-                    className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors cursor-pointer"
+                    className="group flex items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-4 py-2.5 hover:bg-accent/50 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                       <RemIcon
                         rem={child}
                         className={cn('size-4 shrink-0', childDisabled && 'opacity-55')}
@@ -1143,7 +1147,7 @@ export function FolderView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                       {childDisabled ? (
                         <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
                           Disabled
@@ -1169,7 +1173,7 @@ export function FolderView({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                          className="h-8 sm:h-7 px-2.5 sm:px-2 text-xs sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                           onClick={(e) => {
                             e.stopPropagation()
                             onStudyScope(child.id, summary.dueCount === 0)

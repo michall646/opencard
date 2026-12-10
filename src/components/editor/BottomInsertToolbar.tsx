@@ -30,6 +30,7 @@ import {
   List,
   ListOrdered,
   Minus,
+  MoreHorizontal,
   Outdent,
   Plus,
   Quote,
@@ -58,6 +59,7 @@ interface BottomInsertToolbarProps {
   editor: Editor
   mode?: InsertToolbarMode
   onExecuteCommand: (commandId: string) => void
+  onOpenBlockActions?: () => void
   aiConfigured?: boolean
   hasAiCardGenerator?: boolean
   portalTarget?: HTMLElement | null
@@ -318,6 +320,7 @@ export function BottomInsertToolbar({
   editor,
   mode = 'focused',
   onExecuteCommand,
+  onOpenBlockActions,
   aiConfigured = false,
   hasAiCardGenerator = false,
   portalTarget,
@@ -420,7 +423,7 @@ export function BottomInsertToolbar({
   // Close open popover on outside click or Escape
   useEffect(() => {
     if (!isPopoverOpen) return
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node
       if (
         !toolbarRootRef.current?.contains(target) &&
@@ -435,10 +438,10 @@ export function BottomInsertToolbar({
         setOpenMenu(null)
       }
     }
-    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown, true)
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [isPopoverOpen, popoverRef])
@@ -674,7 +677,7 @@ export function BottomInsertToolbar({
           aria-label="Mobile insert and outliner toolbar"
           className="flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]"
         >
-          <div className="bottom-toolbar-scroll flex-1 min-w-0 flex items-center gap-1 overflow-x-auto">
+          <div className="bottom-toolbar-scroll no-scrollbar flex-1 min-w-0 flex items-center gap-1 overflow-x-auto pr-2 [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]">
             <button
               type="button"
               data-toolbar-menu="cards"
@@ -684,7 +687,7 @@ export function BottomInsertToolbar({
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => handleToggleMenu('cards', e)}
               className={cn(
-                'bottom-toolbar-btn shrink-0 flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
+                'bottom-toolbar-btn shrink-0 flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
                 openMenu === 'cards' || hasActiveCard
                   ? 'border-primary/35 bg-primary/12 text-primary'
                   : 'border-border/70 bg-card/70 text-foreground hover:bg-accent',
@@ -709,7 +712,7 @@ export function BottomInsertToolbar({
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => handleToggleMenu('blocks', e)}
               className={cn(
-                'bottom-toolbar-btn shrink-0 flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
+                'bottom-toolbar-btn shrink-0 flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer select-none',
                 openMenu === 'blocks'
                   ? 'border-primary/35 bg-primary/12 text-primary'
                   : 'border-border/70 bg-card/70 text-foreground hover:bg-accent',
@@ -733,7 +736,7 @@ export function BottomInsertToolbar({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleRunCommand('card-forward')}
               className={cn(
-                'bottom-toolbar-btn shrink-0 flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-mono text-xs font-semibold cursor-pointer',
+                'bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg font-mono text-xs font-semibold cursor-pointer',
                 isFwdActive
                   ? 'bg-primary/12 text-primary'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -750,7 +753,7 @@ export function BottomInsertToolbar({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleRunCommand('cloze')}
               className={cn(
-                'bottom-toolbar-btn shrink-0 flex h-9 min-w-9 items-center justify-center rounded-lg px-2 cursor-pointer',
+                'bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer',
                 snapshot.isClozeActive
                   ? 'bg-primary/12 text-primary'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -759,7 +762,7 @@ export function BottomInsertToolbar({
               <Braces className="size-4" />
             </button>
 
-            <div className="mx-0.5 h-5 w-px bg-border/80 shrink-0" aria-hidden="true" />
+            <div className="mx-0.5 h-4 w-px bg-border/80 shrink-0" aria-hidden="true" />
 
             <button
               type="button"
@@ -768,7 +771,7 @@ export function BottomInsertToolbar({
               data-toolbar-action="outdent"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => outdentSelectedBlocks(editor)}
-              className="bottom-toolbar-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <Outdent className="size-4" />
             </button>
@@ -780,7 +783,7 @@ export function BottomInsertToolbar({
               data-toolbar-action="indent"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => indentSelectedBlocks(editor)}
-              className="bottom-toolbar-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <Indent className="size-4" />
             </button>
@@ -792,7 +795,7 @@ export function BottomInsertToolbar({
               data-toolbar-action="move-up"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => moveSelectedBlocks(editor, -1)}
-              className="bottom-toolbar-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <ArrowUp className="size-4" />
             </button>
@@ -804,7 +807,7 @@ export function BottomInsertToolbar({
               data-toolbar-action="move-down"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => moveSelectedBlocks(editor, 1)}
-              className="bottom-toolbar-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <ArrowDown className="size-4" />
             </button>
@@ -816,20 +819,37 @@ export function BottomInsertToolbar({
               data-toolbar-action="toggle-collapse"
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleToggleCollapseBlock}
-              className="bottom-toolbar-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <ChevronsUpDown className="size-4" />
             </button>
+
           </div>
 
-          <div className="shrink-0 pl-1 border-l border-border/70">
+          <div className="shrink-0 flex items-center gap-0.5 pl-1 border-l border-border/70">
+            {onOpenBlockActions && (
+              <button
+                type="button"
+                aria-label="Block actions"
+                title="Block actions"
+                data-toolbar-action="block-actions"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setOpenMenu(null)
+                  onOpenBlockActions()
+                }}
+                className="bottom-toolbar-btn flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+            )}
             <button
               type="button"
               aria-label="Hide insert toolbar"
               data-toolbar-toggle="collapse"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setCollapsedState(true)}
-              className="bottom-toolbar-btn flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="bottom-toolbar-btn flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <ChevronDown className="size-4" />
             </button>
@@ -875,7 +895,7 @@ export function BottomInsertToolbar({
             data-toolbar-popover={openMenu}
             onMouseDown={(e) => e.preventDefault()}
             className={cn(
-              'bottom-toolbar-popover z-50 rounded-2xl border border-border/85 bg-popover/80 dark:bg-popover/74 backdrop-blur-xl backdrop-saturate-150 p-1.5 text-popover-foreground shadow-[0_16px_40px_-12px_rgb(0_0_0/0.28)]',
+              'bottom-toolbar-popover z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-border/85 bg-popover/80 dark:bg-popover/74 backdrop-blur-xl backdrop-saturate-150 p-1.5 text-popover-foreground shadow-[0_16px_40px_-12px_rgb(0_0_0/0.28)]',
               openMenu === 'cards'
                 ? 'w-[min(17.5rem,calc(100vw-1rem))]'
                 : 'w-[min(22rem,calc(100vw-1rem))]',
@@ -904,7 +924,7 @@ export function BottomInsertToolbar({
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => handleRunCommand(item.id)}
                       className={cn(
-                        'bottom-toolbar-btn flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors cursor-pointer',
+                        'bottom-toolbar-btn flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 sm:py-1.5 text-left transition-colors cursor-pointer',
                         isActive
                           ? 'bg-primary/10 text-foreground'
                           : 'hover:bg-accent/80 text-foreground',
@@ -946,7 +966,7 @@ export function BottomInsertToolbar({
                       data-toolbar-item="ai-cards"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => handleRunCommand('ai-cards')}
-                      className="bottom-toolbar-btn flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-accent/80 cursor-pointer"
+                      className="bottom-toolbar-btn flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 sm:py-1.5 text-left hover:bg-accent/80 cursor-pointer"
                     >
                       <div className="min-w-0 flex items-center gap-2.5">
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
@@ -982,7 +1002,7 @@ export function BottomInsertToolbar({
                           data-toolbar-item={item.id}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => handleRunCommand(item.id)}
-                          className="bottom-toolbar-btn flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs hover:bg-accent/80 cursor-pointer"
+                          className="bottom-toolbar-btn flex items-center justify-between gap-2 rounded-xl px-2 py-2 sm:py-1.5 text-left text-xs hover:bg-accent/80 cursor-pointer"
                         >
                           <span className="min-w-0 flex items-center gap-2">
                             <Icon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -1018,7 +1038,7 @@ export function BottomInsertToolbar({
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => handleRunCommand(item.id)}
                           className={cn(
-                            'bottom-toolbar-btn flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs cursor-pointer',
+                            'bottom-toolbar-btn flex items-center justify-between gap-2 rounded-xl px-2 py-2 sm:py-1.5 text-left text-xs cursor-pointer',
                             isActive
                               ? 'bg-primary/10 text-primary'
                               : 'hover:bg-accent/80 text-foreground',

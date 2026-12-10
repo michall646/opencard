@@ -764,6 +764,15 @@
   display: none;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Onboarding transitions */
 @keyframes onboarding-fade-in {
   from {
@@ -980,6 +989,39 @@
 
 .katex-display {
   margin: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .notion-tiptap [data-rem-block] > .rem-row-wrap > .rem-gutter > .rem-gutter-actions {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .notion-tiptap {
+    --rem-indent-ml: -8px;
+    --rem-indent-pl: 12px;
+    --rem-portal-indent-pl: 10px;
+  }
+
+  .rem-portal-group {
+    --rem-portal-indent-pl: 10px;
+  }
+
+  :root {
+    --structured-indent-step: 0.85rem;
+  }
+
+  [data-structured-list] li[data-structured-depth] {
+    padding-left: calc(var(--structured-depth) * var(--structured-indent-step, 0.85rem)) !important;
+  }
+
+  [data-structured-list] li[data-structured-sub-depth] {
+    padding-left: calc(var(--structured-sub-depth) * var(--structured-indent-step, 0.85rem) + 1.25rem) !important;
+  }
 }
 
 /* Theme-driven activity heatmap scale */

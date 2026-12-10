@@ -294,7 +294,7 @@ export function CardsTab({
               setSelectedIds(new Set())
             }}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+              'inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 sm:py-1 text-xs font-medium transition-colors cursor-pointer',
               effectiveFilterKind === pill.id
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'bg-card/40 text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -326,9 +326,9 @@ export function CardsTab({
               setQuery(e.target.value)
               setVisibleLimit(PAGE_SIZE)
             }}
-            placeholder="Search prompt, answer, or document..."
+            placeholder="Search cards..."
             aria-label="Search cards"
-            className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
@@ -339,7 +339,7 @@ export function CardsTab({
             setDeckDocId(e.target.value)
             setVisibleLimit(PAGE_SIZE)
           }}
-          className="h-8 rounded-md border border-input bg-background px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-w-xs"
+          className="h-10 sm:h-8 w-full sm:w-auto sm:max-w-xs rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="all">All documents ({deckOptions.length})</option>
           {deckOptions.map((d) => (
@@ -352,7 +352,7 @@ export function CardsTab({
 
       {/* Bulk Action Bar */}
       {activeSelectedIds.length > 0 && (
-        <div className="rounded-xl border bg-card/60 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="rounded-xl border bg-card/60 px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-medium tabular-nums">
             {activeSelectedIds.length} selected
           </span>
@@ -361,7 +361,7 @@ export function CardsTab({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 px-2.5 text-xs gap-1"
+              className="h-8 sm:h-7 px-2.5 text-xs gap-1"
               onClick={async () => {
                 await setCardsSuspendedByIds(activeSelectedIds, false)
                 setSelectedIds(new Set())
@@ -374,7 +374,7 @@ export function CardsTab({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 px-2.5 text-xs gap-1"
+              className="h-8 sm:h-7 px-2.5 text-xs gap-1"
               onClick={async () => {
                 await setCardsSuspendedByIds(activeSelectedIds, true)
                 setSelectedIds(new Set())
@@ -388,7 +388,7 @@ export function CardsTab({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-7 px-2.5 text-xs gap-1 text-destructive border-destructive/40 hover:bg-destructive/10"
+                className="h-8 sm:h-7 px-2.5 text-xs gap-1 text-destructive border-destructive/40 hover:bg-destructive/10"
                 onClick={() => setConfirmBulkReset(true)}
               >
                 <RotateCcw className="size-3" />
@@ -400,7 +400,7 @@ export function CardsTab({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  className="h-7 px-2 text-xs"
+                  className="h-8 sm:h-7 px-2 text-xs"
                   onClick={async () => {
                     await resetCardsProgress(activeSelectedIds)
                     setConfirmBulkReset(false)
@@ -413,7 +413,7 @@ export function CardsTab({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 text-xs"
+                  className="h-8 sm:h-7 px-2 text-xs"
                   onClick={() => setConfirmBulkReset(false)}
                 >
                   Cancel
@@ -424,7 +424,7 @@ export function CardsTab({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-xs text-muted-foreground"
+              className="h-8 sm:h-7 px-2 text-xs text-muted-foreground"
               onClick={() => {
                 setConfirmBulkReset(false)
                 setSelectedIds(new Set())
@@ -445,7 +445,7 @@ export function CardsTab({
         <div className="space-y-3">
           <div className="rounded-xl border divide-y bg-card/30 overflow-hidden">
             {/* Select All Header Row */}
-            <div className="flex items-center justify-between px-4 py-2 bg-muted/20 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between px-3 sm:px-4 py-2 bg-muted/20 text-[11px] text-muted-foreground">
               <div className="inline-flex items-center gap-2.5">
                 <Checkbox
                   id="cards-select-all"
@@ -482,7 +482,7 @@ export function CardsTab({
                 <div
                   key={card.id}
                   className={cn(
-                    'group flex items-start justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/25',
+                    'group flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-4 py-3 transition-colors hover:bg-accent/25',
                     isSelected && 'bg-primary/5',
                   )}
                 >
@@ -494,10 +494,10 @@ export function CardsTab({
                       className="mt-0.5"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                         <span
                           className={cn(
-                            'text-sm font-medium leading-snug truncate',
+                            'text-sm font-medium leading-snug break-words sm:truncate min-w-0 max-w-full',
                             (card.suspended || isDeckDisabled) &&
                               'text-muted-foreground',
                           )}
@@ -567,21 +567,21 @@ export function CardsTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0 self-center">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pl-7 sm:pl-0">
                     <CardKnowledgeMeter
                       knowledge={knowledge}
                       suspended={card.suspended}
-                      className="w-24 sm:w-28"
+                      className="items-start sm:items-end sm:w-28"
                     />
 
-                    <div className="flex items-center gap-0.5 border-l border-border/60 pl-2">
+                    <div className="flex items-center gap-0.5 sm:border-l border-border/60 sm:pl-2">
                       {aiConfigured && isLeech && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           data-testid={`card-doctor-btn-${card.id}`}
-                          className="size-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                          className="size-8 sm:size-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
                           title="Card Doctor — diagnose & split leech card"
                           aria-label={`Open Card Doctor for ${cleanPrompt}`}
                           onClick={() => setDoctorCard(card)}
@@ -593,7 +593,7 @@ export function CardsTab({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7 text-muted-foreground/70 group-hover:text-muted-foreground hover:text-foreground"
+                        className="size-8 sm:size-7 text-muted-foreground/70 group-hover:text-muted-foreground hover:text-foreground"
                         title="Open in note"
                         aria-label={`Open note for ${cleanPrompt}`}
                         onClick={() => onOpenRem(card.remId)}
@@ -605,7 +605,7 @@ export function CardsTab({
                         variant="ghost"
                         size="icon"
                         className={cn(
-                          'size-7 text-muted-foreground/70 group-hover:text-muted-foreground',
+                          'size-8 sm:size-7 text-muted-foreground/70 group-hover:text-muted-foreground',
                           card.suspended
                             ? 'hover:text-success'
                             : 'hover:text-foreground',
@@ -633,7 +633,7 @@ export function CardsTab({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7 text-muted-foreground/70 group-hover:text-muted-foreground hover:text-destructive"
+                        className="size-8 sm:size-7 text-muted-foreground/70 group-hover:text-muted-foreground hover:text-destructive"
                         title="Reset FSRS progress"
                         aria-label="Reset FSRS progress"
                         onClick={() => void resetCardsProgress([card.id])}

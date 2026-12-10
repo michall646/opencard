@@ -271,7 +271,7 @@ export function CardDelimiterView(props: NodeViewProps) {
           host.onOpenCardConfig(remId, e.currentTarget.getBoundingClientRect())
         }}
         className={cn(
-          'inline-flex items-center justify-center gap-1 rounded-md border px-1.5 py-0.5 text-xs transition-colors cursor-pointer',
+          'inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 sm:px-1.5 sm:py-0.5 text-xs transition-colors cursor-pointer',
           props.selected && 'ring-2 ring-primary/60',
           isSuspended
             ? 'border-dashed border-muted-foreground/45 bg-transparent text-muted-foreground hover:border-muted-foreground/80 hover:bg-muted/40 hover:text-foreground'
@@ -354,7 +354,7 @@ export function BulletTodoView(props: NodeViewProps) {
             props.updateAttributes({ checked: !checked })
           }}
           className={cn(
-            'size-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer select-none',
+            'size-5 sm:size-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer select-none',
             checked
               ? 'bg-primary border-primary text-primary-foreground'
               : 'border-muted-foreground/50 hover:border-foreground',
@@ -447,7 +447,7 @@ export function PortalBlockView(props: NodeViewProps) {
           <button
             type="button"
             onClick={() => remId && host.onRemovePortal(remId)}
-            className="hover:text-destructive cursor-pointer"
+            className="px-1.5 py-1 sm:p-0 hover:text-destructive cursor-pointer"
           >
             Remove
           </button>
@@ -475,7 +475,7 @@ export function PortalBlockView(props: NodeViewProps) {
             type="button"
             title="Remove portal"
             onClick={() => remId && host.onRemovePortal(remId)}
-            className="p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
+            className="p-1.5 sm:p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
           >
             <Trash2 className="size-3.5" />
           </button>
@@ -669,7 +669,7 @@ export function RemBlockView(props: NodeViewProps) {
                   e.stopPropagation()
                   props.updateAttributes({ collapsed: !collapsed })
                 }}
-                className="size-4 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                className="size-6 sm:size-4 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
               >
                 {collapsed ? (
                   <ChevronRight className="size-3.5" />
@@ -696,7 +696,7 @@ export function RemBlockView(props: NodeViewProps) {
                 e.stopPropagation()
                 if (id) host.onZoomRem(id)
               }}
-              className="min-w-4 h-4 px-0.5 rounded flex items-center justify-end text-xs font-mono tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+              className="min-w-5 h-6 sm:min-w-4 sm:h-4 px-0.5 rounded flex items-center justify-end text-xs font-mono tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
             >
               {orderedIndex}.
             </button>
@@ -710,7 +710,7 @@ export function RemBlockView(props: NodeViewProps) {
                 e.stopPropagation()
                 if (id) host.onZoomRem(id)
               }}
-              className="size-4 rounded-full flex items-center justify-center hover:bg-accent transition-colors cursor-pointer"
+              className="size-6 sm:size-4 rounded-full flex items-center justify-center hover:bg-accent transition-colors cursor-pointer"
             >
               <span className="rem-bullet-dot size-1.5 rounded-full bg-foreground/45 transition-colors" />
             </button>

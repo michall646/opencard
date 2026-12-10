@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import {
   BarChart3,
   Brain,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Compass,
   Database,
@@ -129,6 +131,9 @@ export function SettingsModal({
   onReplaySetup,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
+  const [mobileScreen, setMobileScreen] = useState<'list' | 'detail'>(() =>
+    initialTab === 'profile' ? 'list' : 'detail',
+  )
   const [confirmReset, setConfirmReset] = useState(false)
   const [importFeedback, setImportFeedback] = useState<{
     kind: 'success' | 'error'
@@ -165,16 +170,57 @@ export function SettingsModal({
   const navItems: Array<{
     id: SettingsTab
     label: string
+    description: string
     icon: typeof User
   }> = [
-    { id: 'profile', label: 'Profile', icon: User },
-    { id: 'appearance', label: 'Appearance', icon: Palette },
-    { id: 'scheduler', label: 'Scheduler', icon: Brain },
-    { id: 'stats', label: 'Stats & Privacy', icon: BarChart3 },
-    { id: 'language', label: 'Language', icon: Globe },
-    { id: 'syncing', label: 'Syncing', icon: Cloud },
-    { id: 'ai', label: 'AI Tutor', icon: Sparkles },
-    { id: 'more', label: 'Data & More', icon: Database },
+    {
+      id: 'profile',
+      label: 'Profile',
+      description: 'Name, study goal & daily target',
+      icon: User,
+    },
+    {
+      id: 'appearance',
+      label: 'Appearance',
+      description: 'Themes, colors, layout & CSS',
+      icon: Palette,
+    },
+    {
+      id: 'scheduler',
+      label: 'Scheduler',
+      description: 'FSRS tuning, limits & order',
+      icon: Brain,
+    },
+    {
+      id: 'stats',
+      label: 'Stats & Privacy',
+      description: 'Tracking, goals & review history',
+      icon: BarChart3,
+    },
+    {
+      id: 'language',
+      label: 'Language',
+      description: 'Interface display language',
+      icon: Globe,
+    },
+    {
+      id: 'syncing',
+      label: 'Syncing',
+      description: 'GitHub & local folder sync',
+      icon: Cloud,
+    },
+    {
+      id: 'ai',
+      label: 'AI Tutor',
+      description: 'Provider, model & tutor style',
+      icon: Sparkles,
+    },
+    {
+      id: 'more',
+      label: 'Data & More',
+      description: 'Import, export, shortcuts & reset',
+      icon: Database,
+    },
   ]
 
   async function handleResetWorkspace() {
@@ -216,16 +262,88 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl h-[85vh] max-h-[720px] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col sm:flex-row"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        className="w-screen sm:w-full sm:max-w-4xl h-dvh sm:h-[85dvh] sm:max-h-[720px] rounded-none sm:rounded-xl border-0 sm:border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col sm:flex-row"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Left Navigation */}
-        <div className="sm:w-52 border-b sm:border-b-0 sm:border-r bg-card/40 p-2 sm:p-3 flex sm:flex-col gap-1 overflow-x-auto shrink-0">
-          <div className="hidden sm:flex items-center justify-between px-2 py-1.5 mb-1">
+        {/* Mobile Top Bar */}
+        <div className="sm:hidden border-b px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 shrink-0 bg-card/40">
+          {mobileScreen === 'detail' ? (
+            <button
+              type="button"
+              aria-label="Back to settings"
+              onClick={() => setMobileScreen('list')}
+              className="justify-self-start inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            >
+              <ChevronLeft className="size-4" />
+              <span>Settings</span>
+            </button>
+          ) : (
+            <span className="justify-self-start px-1 text-sm font-semibold">
+              Settings
+            </span>
+          )}
+
+          <span className="text-sm font-semibold truncate text-center">
+            {mobileScreen === 'detail'
+              ? navItems.find((n) => n.id === tab)?.label
+              : ''}
+          </span>
+
+          <button
+            type="button"
+            aria-label="Close settings"
+            onClick={onClose}
+            className="justify-self-end size-9 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {/* Mobile Category Drill-Down List */}
+        {mobileScreen === 'list' && (
+          <div className="sm:hidden flex-1 overflow-y-auto px-3 py-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+            <div className="rounded-xl border bg-card/50 divide-y divide-border/60 overflow-hidden">
+              {navItems.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id)
+                      setMobileScreen('detail')
+                    }}
+                    className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-accent/60 active:bg-accent transition-colors cursor-pointer"
+                  >
+                    <span className="size-8 rounded-lg bg-muted/70 flex items-center justify-center shrink-0 text-muted-foreground">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-medium">
+                        {item.label}
+                      </span>
+                      <span className="block text-xs text-muted-foreground truncate">
+                        {item.description}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Desktop Left Sidebar */}
+        <div className="hidden sm:flex sm:w-52 sm:flex-col border-r bg-card/40 p-3 gap-1 shrink-0">
+          <div className="flex items-center justify-between px-2 py-1.5 mb-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Settings
             </span>
@@ -239,7 +357,7 @@ export function SettingsModal({
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer',
+                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer',
                   active
                     ? 'bg-accent text-accent-foreground'
                     : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
@@ -253,8 +371,13 @@ export function SettingsModal({
         </div>
 
         {/* Right Content */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <div className="border-b px-5 py-3 flex items-center justify-between shrink-0">
+        <div
+          className={cn(
+            'flex-1 flex-col min-w-0 min-h-0',
+            mobileScreen === 'detail' ? 'flex' : 'hidden sm:flex',
+          )}
+        >
+          <div className="hidden sm:flex border-b px-5 py-3 items-center justify-between shrink-0">
             <h2 className="text-sm font-semibold capitalize">
               {navItems.find((n) => n.id === tab)?.label}
             </h2>
@@ -268,7 +391,7 @@ export function SettingsModal({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          <div className="flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-5 space-y-6">
             {tab === 'profile' && (
               <div className="space-y-5">
                 <div className="flex items-center gap-4">
@@ -281,11 +404,11 @@ export function SettingsModal({
                       .slice(0, 2)
                       .toUpperCase()}
                   </div>
-                  <div className="space-y-1">
-                    <div className="text-sm font-semibold">
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-sm font-semibold truncate">
                       {settings.profile.displayName || 'Student'}
                     </div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs text-muted-foreground truncate">
                       {settings.profile.studyGoal || 'Daily Active Recall'}
                     </div>
                   </div>
@@ -307,7 +430,7 @@ export function SettingsModal({
                           },
                         })
                       }
-                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
@@ -326,7 +449,7 @@ export function SettingsModal({
                           },
                         })
                       }
-                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
                 </div>
@@ -350,7 +473,7 @@ export function SettingsModal({
                           },
                         })
                       }
-                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
@@ -358,7 +481,7 @@ export function SettingsModal({
                     <span className="block text-xs font-medium text-muted-foreground">
                       Avatar Color
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-2">
                       {ACCENT_COLORS.map((color) => (
                         <button
                           key={color}
@@ -371,7 +494,7 @@ export function SettingsModal({
                           }
                           style={{ backgroundColor: color }}
                           className={cn(
-                            'size-6 rounded-full cursor-pointer transition-transform',
+                            'size-7 sm:size-6 rounded-full cursor-pointer transition-transform',
                             settings.profile.accentColor === color &&
                               'ring-2 ring-ring ring-offset-2 ring-offset-background scale-110',
                           )}
@@ -811,7 +934,7 @@ export function SettingsModal({
                   )}
                 </div>
 
-                <div className="rounded-lg border bg-card/50 p-4 space-y-2">
+                <div className="rounded-lg border bg-card/50 p-3.5 sm:p-4 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <Keyboard className="size-3.5" />
                     <span>Keyboard Shortcuts</span>
@@ -828,12 +951,12 @@ export function SettingsModal({
                     ].map(([keys, desc]) => (
                       <div
                         key={keys}
-                        className="flex items-center justify-between rounded border bg-background/60 px-2.5 py-1.5 gap-2"
+                        className="flex items-center justify-between rounded border bg-background/60 px-2.5 py-1.5 gap-2 min-w-0"
                       >
-                        <kbd className="text-[11px] font-mono text-foreground">
+                        <kbd className="text-[11px] font-mono text-foreground shrink-0">
                           {keys}
                         </kbd>
-                        <span className="text-muted-foreground truncate">
+                        <span className="text-muted-foreground truncate min-w-0">
                           {desc}
                         </span>
                       </div>
@@ -844,7 +967,7 @@ export function SettingsModal({
                 {(onReplayTour || onReplaySetup) && (() => {
                   const onboardingCopy = getOnboardingCopy(settings.language)
                   return (
-                    <div className="rounded-lg border bg-card/50 p-4 space-y-3">
+                    <div className="rounded-lg border bg-card/50 p-3.5 sm:p-4 space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                           <Compass className="size-3.5" />
@@ -892,7 +1015,7 @@ export function SettingsModal({
                   )
                 })()}
 
-                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-2">
+                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 sm:p-4 space-y-2">
                   <div className="text-xs font-semibold text-destructive">
                     Danger Zone
                   </div>
@@ -904,17 +1027,18 @@ export function SettingsModal({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
+                      className="h-9 sm:h-8 gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
                       onClick={() => setConfirmReset(true)}
                     >
                       <Trash2 className="size-3.5" />
                       <span>Clear Local Workspace</span>
                     </Button>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="destructive"
                         size="sm"
+                        className="h-9 sm:h-8"
                         onClick={() => void handleResetWorkspace()}
                       >
                         Confirm Delete All Local Data
@@ -922,6 +1046,7 @@ export function SettingsModal({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="h-9 sm:h-8"
                         onClick={() => setConfirmReset(false)}
                       >
                         Cancel

@@ -287,15 +287,15 @@ export function ImageOcclusionModal({
       role="dialog"
       aria-label="Image Occlusion Editor"
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[90vh] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-4xl h-[96dvh] sm:h-auto sm:max-h-[90dvh] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Header */}
-        <div className="border-b px-4 py-3 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="border-b px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
             <Scan className="size-4 text-primary shrink-0" />
             <h2 className="text-sm font-semibold truncate">
               Image Occlusion Editor
@@ -314,21 +314,21 @@ export function ImageOcclusionModal({
             type="button"
             aria-label="Close occlusion editor"
             onClick={onClose}
-            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            className="rounded p-2 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0"
           >
             <X className="size-4" />
           </button>
         </div>
 
         {/* Toolbar */}
-        <div className="border-b bg-muted/25 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div className="border-b bg-muted/25 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-muted-foreground font-medium">Mode:</span>
             <button
               type="button"
               onClick={() => setMode('hide_all_guess_one')}
               className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors cursor-pointer',
+                'inline-flex items-center gap-1 rounded-md border px-2 py-1.5 sm:py-1 transition-colors cursor-pointer',
                 mode === 'hide_all_guess_one'
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'bg-background text-muted-foreground hover:bg-accent',
@@ -341,7 +341,7 @@ export function ImageOcclusionModal({
               type="button"
               onClick={() => setMode('hide_one_guess_one')}
               className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors cursor-pointer',
+                'inline-flex items-center gap-1 rounded-md border px-2 py-1.5 sm:py-1 transition-colors cursor-pointer',
                 mode === 'hide_one_guess_one'
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'bg-background text-muted-foreground hover:bg-accent',
@@ -357,7 +357,7 @@ export function ImageOcclusionModal({
                 data-occlusion-toggle-all=""
                 onClick={toggleAllGroupsDisabled}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors cursor-pointer',
+                  'inline-flex items-center gap-1 rounded-md border px-2 py-1.5 sm:py-1 transition-colors cursor-pointer',
                   allGroupsDisabled
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
                     : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -407,7 +407,7 @@ export function ImageOcclusionModal({
                       }
                     }}
                     className={cn(
-                      'px-2 py-0.5 font-mono text-[11px] cursor-pointer transition-colors',
+                      'px-2.5 py-1.5 sm:px-2 sm:py-0.5 font-mono text-[11px] cursor-pointer transition-colors',
                       isDisabled && 'line-through opacity-65',
                       isSelectedGroup
                         ? 'bg-rose-500 text-white'
@@ -432,7 +432,7 @@ export function ImageOcclusionModal({
                       }
                       onClick={() => toggleGroupDisabled(g)}
                       className={cn(
-                        'border-l px-1 py-0.5 cursor-pointer transition-colors',
+                        'border-l px-1.5 py-1.5 sm:px-1 sm:py-0.5 cursor-pointer transition-colors',
                         isDisabled
                           ? 'bg-muted text-emerald-600 dark:text-emerald-400 hover:bg-accent'
                           : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -462,7 +462,7 @@ export function ImageOcclusionModal({
                   )
                 }
               }}
-              className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="inline-flex items-center gap-0.5 rounded border px-2 py-1.5 sm:px-1.5 sm:py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <Plus className="size-3" />
               <span>Group</span>
@@ -471,7 +471,7 @@ export function ImageOcclusionModal({
         </div>
 
         {/* Canvas */}
-        <div className="flex-1 overflow-auto p-4 flex flex-col items-center justify-center bg-muted/15 min-h-[260px]">
+        <div className="flex-1 overflow-auto p-2.5 sm:p-4 flex flex-col items-center justify-center bg-muted/15 min-h-[200px] sm:min-h-[260px]">
           {loading ? (
             <div className="text-xs text-muted-foreground">Loading image...</div>
           ) : !resolvedUrl ? (
@@ -504,7 +504,7 @@ export function ImageOcclusionModal({
                 src={resolvedUrl}
                 alt={imageAlt || 'Diagram to occlude'}
                 draggable={false}
-                className="block max-h-[55vh] w-auto max-w-full object-contain pointer-events-none"
+                className="block max-h-[45dvh] sm:max-h-[55vh] w-auto max-w-full object-contain pointer-events-none"
               />
 
               {masks.map((mask) => {
@@ -575,11 +575,11 @@ export function ImageOcclusionModal({
                             })
                           }}
                           className={cn(
-                            'absolute size-2.5 rounded-full bg-white border border-primary shadow-xs',
-                            handle === 'nw' && '-top-1 -left-1 cursor-nwse-resize',
-                            handle === 'ne' && '-top-1 -right-1 cursor-nesw-resize',
-                            handle === 'sw' && '-bottom-1 -left-1 cursor-nesw-resize',
-                            handle === 'se' && '-bottom-1 -right-1 cursor-nwse-resize',
+                            'absolute size-4 sm:size-2.5 rounded-full bg-white border border-primary shadow-xs',
+                            handle === 'nw' && '-top-2 -left-2 sm:-top-1 sm:-left-1 cursor-nwse-resize',
+                            handle === 'ne' && '-top-2 -right-2 sm:-top-1 sm:-right-1 cursor-nesw-resize',
+                            handle === 'sw' && '-bottom-2 -left-2 sm:-bottom-1 sm:-left-1 cursor-nesw-resize',
+                            handle === 'se' && '-bottom-2 -right-2 sm:-bottom-1 sm:-right-1 cursor-nwse-resize',
                           )}
                         />
                       ))}
@@ -603,7 +603,7 @@ export function ImageOcclusionModal({
         </div>
 
         {/* Selected Mask Inspector + Footer */}
-        <div className="border-t px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-card/40">
+        <div className="border-t px-3 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0 bg-card/40">
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
             {selectedMask ? (
               <>
@@ -622,13 +622,13 @@ export function ImageOcclusionModal({
                     )
                   }}
                   placeholder="Optional answer label..."
-                  className="w-48 rounded-md border bg-background px-2.5 py-1 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full sm:w-48 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 gap-1"
+                  className="h-8 sm:h-7 px-2 text-xs text-destructive hover:bg-destructive/10 gap-1"
                   onClick={() => {
                     setMasks((prev) =>
                       prev.filter((m) => m.id !== selectedMask.id),
@@ -648,13 +648,20 @@ export function ImageOcclusionModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 sm:h-8"
+              onClick={onClose}
+            >
               Cancel
             </Button>
             <Button
               type="button"
               size="sm"
+              className="h-9 sm:h-8"
               disabled={saving}
               onClick={() => void handleSave()}
             >

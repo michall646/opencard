@@ -29,7 +29,7 @@ export function ScopePicker({
   selectedIds,
   onChange,
   label = 'Folders & Documents',
-  placeholder = 'Search folders or documents...',
+  placeholder = 'Search notes...',
   expanded = false,
   required = false,
   emptyHint = 'Select at least one folder or document.',
@@ -121,8 +121,8 @@ export function ScopePicker({
 
   return (
     <div className={cn(expanded ? 'space-y-3' : 'space-y-2')}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span className="text-xs font-medium text-muted-foreground">
             {label}
           </span>
@@ -141,7 +141,7 @@ export function ScopePicker({
           <button
             type="button"
             onClick={() => onChange([])}
-            className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            className="text-xs text-muted-foreground hover:text-foreground px-1 py-0.5 cursor-pointer"
           >
             Clear
           </button>
@@ -162,15 +162,17 @@ export function ScopePicker({
             return (
               <span
                 key={id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground"
+                className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground max-w-full min-w-0"
               >
                 <RemIcon rem={item.rem} className="size-3 shrink-0" />
-                <span className="truncate max-w-44">{item.title}</span>
+                <span className="truncate max-w-[10.5rem] sm:max-w-44">
+                  {item.title}
+                </span>
                 <button
                   type="button"
                   aria-label={`Remove ${item.title}`}
                   onClick={() => toggleId(id)}
-                  className="rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="rounded p-1 sm:p-0.5 -mr-0.5 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
                 >
                   <X className="size-3" />
                 </button>
@@ -197,8 +199,8 @@ export function ScopePicker({
             className={cn(
               'w-full rounded-lg border border-input bg-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               expanded
-                ? 'h-10 pl-9 pr-8 text-sm'
-                : 'h-9 pl-8 pr-7 text-xs',
+                ? 'h-10 pl-9 pr-9 text-base sm:text-sm'
+                : 'h-10 sm:h-8 pl-8 pr-8 text-base sm:text-xs',
             )}
           />
           {query && (
@@ -206,7 +208,7 @@ export function ScopePicker({
               type="button"
               aria-label="Clear search"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 sm:p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <X className="size-3.5" />
             </button>
@@ -214,8 +216,8 @@ export function ScopePicker({
         </div>
 
         {expanded && (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
               {(
                 [
                   ['all', 'All'],
@@ -228,7 +230,7 @@ export function ScopePicker({
                   type="button"
                   onClick={() => setTypeFilter(kind)}
                   className={cn(
-                    'rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                     typeFilter === kind
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -249,7 +251,7 @@ export function ScopePicker({
       <div
         className={cn(
           'overflow-y-auto rounded-lg border bg-background/60 divide-y',
-          expanded ? 'max-h-72' : 'max-h-48',
+          expanded ? 'max-h-[40dvh] sm:max-h-72' : 'max-h-[34dvh] sm:max-h-48',
         )}
       >
         {filtered.length === 0 ? (
@@ -267,7 +269,7 @@ export function ScopePicker({
                 onClick={() => toggleId(rem.id)}
                 className={cn(
                   'w-full flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
-                  expanded ? 'px-3.5 py-2.5' : 'px-3 py-2',
+                  expanded ? 'px-3.5 py-3 sm:py-2.5' : 'px-3 py-2.5 sm:py-2',
                   selected
                     ? 'bg-primary/10 text-foreground'
                     : 'text-foreground/90 hover:bg-accent/50',
@@ -309,7 +311,7 @@ export function ScopePicker({
                   )}
                   <span
                     className={cn(
-                      'size-4 rounded border flex items-center justify-center transition-colors',
+                      'size-5 sm:size-4 rounded border flex items-center justify-center transition-colors',
                       selected
                         ? 'bg-primary border-primary text-primary-foreground'
                         : 'border-muted-foreground/40',

@@ -109,7 +109,7 @@ function SegmentedOptionRow<T extends string>({
             type="button"
             onClick={() => onSelect(val)}
             className={cn(
-              'rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer truncate px-2',
+              'rounded-md py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer truncate px-2',
               active
                 ? 'bg-background text-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground',
@@ -163,7 +163,7 @@ export function SchedulerSettingsTab({
     <div className="space-y-5">
       {/* Presets + Compact Preview */}
       <div className="space-y-2.5">
-        <div className="grid grid-cols-4 gap-1 rounded-lg border bg-muted/35 p-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-lg border bg-muted/35 p-1">
           {SCHEDULER_PRESETS.map((preset) => {
             const active = isPresetActive(preset.patch)
             return (
@@ -173,7 +173,7 @@ export function SchedulerSettingsTab({
                 title={preset.description}
                 onClick={() => update(preset.patch)}
                 className={cn(
-                  'rounded-md py-1.5 px-2 text-xs font-medium transition-colors cursor-pointer truncate',
+                  'rounded-md py-2 sm:py-1.5 px-2 text-xs font-medium transition-colors cursor-pointer truncate',
                   active
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -230,7 +230,7 @@ export function SchedulerSettingsTab({
       </div>
 
       {/* Daily Limits */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="space-y-1.5">
           <span className="block text-xs font-medium text-foreground">
             New cards / day
@@ -240,7 +240,7 @@ export function SchedulerSettingsTab({
             max={9999}
             value={scheduler.dailyNewLimit}
             onCommit={(v) => update({ dailyNewLimit: Math.round(v) })}
-            className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+            className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
           />
           <span className="block text-[11px] text-muted-foreground">
             0 for unlimited
@@ -256,7 +256,7 @@ export function SchedulerSettingsTab({
             max={9999}
             value={scheduler.dailyReviewLimit}
             onCommit={(v) => update({ dailyReviewLimit: Math.round(v) })}
-            className="w-full rounded-md border bg-background px-3 py-1.5 text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
+            className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm tabular-nums outline-none focus:ring-2 focus:ring-ring"
           />
           <span className="block text-[11px] text-muted-foreground">
             0 for unlimited
@@ -273,7 +273,7 @@ export function SchedulerSettingsTab({
           <SegmentedOptionRow<ReviewOrder>
             value={scheduler.reviewOrder}
             onSelect={(val) => update({ reviewOrder: val })}
-            gridClassName="grid-cols-3"
+            gridClassName="grid-cols-1 sm:grid-cols-3"
             options={[
               ['random', 'Random'],
               ['due_oldest', 'Most Overdue'],
@@ -296,6 +296,7 @@ export function SchedulerSettingsTab({
           <SegmentedOptionRow<NewReviewMix>
             value={scheduler.newReviewMix}
             onSelect={(val) => update({ newReviewMix: val })}
+            gridClassName="grid-cols-1 sm:grid-cols-3"
             options={[
               ['reviews_first', 'Reviews First'],
               ['interleave', 'Mixed'],
@@ -308,7 +309,7 @@ export function SchedulerSettingsTab({
       {/* Learning Steps */}
       <div className="space-y-3 border-t pt-4">
         <label className="flex items-center justify-between gap-4 cursor-pointer">
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-medium text-foreground">
               Short-term learning steps
             </div>
@@ -320,12 +321,12 @@ export function SchedulerSettingsTab({
             type="checkbox"
             checked={scheduler.enableShortTerm}
             onChange={(e) => update({ enableShortTerm: e.target.checked })}
-            className="accent-primary size-4 shrink-0"
+            className="accent-primary size-5 sm:size-4 shrink-0"
           />
         </label>
 
         {scheduler.enableShortTerm && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="space-y-1">
               <span className="block text-[11px] font-medium text-muted-foreground">
                 Learning steps
@@ -335,7 +336,7 @@ export function SchedulerSettingsTab({
                 onChange={(e) => update({ learningSteps: e.target.value })}
                 placeholder="1m, 10m"
                 className={cn(
-                  'w-full rounded-md border bg-background px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-ring',
+                  'w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono outline-none focus:ring-2 focus:ring-ring',
                   !learningValid && 'border-destructive',
                 )}
               />
@@ -355,7 +356,7 @@ export function SchedulerSettingsTab({
                 onChange={(e) => update({ relearningSteps: e.target.value })}
                 placeholder="10m"
                 className={cn(
-                  'w-full rounded-md border bg-background px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-ring',
+                  'w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono outline-none focus:ring-2 focus:ring-ring',
                   !relearningValid && 'border-destructive',
                 )}
               />
@@ -374,7 +375,7 @@ export function SchedulerSettingsTab({
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+          className="flex items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
         >
           <ChevronRight
             className={cn(
@@ -387,7 +388,7 @@ export function SchedulerSettingsTab({
 
         {showAdvanced && (
           <div className="space-y-4 pl-1">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1">
                 <span className="block text-[11px] font-medium text-muted-foreground">
                   Max interval (days)
@@ -397,7 +398,7 @@ export function SchedulerSettingsTab({
                   max={36500}
                   value={scheduler.maximumInterval}
                   onCommit={(v) => update({ maximumInterval: Math.round(v) })}
-                  className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
 
@@ -410,7 +411,7 @@ export function SchedulerSettingsTab({
                   onChange={(e) =>
                     update({ dayStartHour: Number(e.target.value) })
                   }
-                  className="w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                 >
                   {[0, 1, 2, 3, 4, 5, 6].map((h) => (
                     <option key={h} value={h}>
@@ -425,18 +426,18 @@ export function SchedulerSettingsTab({
                   In-session limit (min)
                 </span>
                 <BufferedNumberInput
-                  min={5}
-                  max={240}
+                  min={0}
+                  max={180}
                   value={scheduler.inSessionLimitMinutes}
                   onCommit={(v) =>
                     update({ inSessionLimitMinutes: Math.round(v) })
                   }
-                  className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <label className="space-y-1">
                 <span className="block text-[11px] font-medium text-muted-foreground">
                   Leech threshold (0 = off)
@@ -446,7 +447,7 @@ export function SchedulerSettingsTab({
                   max={100}
                   value={scheduler.leechThreshold}
                   onCommit={(v) => update({ leechThreshold: Math.round(v) })}
-                  className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs tabular-nums outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
 
@@ -466,7 +467,7 @@ export function SchedulerSettingsTab({
             </div>
 
             <div className="space-y-2.5">
-              <label className="flex items-center justify-between cursor-pointer">
+              <label className="flex items-center justify-between gap-4 cursor-pointer">
                 <span className="text-xs text-foreground">
                   Bury sibling cards until tomorrow
                 </span>
@@ -474,11 +475,11 @@ export function SchedulerSettingsTab({
                   type="checkbox"
                   checked={scheduler.burySiblings}
                   onChange={(e) => update({ burySiblings: e.target.checked })}
-                  className="accent-primary size-4"
+                  className="accent-primary size-5 sm:size-4 shrink-0"
                 />
               </label>
 
-              <label className="flex items-center justify-between cursor-pointer">
+              <label className="flex items-center justify-between gap-4 cursor-pointer">
                 <span className="text-xs text-foreground">
                   Enable interval fuzzing
                 </span>
@@ -486,13 +487,13 @@ export function SchedulerSettingsTab({
                   type="checkbox"
                   checked={scheduler.enableFuzz}
                   onChange={(e) => update({ enableFuzz: e.target.checked })}
-                  className="accent-primary size-4"
+                  className="accent-primary size-5 sm:size-4 shrink-0"
                 />
               </label>
             </div>
 
             <label className="block space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-medium text-muted-foreground">
                   Custom FSRS weights (w)
                 </span>
@@ -511,7 +512,7 @@ export function SchedulerSettingsTab({
                 value={scheduler.customWeights}
                 onChange={(e) => update({ customWeights: e.target.value })}
                 placeholder="Paste 17, 19, or 21 comma-separated weights..."
-                className="w-full rounded-md border bg-background p-2 text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-md border bg-background p-2 text-base sm:text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
           </div>

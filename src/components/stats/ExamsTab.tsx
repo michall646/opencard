@@ -277,28 +277,28 @@ export function ExamsTab({
     <div className="grid lg:grid-cols-[1.25fr_1fr] gap-5 items-start">
       {/* Left Column: Monthly Calendar + All Exams List */}
       <div className="space-y-4 min-w-0">
-        <section className="rounded-xl border bg-card/30 p-4 space-y-3">
+        <section className="rounded-xl border bg-card/30 p-3 sm:p-4 space-y-3 min-w-0">
           {/* Calendar Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center justify-between sm:justify-start gap-1.5 min-w-0">
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="size-7"
+                className="size-8 sm:size-7 shrink-0"
                 aria-label="Previous month"
                 onClick={goPrevMonth}
               >
                 <ChevronLeft className="size-3.5" />
               </Button>
-              <span className="text-sm font-semibold min-w-[8.5rem] text-center">
+              <span className="text-sm font-semibold sm:min-w-[8.5rem] px-1 text-center whitespace-nowrap">
                 {monthLabel}
               </span>
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="size-7"
+                className="size-8 sm:size-7 shrink-0"
                 aria-label="Next month"
                 onClick={goNextMonth}
               >
@@ -308,22 +308,33 @@ export function ExamsTab({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                className="hidden sm:inline-flex h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
                 onClick={goToday}
               >
                 Today
               </Button>
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 px-2.5 text-xs gap-1"
-              onClick={() => openCreateForDate(defaultExamDateKey(now))}
-            >
-              <Plus className="size-3.5" />
-              <span>Add Exam</span>
-            </Button>
+            <div className="flex items-center justify-between sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="sm:hidden h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground shrink-0"
+                onClick={goToday}
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 sm:h-7 px-2.5 text-xs gap-1 shrink-0"
+                onClick={() => openCreateForDate(defaultExamDateKey(now))}
+              >
+                <Plus className="size-3.5" />
+                <span>Add Exam</span>
+              </Button>
+            </div>
           </div>
 
           {/* Weekday Headers */}
@@ -353,19 +364,21 @@ export function ExamsTab({
                     }
                   }}
                   className={cn(
-                    'group relative min-h-[4.5rem] rounded-lg border p-1.5 flex flex-col gap-1 transition-colors cursor-pointer',
+                    'group relative min-h-[2.75rem] sm:min-h-[4.5rem] rounded-lg border border-transparent sm:border sm:border-border/70 p-1 sm:p-1.5 flex flex-col items-center sm:items-stretch gap-1 transition-colors cursor-pointer min-w-0',
                     cell.inMonth
-                      ? 'bg-background/70 hover:bg-accent/40'
-                      : 'bg-muted/20 text-muted-foreground/60 hover:bg-accent/25',
-                    cell.isToday && 'ring-1 ring-primary/70',
-                    isSelectedDayForCreate && 'border-primary bg-primary/5',
+                      ? 'bg-transparent sm:bg-background/70 hover:bg-accent/40'
+                      : 'bg-transparent sm:bg-muted/20 text-muted-foreground/35 sm:text-muted-foreground/60 hover:bg-accent/25',
+                    cell.isToday && 'sm:ring-1 sm:ring-primary/70',
+                    isSelectedDayForCreate &&
+                      'border-primary/60 bg-primary/10 sm:border-primary sm:bg-primary/5',
                   )}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-center sm:justify-between w-full">
                     <span
                       className={cn(
-                        'text-[11px] font-medium tabular-nums leading-none',
-                        cell.isToday && 'text-primary font-semibold',
+                        'text-xs sm:text-[11px] font-medium tabular-nums leading-none inline-flex items-center justify-center size-6 sm:size-auto rounded-full sm:rounded-none',
+                        cell.isToday &&
+                          'bg-primary text-primary-foreground sm:bg-transparent sm:text-primary font-semibold',
                       )}
                     >
                       {cell.day}
@@ -378,13 +391,42 @@ export function ExamsTab({
                         e.stopPropagation()
                         openCreateForDate(cell.dateKey)
                       }}
-                      className="size-4 rounded flex items-center justify-center text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
+                      className="hidden sm:flex size-4 rounded items-center justify-center text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground transition-opacity cursor-pointer"
                     >
                       <Plus className="size-2.5" />
                     </button>
                   </div>
 
-                  <div className="space-y-0.5 overflow-hidden">
+                  {dayPlans.length > 0 && (
+                    <div className="sm:hidden flex flex-wrap items-center justify-center gap-0.5">
+                      {dayPlans.slice(0, 4).map((plan) => {
+                        const meta = getExamStatusMeta(plan, now)
+                        const isSelected = selectedPlan?.id === plan.id
+                        return (
+                          <span
+                            key={plan.id}
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              isSelected
+                                ? 'bg-primary ring-1 ring-primary/40'
+                                : meta.tone === 'urgent'
+                                  ? 'bg-destructive'
+                                  : meta.tone === 'active'
+                                    ? 'bg-warning'
+                                    : 'bg-muted-foreground/60',
+                            )}
+                          />
+                        )
+                      })}
+                      {dayPlans.length > 4 && (
+                        <span className="text-[8px] leading-none text-muted-foreground">
+                          +
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="hidden sm:block space-y-0.5 overflow-hidden">
                     {dayPlans.slice(0, 2).map((plan) => {
                       const meta = getExamStatusMeta(plan, now)
                       const isSelected = selectedPlan?.id === plan.id
@@ -434,7 +476,7 @@ export function ExamsTab({
 
         {/* Compact All Exams List */}
         {sortedExams.length > 0 && (
-          <section className="space-y-2">
+          <section className="space-y-2 min-w-0">
             <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground px-0.5">
               All Exams ({sortedExams.length})
             </div>
@@ -455,11 +497,11 @@ export function ExamsTab({
                     type="button"
                     onClick={() => selectExam(plan)}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors cursor-pointer',
+                      'w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-3.5 py-2.5 text-left transition-colors cursor-pointer',
                       isSelected ? 'bg-accent/70' : 'hover:bg-accent/40',
                     )}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span
                         className={cn(
                           'size-2 rounded-full shrink-0',
@@ -481,7 +523,7 @@ export function ExamsTab({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 text-xs tabular-nums">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 text-xs tabular-nums">
                       {plan.scopeRemIds.length === 0 && (
                         <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning">
                           Needs scope
@@ -514,7 +556,7 @@ export function ExamsTab({
       </div>
 
       {/* Right Column: Detail & Edit / Empty */}
-      <div className="rounded-xl border bg-card/40 p-5 space-y-4 min-w-0">
+      <div className="rounded-xl border bg-card/40 p-3.5 sm:p-5 space-y-4 min-w-0">
         {!selectedPlan || !selectedStats ? (
           <div className="py-10 text-center space-y-3">
             <CalendarClock className="size-8 mx-auto text-muted-foreground/50" />
@@ -537,13 +579,13 @@ export function ExamsTab({
           </div>
         ) : isEditing ? (
           <form onSubmit={handleSaveEdit} className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Edit Exam</h2>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs"
+                className="h-8 sm:h-7 px-2.5 sm:px-2 text-xs"
                 onClick={() => setIsEditing(false)}
               >
                 Cancel
@@ -559,7 +601,7 @@ export function ExamsTab({
                   required
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
 
@@ -572,7 +614,7 @@ export function ExamsTab({
                   required
                   value={editDateKey}
                   onChange={(e) => setEditDateKey(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                 />
               </label>
             </div>
@@ -581,23 +623,25 @@ export function ExamsTab({
               <span className="text-xs font-medium text-muted-foreground">
                 Study Intensity
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 {INTENSITY_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => setEditIntensity(opt.value)}
                     className={cn(
-                      'rounded-lg border p-2 text-left transition-colors cursor-pointer',
+                      'rounded-lg border p-2.5 sm:p-2 text-left transition-colors cursor-pointer',
                       editIntensity === opt.value
                         ? 'bg-primary text-primary-foreground border-primary'
                         : 'bg-background hover:bg-accent',
                     )}
                   >
-                    <div className="text-[11px] font-medium">{opt.label}</div>
+                    <div className="text-xs sm:text-[11px] font-medium">
+                      {opt.label}
+                    </div>
                     <div
                       className={cn(
-                        'text-[10px]',
+                        'text-[11px] sm:text-[10px]',
                         editIntensity === opt.value
                           ? 'text-primary-foreground/80'
                           : 'text-muted-foreground',
@@ -632,6 +676,7 @@ export function ExamsTab({
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="h-9 sm:h-8"
                 onClick={() => setIsEditing(false)}
               >
                 Cancel
@@ -639,6 +684,7 @@ export function ExamsTab({
               <Button
                 type="submit"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={!editDateKey || editScopeIds.length === 0}
               >
                 Save Changes
@@ -679,7 +725,7 @@ export function ExamsTab({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7"
+                  className="size-8 sm:size-7"
                   title="Edit exam"
                   aria-label="Edit exam"
                   onClick={() => startEditing(selectedPlan)}
@@ -690,7 +736,7 @@ export function ExamsTab({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7"
+                  className="size-8 sm:size-7"
                   title={
                     selectedPlan.isActive ? 'Pause schedule' : 'Resume schedule'
                   }
@@ -709,7 +755,7 @@ export function ExamsTab({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground hover:text-destructive"
+                  className="size-8 sm:size-7 text-muted-foreground hover:text-destructive"
                   title="Delete exam"
                   aria-label="Delete exam"
                   onClick={() =>
@@ -724,14 +770,14 @@ export function ExamsTab({
             </div>
 
             {confirmDeleteId === selectedPlan.id && (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-destructive">Delete this exam?</span>
                 <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
                     variant="destructive"
                     size="sm"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-7 sm:h-6 px-2.5 sm:px-2 text-xs sm:text-[11px]"
                     onClick={async () => {
                       const idToDelete = selectedPlan.id
                       setConfirmDeleteId(null)
@@ -745,7 +791,7 @@ export function ExamsTab({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-7 sm:h-6 px-2.5 sm:px-2 text-xs sm:text-[11px]"
                     onClick={() => setConfirmDeleteId(null)}
                   >
                     Cancel
@@ -756,34 +802,36 @@ export function ExamsTab({
 
             {/* 3-Cell Stats Strip */}
             <div className="grid grid-cols-3 divide-x rounded-lg border bg-background/50">
-              <div className="px-3 py-2.5 space-y-0.5">
+              <div className="px-2 py-2 sm:px-3 sm:py-2.5 space-y-0.5 min-w-0">
                 <div className="text-[10px] font-medium text-muted-foreground">
                   Cards
                 </div>
                 <div className="text-base font-semibold tabular-nums">
                   {selectedStats.scopeCards.length}
                 </div>
-                <div className="text-[10px] text-muted-foreground tabular-nums">
+                <div className="text-[10px] text-muted-foreground tabular-nums truncate">
                   ~{selectedStats.dailyPace}/day
                 </div>
               </div>
-              <div className="px-3 py-2.5 space-y-0.5">
+              <div className="px-2 py-2 sm:px-3 sm:py-2.5 space-y-0.5 min-w-0">
                 <div className="text-[10px] font-medium text-muted-foreground">
                   Due Now
                 </div>
                 <div className="text-base font-semibold tabular-nums">
                   {selectedStats.dueCount}
                 </div>
-                <div className="text-[10px] text-muted-foreground">in queue</div>
+                <div className="text-[10px] text-muted-foreground truncate">
+                  in queue
+                </div>
               </div>
-              <div className="px-3 py-2.5 space-y-0.5">
+              <div className="px-2 py-2 sm:px-3 sm:py-2.5 space-y-0.5 min-w-0">
                 <div className="text-[10px] font-medium text-muted-foreground">
                   Mastered
                 </div>
                 <div className="text-base font-semibold tabular-nums">
                   {selectedStats.masteredPct}%
                 </div>
-                <div className="text-[10px] text-muted-foreground tabular-nums">
+                <div className="text-[10px] text-muted-foreground tabular-nums truncate">
                   {selectedStats.matureCount} mature
                 </div>
               </div>
@@ -804,8 +852,8 @@ export function ExamsTab({
                 Included Notes
               </div>
               {selectedPlan.scopeRemIds.length === 0 ? (
-                <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-warning">
-                  <span>
+                <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-warning">
+                  <span className="min-w-0">
                     No folder or document assigned. Assign a scope to activate
                     exam pacing.
                   </span>
@@ -813,7 +861,7 @@ export function ExamsTab({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs shrink-0"
+                    className="h-8 sm:h-7 px-2.5 sm:px-2 text-xs shrink-0"
                     onClick={() => startEditing(selectedPlan)}
                   >
                     Assign Scope
@@ -829,14 +877,14 @@ export function ExamsTab({
                         key={rem.id}
                         type="button"
                         onClick={() => onOpenRem(rem.id)}
-                        className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border bg-background px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs hover:bg-accent transition-colors cursor-pointer min-w-0 max-w-full"
                       >
                         {rem.type === 'folder' ? (
-                          <Folder className="size-3 text-muted-foreground" />
+                          <Folder className="size-3 shrink-0 text-muted-foreground" />
                         ) : (
-                          <FileText className="size-3 text-muted-foreground" />
+                          <FileText className="size-3 shrink-0 text-muted-foreground" />
                         )}
-                        <span className="truncate max-w-44">
+                        <span className="truncate max-w-[11rem] sm:max-w-44">
                           {rem.content || 'Untitled'}
                         </span>
                       </button>
@@ -853,7 +901,7 @@ export function ExamsTab({
                 size="sm"
                 disabled={selectedStats.scopeCards.length === 0}
                 onClick={() => onStudyExamPlan(selectedPlan)}
-                className="gap-1.5 flex-1"
+                className="gap-1.5 flex-1 min-w-[9rem]"
               >
                 <BookOpen className="size-3.5" />
                 <span>Study Queue ({selectedStats.dueCount})</span>

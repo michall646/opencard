@@ -135,6 +135,7 @@ function DocumentTitleInput({
   const lastCommittedRef = useRef(content)
   const focusedRef = useRef(false)
   const timerRef = useRef<number | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
     if (!focusedRef.current && content !== lastCommittedRef.current) {
@@ -144,8 +145,24 @@ function DocumentTitleInput({
     }
   }, [content])
 
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    const syncHeight = () => {
+      el.style.height = 'auto'
+      if (el.scrollHeight > 0) {
+        el.style.height = `${el.scrollHeight}px`
+      }
+    }
+    syncHeight()
+    window.addEventListener('resize', syncHeight)
+    return () => window.removeEventListener('resize', syncHeight)
+  }, [draft])
+
   return (
-    <input
+    <textarea
+      ref={textareaRef}
+      rows={1}
       value={draft}
       onFocus={() => {
         focusedRef.current = true
@@ -161,8 +178,14 @@ function DocumentTitleInput({
           void updateRemContent(remId, latestRef.current)
         }
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          e.currentTarget.blur()
+        }
+      }}
       onChange={(e) => {
-        const next = e.target.value
+        const next = e.target.value.replace(/\r?\n/g, ' ')
         latestRef.current = next
         setDraft(next)
         if (timerRef.current !== null) {
@@ -177,7 +200,7 @@ function DocumentTitleInput({
         }, 160)
       }}
       placeholder="Untitled Document"
-      className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"
+      className="flex-1 min-w-0 bg-transparent text-xl min-[360px]:text-2xl sm:text-3xl font-semibold tracking-tight leading-snug outline-none placeholder:text-muted-foreground/40 resize-none overflow-hidden py-0.5 break-words"
     />
   )
 }
@@ -313,7 +336,7 @@ export function DocumentEditor({
 
   useEffect(() => {
     if (!portalPickerOpen && !moreMenuOpen) return
-    function handleDown(e: MouseEvent) {
+    function handleDown(e: PointerEvent) {
       const target = e.target as Node
       if (
         portalPickerOpen &&
@@ -338,10 +361,10 @@ export function DocumentEditor({
         setMoreMenuPage('root')
       }
     }
-    document.addEventListener('mousedown', handleDown)
+    document.addEventListener('pointerdown', handleDown)
     window.addEventListener('keydown', handleKey)
     return () => {
-      document.removeEventListener('mousedown', handleDown)
+      document.removeEventListener('pointerdown', handleDown)
       window.removeEventListener('keydown', handleKey)
     }
   }, [portalPickerOpen, moreMenuOpen, portalMenuRef, moreMenuRef])
@@ -877,10 +900,10 @@ export function DocumentEditor({
       <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
         <div
           ref={editorAreaRef}
-          className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 py-6 pb-36 relative"
+          className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-10 pt-3 sm:pt-6 pb-32 relative"
         >
         {isFindOpen && (
-          <div className="sticky top-2 z-30 ml-auto mb-2 w-fit max-w-full flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg">
+          <div className="sticky top-2 z-30 ml-auto mb-2 w-full sm:w-fit max-w-full flex items-center gap-1 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg">
             <Search className="size-3.5 text-muted-foreground shrink-0" />
             <input
               ref={findInputRef}
@@ -899,9 +922,9 @@ export function DocumentEditor({
                 }
               }}
               placeholder="Find in note..."
-              className="w-36 sm:w-44 bg-transparent outline-none placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 sm:flex-initial sm:w-44 bg-transparent text-base sm:text-xs outline-none placeholder:text-muted-foreground"
             />
-            <span className="text-[11px] text-muted-foreground tabular-nums px-1">
+            <span className="text-[11px] text-muted-foreground tabular-nums px-1 shrink-0">
               {findMatches.length > 0
                 ? `${safeFindIdx + 1} / ${findMatches.length}`
                 : '0 / 0'}
@@ -911,7 +934,7 @@ export function DocumentEditor({
               aria-label="Previous match"
               disabled={findMatches.length === 0}
               onClick={() => setFindMatchIdx((i) => i - 1)}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+              className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer shrink-0"
             >
               <ChevronUp className="size-3.5" />
             </button>
@@ -920,7 +943,7 @@ export function DocumentEditor({
               aria-label="Next match"
               disabled={findMatches.length === 0}
               onClick={() => setFindMatchIdx((i) => i + 1)}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+              className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer shrink-0"
             >
               <ChevronDown className="size-3.5" />
             </button>
@@ -928,14 +951,14 @@ export function DocumentEditor({
               type="button"
               aria-label="Close find"
               onClick={() => setFindState({ open: false, remId: activeRem.id })}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer shrink-0"
             >
               <X className="size-3.5" />
             </button>
           </div>
         )}
         <div
-          className="w-full mx-auto space-y-5"
+          className="w-full mx-auto space-y-3 sm:space-y-5"
           style={{ maxWidth: 'var(--editor-max-width, 48rem)' }}
         >
           {breadcrumbs.length > 1 && (
@@ -943,14 +966,14 @@ export function DocumentEditor({
               {breadcrumbs.map((crumb, index) => {
                 const isLast = index === breadcrumbs.length - 1
                 return (
-                  <span key={crumb.id} className="flex items-center gap-1">
+                  <span key={crumb.id} className="flex items-center gap-1 min-w-0">
                     {index > 0 && <span>/</span>}
                     <button
                       type="button"
                       disabled={isLast}
                       onClick={() => onSelectRem(crumb.id)}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors',
+                        'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors max-w-full',
                         isLast
                           ? 'text-foreground font-medium'
                           : 'hover:bg-accent hover:text-foreground cursor-pointer',
@@ -959,7 +982,9 @@ export function DocumentEditor({
                       {(crumb.type === 'folder' || crumb.type === 'document') && (
                         <RemIcon rem={crumb} className="size-3.5 shrink-0" />
                       )}
-                      <span>{crumb.content || 'Untitled'}</span>
+                      <span className="max-w-[140px] sm:max-w-none truncate">
+                        {crumb.content || 'Untitled'}
+                      </span>
                     </button>
                   </span>
                 )
@@ -967,8 +992,8 @@ export function DocumentEditor({
             </nav>
           )}
 
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 pb-3 border-b border-border/50 sm:pb-0 sm:border-b-0">
+            <div className="flex items-start gap-2 sm:gap-2.5 flex-1 min-w-0">
               {activeRem.type === 'document' && (
                 <button
                   ref={appearanceBtnRef}
@@ -985,12 +1010,12 @@ export function DocumentEditor({
                     )
                   }}
                   className={cn(
-                    'size-9 sm:size-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                    'size-8 sm:size-10 mt-0.5 sm:mt-0 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
                     getRemColorConfig(activeRem.iconColor)?.badgeBgClass ??
                       'border-transparent hover:border-border hover:bg-accent',
                   )}
                 >
-                  <RemIcon rem={activeRem} className="size-5 sm:size-6" />
+                  <RemIcon rem={activeRem} className="size-4 sm:size-6" />
                 </button>
               )}
               <DocumentTitleInput
@@ -1001,111 +1026,137 @@ export function DocumentEditor({
             </div>
             <div
               ref={headerActionsRef}
-              className="flex items-center gap-1.5 shrink-0 relative"
+              className="flex flex-wrap items-center justify-between sm:justify-end gap-1 w-full sm:w-auto shrink-0 relative"
             >
-              <ExamIndicator
-                exams={upcomingExams}
-                onStudyExamPlan={onStudyExamPlan}
-                onOpenExam={onOpenExam}
-              />
+              <div className="flex items-center gap-0.5 sm:gap-1 order-last sm:order-first ml-auto sm:ml-0">
+                <ExamIndicator
+                  exams={upcomingExams}
+                  onStudyExamPlan={onStudyExamPlan}
+                  onOpenExam={onOpenExam}
+                />
 
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                aria-label="Find in note"
-                title="Find in note (Ctrl+F)"
-                onClick={() => {
-                  setFindState({ open: true, remId: activeRem.id })
-                  window.setTimeout(() => {
-                    findInputRef.current?.focus()
-                    findInputRef.current?.select()
-                  }, 0)
-                }}
-              >
-                <Search className="size-3.5" />
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="Find in note"
+                  title="Find in note (Ctrl+F)"
+                  onClick={() => {
+                    setFindState({ open: true, remId: activeRem.id })
+                    window.setTimeout(() => {
+                      findInputRef.current?.focus()
+                      findInputRef.current?.select()
+                    }, 0)
+                  }}
+                >
+                  <Search className="size-3.5" />
+                </Button>
 
-              {aiConfigured && (
-                <>
-                  <Button
-                    type="button"
-                    variant={askAiOpen ? 'secondary' : 'ghost'}
-                    size="icon"
-                    className="size-8"
-                    data-testid="doc-ask-ai-btn"
-                    aria-label="Ask AI"
-                    aria-pressed={askAiOpen}
-                    title={
-                      askAiOpen
-                        ? 'Hide Ask AI sidebar'
-                        : 'Open Ask AI sidebar alongside your notes'
-                    }
-                    onClick={() => {
-                      if (askAiOpen) {
-                        setAskAiOpen(false)
-                        return
+                {aiConfigured && (
+                  <>
+                    <Button
+                      type="button"
+                      variant={askAiOpen ? 'secondary' : 'ghost'}
+                      size="icon"
+                      className="size-8"
+                      data-testid="doc-ask-ai-btn"
+                      aria-label="Ask AI"
+                      aria-pressed={askAiOpen}
+                      title={
+                        askAiOpen
+                          ? 'Hide Ask AI sidebar'
+                          : 'Open Ask AI sidebar alongside your notes'
                       }
-                      setAskAiDocState((prev) => ({
-                        remId: activeRemId,
-                        messages:
-                          prev.remId === activeRemId ? prev.messages : [],
-                        scope: { mode: 'document', blockIds: [] },
-                      }))
-                      setAskAiOpen(true)
-                    }}
-                  >
-                    <MessageSquare className="size-3.5 text-primary" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8"
-                    data-testid="doc-generate-cards-btn"
-                    aria-label="Generate AI flashcards"
-                    title="Generate flashcards from this document with AI"
-                    onClick={() =>
-                      setCardGenRequest({
-                        mode: 'document',
-                        blockIds: [],
-                        targetRemId: null,
-                        scope: 'document',
-                      })
-                    }
-                  >
-                    <Sparkles className="size-3.5 text-primary" />
-                  </Button>
-                  {onStartTeachBack && (
+                      onClick={() => {
+                        if (askAiOpen) {
+                          setAskAiOpen(false)
+                          return
+                        }
+                        setAskAiDocState((prev) => ({
+                          remId: activeRemId,
+                          messages:
+                            prev.remId === activeRemId ? prev.messages : [],
+                          scope: { mode: 'document', blockIds: [] },
+                        }))
+                        setAskAiOpen(true)
+                      }}
+                    >
+                      <MessageSquare className="size-3.5 text-primary" />
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       className="size-8"
-                      data-testid="doc-teach-back-btn"
-                      aria-label="Feynman Teach-Back"
-                      title="Practice explaining this document with Feynman Teach-Back"
+                      data-testid="doc-generate-cards-btn"
+                      aria-label="Generate AI flashcards"
+                      title="Generate flashcards from this document with AI"
                       onClick={() =>
-                        onStartTeachBack({
-                          kind: 'document',
-                          remId: activeRem.id,
+                        setCardGenRequest({
+                          mode: 'document',
+                          blockIds: [],
+                          targetRemId: null,
+                          scope: 'document',
                         })
                       }
                     >
-                      <GraduationCap className="size-3.5 text-primary" />
+                      <Sparkles className="size-3.5 text-primary" />
                     </Button>
-                  )}
-                </>
-              )}
+                    {onStartTeachBack && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        data-testid="doc-teach-back-btn"
+                        aria-label="Feynman Teach-Back"
+                        title="Practice explaining this document with Feynman Teach-Back"
+                        onClick={() =>
+                          onStartTeachBack({
+                            kind: 'document',
+                            remId: activeRem.id,
+                          })
+                        }
+                      >
+                        <GraduationCap className="size-3.5 text-primary" />
+                      </Button>
+                    )}
+                  </>
+                )}
+
+                <div ref={moreBtnRef} className="inline-flex">
+                  <Button
+                    type="button"
+                    variant={moreMenuOpen ? 'secondary' : 'ghost'}
+                    size="icon"
+                    className="size-8 text-muted-foreground hover:text-foreground"
+                    data-testid="doc-more-menu-btn"
+                    aria-label="More note options"
+                    aria-haspopup="menu"
+                    aria-expanded={moreMenuOpen}
+                    title="More note options"
+                    onClick={() => {
+                      setPortalPickerOpen(false)
+                      setMoreMenuPage('root')
+                      setMoreMenuOpen((prev) => !prev)
+                    }}
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </Button>
+                </div>
+              </div>
 
               {!deckDisabledState.isDisabled && (
-                <div data-onboarding="study-action" className="inline-flex">
+                <div
+                  data-onboarding="study-action"
+                  className="inline-flex order-first sm:order-last"
+                >
                   {totalCards === 0 ? (
                     <Button
                       variant="outline"
                       size="sm"
                       disabled
-                      className="gap-1.5 text-muted-foreground"
+                      className="h-8 gap-1.5 text-muted-foreground"
                       title={
                         docSuspendedCount > 0
                           ? `0 active cards (${docSuspendedCount} suspended)`
@@ -1153,40 +1204,19 @@ export function DocumentEditor({
                   )}
                 </div>
               )}
-
-              <div ref={moreBtnRef} className="inline-flex">
-                <Button
-                  type="button"
-                  variant={moreMenuOpen ? 'secondary' : 'ghost'}
-                  size="icon"
-                  className="size-8 text-muted-foreground hover:text-foreground"
-                  data-testid="doc-more-menu-btn"
-                  aria-label="More note options"
-                  aria-haspopup="menu"
-                  aria-expanded={moreMenuOpen}
-                  title="More note options"
-                  onClick={() => {
-                    setPortalPickerOpen(false)
-                    setMoreMenuPage('root')
-                    setMoreMenuOpen((prev) => !prev)
-                  }}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </div>
               {portalPickerOpen && (
                 <FloatingPortal>
                   <div
                     ref={portalMenuRef}
                     style={portalMenuStyle}
-                    className="w-72 rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2"
+                    className="w-[min(18rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-lg border bg-popover p-2 text-popover-foreground shadow-xl z-40 space-y-2"
                   >
                     <input
                       autoFocus
                       value={portalSearch}
                       onChange={(e) => setPortalSearch(e.target.value)}
                       placeholder="Search doc or bullet to embed..."
-                      className="w-full rounded border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full rounded border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-1 focus:ring-ring"
                     />
                     <div className="max-h-48 overflow-y-auto space-y-0.5">
                       {portalCandidates.length === 0 ? (
@@ -1199,7 +1229,7 @@ export function DocumentEditor({
                             key={cand.id}
                             type="button"
                             onClick={() => void handleInsertPortal(cand)}
-                            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                            className="flex w-full items-center gap-2 rounded px-2 py-2 sm:py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
                           >
                             {cand.type === 'document' ? (
                               <RemIcon rem={cand} className="size-3.5 shrink-0" />
@@ -1222,7 +1252,7 @@ export function DocumentEditor({
                     role="menu"
                     data-testid="doc-more-menu"
                     style={moreMenuStyle}
-                    className="w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
+                    className="w-[min(15rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl z-40 space-y-0.5"
                   >
                     {moreMenuPage === 'root' && (
                       <>
@@ -1780,7 +1810,7 @@ export function DocumentEditor({
       )}
 
       {aiToast && (
-        <div className="fixed bottom-4 right-4 z-50 rounded-lg border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg">
+        <div className="fixed inset-x-3 bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4rem))] md:inset-x-auto md:bottom-4 md:right-4 z-50 rounded-lg border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg text-center md:text-left">
           {aiToast}
         </div>
       )}

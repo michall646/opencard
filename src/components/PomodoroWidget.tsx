@@ -57,17 +57,49 @@ export function PomodoroWidget({
         setOpen(false)
       }
     }
-    document.addEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('pointerdown', handleOutsideClick)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('pointerdown', handleOutsideClick)
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [open, floatingRef])
 
   return (
     <div className="relative" ref={popoverRef}>
-      <div className="flex items-center rounded-md border bg-card/80 h-8 overflow-hidden">
+      {/* Mobile compact trigger: icon when idle, slim pill when running */}
+      <div className="sm:hidden flex items-center">
+        {running ? (
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-label="Pomodoro timer running"
+            title="Pomodoro timer running"
+            className="h-8 px-2 rounded-full bg-accent/80 text-foreground inline-flex items-center gap-1.5 text-xs font-medium tabular-nums hover:bg-accent transition-colors cursor-pointer"
+          >
+            <span
+              className={cn(
+                'size-1.5 rounded-full animate-pulse',
+                phase === 'focus' ? 'bg-success' : 'bg-warning',
+              )}
+            />
+            <span>{formattedTime}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-label="Pomodoro timer"
+            title="Pomodoro timer settings"
+            className="size-9 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+          >
+            <Timer className="size-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Desktop split pill trigger */}
+      <div className="hidden sm:flex items-center rounded-md border bg-card/80 h-8 overflow-hidden">
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
@@ -84,7 +116,7 @@ export function PomodoroWidget({
                 : 'bg-warning',
             )}
           />
-          <Timer className="size-3.5 text-muted-foreground hidden sm:inline" />
+          <Timer className="size-3.5 text-muted-foreground" />
           <span className="tabular-nums">{formattedTime}</span>
         </button>
 
@@ -103,7 +135,7 @@ export function PomodoroWidget({
           <div
             ref={floatingRef}
             style={style}
-            className="w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl z-50 space-y-4"
+            className="w-[min(18rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover p-3.5 sm:p-4 text-popover-foreground shadow-xl z-50 space-y-4"
           >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -119,6 +151,43 @@ export function PomodoroWidget({
             </button>
           </div>
 
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  'size-2 rounded-full',
+                  phase === 'focus'
+                    ? running
+                      ? 'bg-success animate-pulse'
+                      : 'bg-primary'
+                    : 'bg-warning',
+                )}
+              />
+              <span className="text-sm font-semibold tabular-nums">
+                {formattedTime}
+              </span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={running ? 'outline' : 'default'}
+              className="h-8 px-3 text-xs gap-1.5"
+              onClick={toggleRun}
+            >
+              {running ? (
+                <>
+                  <Pause className="size-3.5" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="size-3.5" />
+                  <span>Start</span>
+                </>
+              )}
+            </Button>
+          </div>
+
           <div className="grid grid-cols-3 gap-1">
             {(
               [
@@ -132,7 +201,7 @@ export function PomodoroWidget({
                 type="button"
                 onClick={() => switchPhase(key)}
                 className={cn(
-                  'rounded-md py-1.5 text-xs font-medium border transition-colors cursor-pointer',
+                  'rounded-md py-2 sm:py-1.5 text-xs font-medium border transition-colors cursor-pointer',
                   phase === key
                     ? 'bg-primary text-primary-foreground border-primary'
                     : 'bg-background text-muted-foreground hover:bg-accent',
@@ -157,7 +226,7 @@ export function PomodoroWidget({
                   key={p.label}
                   variant="outline"
                   size="sm"
-                  className="h-7 text-xs"
+                  className="h-8 sm:h-7 text-xs"
                   onClick={() => applyPreset(p.f, p.s, p.l)}
                 >
                   {p.label}
@@ -184,13 +253,13 @@ export function PomodoroWidget({
                   max={180}
                   value={config[field]}
                   onChange={(e) => updateField(field, Number(e.target.value))}
-                  className="w-full rounded border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+                  className="w-full rounded border bg-background px-2 py-1 text-base sm:text-xs outline-none focus:ring-1 focus:ring-ring"
                 />
               </label>
             ))}
           </div>
 
-          <label className="flex items-center justify-between text-xs cursor-pointer">
+          <label className="flex items-center justify-between gap-2 py-1 text-xs cursor-pointer">
             <span className="text-muted-foreground">
               Auto-start next interval
             </span>
@@ -198,11 +267,11 @@ export function PomodoroWidget({
               type="checkbox"
               checked={config.autoStart}
               onChange={(e) => setAutoStart(e.target.checked)}
-              className="accent-primary"
+              className="size-4 accent-primary"
             />
           </label>
 
-          <div className="border-t pt-2.5 flex items-center justify-between text-xs text-muted-foreground">
+          <div className="border-t pt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span>Today: {todayStats.minutes}m focused</span>
             <span>
               {!trackingEnabled

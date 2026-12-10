@@ -61,7 +61,7 @@ export function BlockActionsMenu({
   })
 
   useEffect(() => {
-    function handleDown(e: MouseEvent) {
+    function handleDown(e: PointerEvent) {
       if (floatingRef.current && !floatingRef.current.contains(e.target as Node)) {
         onClose()
       }
@@ -72,10 +72,10 @@ export function BlockActionsMenu({
         onClose()
       }
     }
-    document.addEventListener('mousedown', handleDown)
+    document.addEventListener('pointerdown', handleDown)
     window.addEventListener('keydown', handleKey)
     return () => {
-      document.removeEventListener('mousedown', handleDown)
+      document.removeEventListener('pointerdown', handleDown)
       window.removeEventListener('keydown', handleKey)
     }
   }, [onClose, floatingRef])
@@ -93,7 +93,7 @@ export function BlockActionsMenu({
         ref={floatingRef}
         style={style}
         onMouseDown={(e) => e.preventDefault()}
-        className="z-50 w-56 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-2xl space-y-1.5 text-xs"
+        className="z-50 w-[min(14rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-2xl space-y-1.5 text-xs"
       >
       <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         Turn into
@@ -119,7 +119,7 @@ export function BlockActionsMenu({
               turnRemBlocksInto(editor, [remId], type)
               onClose()
             }}
-            className="rounded px-2 py-1 text-left hover:bg-accent cursor-pointer"
+            className="rounded px-2 py-1.5 sm:py-1 text-left hover:bg-accent cursor-pointer"
           >
             {label}
           </button>
@@ -140,7 +140,7 @@ export function BlockActionsMenu({
                 setRemBlocksHighlightColor(editor, [remId], c.id)
                 onClose()
               }}
-              className="rounded p-1 hover:bg-accent cursor-pointer"
+              className="rounded p-1.5 sm:p-1 hover:bg-accent cursor-pointer"
             >
               <span className={`block size-3.5 rounded-full ${c.swatchClass}`} />
             </button>
@@ -152,7 +152,7 @@ export function BlockActionsMenu({
               setRemBlocksHighlightColor(editor, [remId], null)
               onClose()
             }}
-            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
           >
             <Eraser className="size-3.5" />
           </button>
@@ -171,7 +171,7 @@ export function BlockActionsMenu({
               rewriteOrInsertCardDirection(editor, remId, 'forward')
               onClose()
             }}
-            className="flex-1 rounded border py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="flex-1 rounded border py-2 sm:py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <ArrowRight className="size-3.5" />
           </button>
@@ -182,7 +182,7 @@ export function BlockActionsMenu({
               rewriteOrInsertCardDirection(editor, remId, 'reverse')
               onClose()
             }}
-            className="flex-1 rounded border py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="flex-1 rounded border py-2 sm:py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <ArrowLeft className="size-3.5" />
           </button>
@@ -193,7 +193,7 @@ export function BlockActionsMenu({
               rewriteOrInsertCardDirection(editor, remId, 'bidirectional')
               onClose()
             }}
-            className="flex-1 rounded border py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="flex-1 rounded border py-2 sm:py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <ArrowLeftRight className="size-3.5" />
           </button>
@@ -205,7 +205,7 @@ export function BlockActionsMenu({
                 swapRemBlocksCardSides(editor, [remId])
                 onClose()
               }}
-              className="rounded border px-2 py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
+              className="rounded border px-2.5 sm:px-2 py-2 sm:py-1 flex items-center justify-center hover:bg-accent cursor-pointer"
             >
               <ArrowDownUp className="size-3.5" />
             </button>
@@ -223,7 +223,7 @@ export function BlockActionsMenu({
               outdentSelectedBlocks(editor)
               onClose()
             }}
-            className="rounded py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="rounded py-2 sm:py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <IndentDecrease className="size-3.5" />
           </button>
@@ -235,7 +235,7 @@ export function BlockActionsMenu({
               indentSelectedBlocks(editor)
               onClose()
             }}
-            className="rounded py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="rounded py-2 sm:py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <IndentIncrease className="size-3.5" />
           </button>
@@ -247,7 +247,7 @@ export function BlockActionsMenu({
               moveSelectedBlocks(editor, -1)
               onClose()
             }}
-            className="rounded py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="rounded py-2 sm:py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <ArrowUp className="size-3.5" />
           </button>
@@ -259,7 +259,7 @@ export function BlockActionsMenu({
               moveSelectedBlocks(editor, 1)
               onClose()
             }}
-            className="rounded py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
+            className="rounded py-2 sm:py-1.5 flex items-center justify-center hover:bg-accent cursor-pointer"
           >
             <ArrowDown className="size-3.5" />
           </button>
@@ -271,7 +271,7 @@ export function BlockActionsMenu({
             onZoomRem(remId)
             onClose()
           }}
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-accent cursor-pointer"
+          className="flex w-full items-center gap-2 rounded px-2 py-2 sm:py-1.5 hover:bg-accent cursor-pointer"
         >
           <ZoomIn className="size-3.5" />
           <span>Zoom into block</span>
@@ -282,7 +282,7 @@ export function BlockActionsMenu({
             duplicateRemBlockById(editor, remId)
             onClose()
           }}
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-accent cursor-pointer"
+          className="flex w-full items-center gap-2 rounded px-2 py-2 sm:py-1.5 hover:bg-accent cursor-pointer"
         >
           <CopyPlus className="size-3.5" />
           <span>Duplicate</span>
@@ -293,7 +293,7 @@ export function BlockActionsMenu({
             deleteRemBlocksByIds(editor, [remId])
             onClose()
           }}
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-destructive hover:bg-destructive/15 cursor-pointer"
+          className="flex w-full items-center gap-2 rounded px-2 py-2 sm:py-1.5 text-destructive hover:bg-destructive/15 cursor-pointer"
         >
           <Trash2 className="size-3.5" />
           <span>Delete</span>

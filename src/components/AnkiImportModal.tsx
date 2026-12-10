@@ -93,7 +93,7 @@ export function AnkiImportModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={() => {
         if (!importing) onCancel()
       }}
@@ -102,10 +102,10 @@ export function AnkiImportModal({
         role="dialog"
         aria-modal="true"
         aria-label="Anki Import Preview"
-        className="w-full max-w-xl max-h-[85vh] rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-xl max-h-[92dvh] sm:max-h-[85dvh] rounded-t-2xl sm:rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="border-b px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileArchive className="size-4 text-primary shrink-0" />
             <div className="min-w-0">
@@ -122,13 +122,13 @@ export function AnkiImportModal({
             aria-label="Close Anki import preview"
             disabled={importing}
             onClick={onCancel}
-            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+            className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer shrink-0"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-lg border bg-card/60 p-2.5">
               <div className="text-[11px] text-muted-foreground">Decks</div>
@@ -191,7 +191,7 @@ export function AnkiImportModal({
                 {visibleDecks.map((deck) => (
                   <span
                     key={deck}
-                    className="rounded bg-accent/70 px-2 py-0.5 text-[11px] text-foreground"
+                    className="rounded bg-accent/70 px-2 py-0.5 text-[11px] text-foreground break-words max-w-full"
                   >
                     {deck}
                   </span>
@@ -218,7 +218,7 @@ export function AnkiImportModal({
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                       <span className="truncate">{note.deckPath.join(' / ')}</span>
-                      <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] uppercase">
+                      <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] uppercase shrink-0">
                         {note.kind}
                       </span>
                     </div>
@@ -235,7 +235,7 @@ export function AnkiImportModal({
 
           {parsed.skipped.length > 0 && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
                   <AlertTriangle className="size-3.5 shrink-0" />
                   {parsed.skipped.length} item
@@ -244,7 +244,7 @@ export function AnkiImportModal({
                 <button
                   type="button"
                   onClick={() => setShowSkippedDetails((s) => !s)}
-                  className="text-[11px] underline underline-offset-2 cursor-pointer"
+                  className="text-[11px] underline underline-offset-2 cursor-pointer py-0.5"
                 >
                   {showSkippedDetails ? 'Hide details' : 'Show details'}
                 </button>
@@ -265,12 +265,12 @@ export function AnkiImportModal({
           <label className="flex items-start gap-2.5 rounded-lg border bg-card/40 p-3 cursor-pointer">
             <input
               type="checkbox"
-              className="mt-0.5 rounded border-border accent-primary"
+              className="mt-0.5 size-5 sm:size-4 shrink-0 rounded border-border accent-primary"
               disabled={!parsed.hasSchedulingData || importing}
               checked={parsed.hasSchedulingData ? preserveScheduling : false}
               onChange={(e) => setPreserveScheduling(e.target.checked)}
             />
-            <span className="space-y-0.5">
+            <span className="space-y-0.5 min-w-0">
               <span className="block font-medium text-foreground">
                 Preserve Anki review scheduling / FSRS state
               </span>
@@ -289,10 +289,11 @@ export function AnkiImportModal({
           )}
         </div>
 
-        <div className="border-t px-5 py-3 flex items-center justify-end gap-2 shrink-0 bg-card/30">
+        <div className="border-t px-4 sm:px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex flex-wrap items-center justify-end gap-2 shrink-0 bg-card/30">
           <Button
             variant="ghost"
             size="sm"
+            className="h-9 sm:h-8"
             disabled={importing}
             onClick={onCancel}
           >
@@ -301,7 +302,7 @@ export function AnkiImportModal({
           <Button
             size="sm"
             disabled={importing || parsed.notes.length === 0}
-            className="gap-1.5"
+            className="h-9 sm:h-8 gap-1.5"
             onClick={() =>
               void onConfirm({
                 preserveScheduling:

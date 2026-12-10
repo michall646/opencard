@@ -230,20 +230,20 @@ function CardDoctorModalBody({
         abortRef.current?.abort()
         onClose()
       }}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90dvh] rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90dvh] rounded-t-2xl sm:rounded-2xl border bg-popover text-popover-foreground shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="border-b px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/50">
+        <div className="border-b px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-card/50">
           <div className="flex items-center gap-2 min-w-0">
             <Stethoscope className="size-4 text-destructive shrink-0" />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h2 className="text-sm font-semibold truncate">Card Doctor</h2>
-                <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                <span className="rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive shrink-0">
                   Leech · {card.lapses} lapses
                 </span>
               </div>
@@ -260,7 +260,7 @@ function CardDoctorModalBody({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            className="size-9 sm:size-8 shrink-0"
             aria-label="Close modal"
             onClick={() => {
               abortRef.current?.abort()
@@ -464,7 +464,7 @@ function CardDoctorModalBody({
                     <div className="space-y-1.5 text-xs">
                       <label
                         className={cn(
-                          'flex items-start gap-2 rounded-lg border p-2.5 cursor-pointer transition-colors',
+                          'flex items-start gap-2.5 rounded-lg border p-3 sm:p-2.5 cursor-pointer transition-colors',
                           effectiveMode === 'insert_and_suspend'
                             ? 'border-primary bg-primary/5'
                             : 'hover:bg-accent/40',
@@ -476,9 +476,9 @@ function CardDoctorModalBody({
                           value="insert_and_suspend"
                           checked={effectiveMode === 'insert_and_suspend'}
                           onChange={() => setApplyMode('insert_and_suspend')}
-                          className="mt-0.5"
+                          className="mt-0.5 size-4 shrink-0"
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-medium">
                             Insert below &amp; suspend original leech (Recommended)
                           </div>
@@ -493,7 +493,7 @@ function CardDoctorModalBody({
                       {canReplaceOriginal && (
                         <label
                           className={cn(
-                            'flex items-start gap-2 rounded-lg border p-2.5 cursor-pointer transition-colors',
+                            'flex items-start gap-2.5 rounded-lg border p-3 sm:p-2.5 cursor-pointer transition-colors',
                             effectiveMode === 'replace'
                               ? 'border-primary bg-primary/5'
                               : 'hover:bg-accent/40',
@@ -505,7 +505,7 @@ function CardDoctorModalBody({
                             value="replace"
                             checked={effectiveMode === 'replace'}
                             onChange={() => setApplyMode('replace')}
-                            className="mt-0.5"
+                            className="mt-0.5 size-4 shrink-0"
                           />
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="font-medium">
@@ -526,7 +526,7 @@ function CardDoctorModalBody({
 
                       <label
                         className={cn(
-                          'flex items-start gap-2 rounded-lg border p-2.5 cursor-pointer transition-colors',
+                          'flex items-start gap-2.5 rounded-lg border p-3 sm:p-2.5 cursor-pointer transition-colors',
                           effectiveMode === 'insert_keep'
                             ? 'border-primary bg-primary/5'
                             : 'hover:bg-accent/40',
@@ -538,9 +538,9 @@ function CardDoctorModalBody({
                           value="insert_keep"
                           checked={effectiveMode === 'insert_keep'}
                           onChange={() => setApplyMode('insert_keep')}
-                          className="mt-0.5"
+                          className="mt-0.5 size-4 shrink-0"
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-medium">
                             Insert below &amp; keep original active
                           </div>
@@ -559,11 +559,12 @@ function CardDoctorModalBody({
         </div>
 
         {/* Footer */}
-        <div className="border-t bg-muted/20 px-4 py-3 flex items-center justify-end gap-2 shrink-0">
+        <div className="border-t bg-muted/20 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex flex-wrap items-center justify-end gap-2 shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="h-9 sm:h-8"
             onClick={() => {
               abortRef.current?.abort()
               onClose()
@@ -583,7 +584,7 @@ function CardDoctorModalBody({
               selectedCards.length === 0
             }
             onClick={() => void handleApply()}
-            className="gap-1.5"
+            className="h-9 sm:h-8 gap-1.5"
           >
             {applying && <Loader2 className="size-3.5 animate-spin" />}
             <span>

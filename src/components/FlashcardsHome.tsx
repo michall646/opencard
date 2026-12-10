@@ -176,24 +176,24 @@ export function FlashcardsHome({
     <main className="flex-1 overflow-y-auto">
       <div
         className={cn(
-          'mx-auto px-5 sm:px-8 py-8 space-y-6 transition-[max-width]',
+          'mx-auto px-3.5 sm:px-8 pt-3 pb-8 sm:py-8 space-y-4 sm:space-y-6 transition-[max-width]',
           activeTab === 'overview' ? 'max-w-3xl' : 'max-w-5xl',
         )}
       >
         {/* Header & Tab Shell */}
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+        <div className="flex flex-col-reverse md:flex-col gap-2.5 md:gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3">
+            <div className="hidden md:flex items-center gap-2">
               <BookOpen className="size-4 text-muted-foreground" />
               <h1 className="text-lg font-semibold tracking-tight">Flashcards</h1>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-end gap-1 w-full md:w-auto">
               {onOpenStatsSettings && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                  className="h-7 sm:h-8 px-2 gap-1.5 text-[11px] sm:text-xs text-muted-foreground hover:text-foreground"
                   onClick={onOpenStatsSettings}
                 >
                   <ShieldCheck className="size-3.5" />
@@ -203,7 +203,7 @@ export function FlashcardsHome({
               <Button
                 variant="ghost"
                 size="sm"
-                className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                className="h-7 sm:h-8 px-2 gap-1.5 text-[11px] sm:text-xs text-muted-foreground hover:text-foreground"
                 onClick={onOpenSchedulerSettings}
               >
                 <SlidersHorizontal className="size-3.5" />
@@ -215,34 +215,34 @@ export function FlashcardsHome({
           <div
             role="tablist"
             aria-label="Flashcards sections"
-            className="inline-flex flex-wrap rounded-xl border bg-card/40 p-1 gap-1"
+            className="grid grid-cols-5 sm:flex w-full sm:w-fit max-w-full rounded-xl border bg-card/40 p-1 gap-0.5 sm:gap-1"
           >
             {(
               [
                 {
                   id: 'overview',
                   label: 'Overview',
-                  icon: <LayoutDashboard className="size-3.5" />,
+                  icon: <LayoutDashboard className="size-4 sm:size-3.5 shrink-0" />,
                 },
                 {
                   id: 'statistics',
                   label: 'Statistics',
-                  icon: <BarChart3 className="size-3.5" />,
+                  icon: <BarChart3 className="size-4 sm:size-3.5 shrink-0" />,
                 },
                 {
                   id: 'decks',
                   label: 'Decks',
-                  icon: <FolderKanban className="size-3.5" />,
+                  icon: <FolderKanban className="size-4 sm:size-3.5 shrink-0" />,
                 },
                 {
                   id: 'exams',
                   label: 'Exams',
-                  icon: <CalendarClock className="size-3.5" />,
+                  icon: <CalendarClock className="size-4 sm:size-3.5 shrink-0" />,
                 },
                 {
                   id: 'cards',
                   label: 'Cards',
-                  icon: <Layers className="size-3.5" />,
+                  icon: <Layers className="size-4 sm:size-3.5 shrink-0" />,
                 },
               ] as const
             ).map((tab) => (
@@ -253,14 +253,21 @@ export function FlashcardsHome({
                 aria-selected={activeTab === tab.id}
                 onClick={() => handleSelectTab(tab.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                  'flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-lg px-0.5 min-[360px]:px-1 sm:px-3 py-1.5 text-[9px] min-[360px]:text-[10px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0',
                   activeTab === tab.id
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground hover:bg-accent/50',
                 )}
               >
                 {tab.icon}
-                <span>{tab.label}</span>
+                {tab.id === 'statistics' ? (
+                  <>
+                    <span className="sm:hidden truncate max-w-full">Stats</span>
+                    <span className="hidden sm:inline">Statistics</span>
+                  </>
+                ) : (
+                  <span className="truncate max-w-full">{tab.label}</span>
+                )}
               </button>
             ))}
           </div>
@@ -270,10 +277,10 @@ export function FlashcardsHome({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {!settings.stats.trackingEnabled && (
-              <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PauseCircle className="size-4 text-warning shrink-0" />
-                  <span className="truncate text-muted-foreground">
+              <div className="rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+                  <PauseCircle className="size-4 text-warning shrink-0 mt-0.5 sm:mt-0" />
+                  <span className="text-muted-foreground min-w-0">
                     Study statistics tracking is paused. Reviews still update FSRS scheduling.
                   </span>
                 </div>
@@ -281,7 +288,7 @@ export function FlashcardsHome({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 text-[11px] shrink-0"
+                  className="h-8 sm:h-7 text-[11px] shrink-0"
                   onClick={openStatsSettings}
                 >
                   Settings
@@ -290,13 +297,13 @@ export function FlashcardsHome({
             )}
 
             {/* Hero Due Card */}
-            <section className="rounded-2xl border bg-card/50 p-6 space-y-5">
+            <section className="rounded-2xl border bg-card/50 p-4 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   {stats.totalDue > 0 ? (
                     <>
                       <div className="flex items-baseline gap-2.5">
-                        <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                        <span className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums">
                           {stats.totalDue}
                         </span>
                         <span className="text-sm text-muted-foreground">
@@ -349,7 +356,7 @@ export function FlashcardsHome({
                     practiceLabel="Practice Ahead"
                     size="lg"
                     icon="play"
-                    className="shrink-0"
+                    className="w-full sm:w-auto shrink-0"
                   />
                 ) : (
                   stats.deferralReason === 'deck_disabled' && (
@@ -368,7 +375,7 @@ export function FlashcardsHome({
 
               {settings.stats.showStreaksAndGoals && (
                 <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <span className="tabular-nums">
                       Today&apos;s goal: {stats.reviewedToday} / {dailyGoal}
                     </span>
@@ -395,40 +402,48 @@ export function FlashcardsHome({
             </section>
 
             {/* Key Stats */}
-            <section className="grid grid-cols-3 divide-x rounded-xl border bg-card/30">
-              <div className="p-4 space-y-0.5">
-                <div className="text-[11px] font-medium text-muted-foreground">
+            <section className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x rounded-xl border bg-card/30">
+              <div className="flex items-baseline justify-between gap-2 min-[360px]:block p-3 min-[360px]:p-2.5 sm:p-4 min-[360px]:space-y-0.5 min-w-0">
+                <div className="text-[11px] font-medium text-muted-foreground min-w-0 leading-tight">
                   Reviewed Today
                 </div>
-                <div className="text-lg font-semibold tabular-nums">
-                  {stats.reviewedToday}
-                </div>
-                <div className="text-[11px] text-muted-foreground tabular-nums">
-                  {stats.accuracyToday !== null
-                    ? `${stats.accuracyToday}% accuracy`
-                    : 'No reviews yet'}
+                <div className="flex items-baseline gap-2 min-[360px]:block shrink-0 min-[360px]:shrink">
+                  <div className="text-base sm:text-lg font-semibold tabular-nums">
+                    {stats.reviewedToday}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums leading-tight">
+                    {stats.accuracyToday !== null
+                      ? `${stats.accuracyToday}% accuracy`
+                      : 'No reviews yet'}
+                  </div>
                 </div>
               </div>
 
-              <div className="p-4 space-y-0.5">
-                <div className="text-[11px] font-medium text-muted-foreground">
+              <div className="flex items-baseline justify-between gap-2 min-[360px]:block p-3 min-[360px]:p-2.5 sm:p-4 min-[360px]:space-y-0.5 min-w-0">
+                <div className="text-[11px] font-medium text-muted-foreground min-w-0 leading-tight">
                   Study Time
                 </div>
-                <div className="text-lg font-semibold tabular-nums">
-                  {stats.studyMinutesToday}m
+                <div className="flex items-baseline gap-2 min-[360px]:block shrink-0 min-[360px]:shrink">
+                  <div className="text-base sm:text-lg font-semibold tabular-nums">
+                    {stats.studyMinutesToday}m
+                  </div>
+                  <div className="text-[11px] text-muted-foreground leading-tight">
+                    today
+                  </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">today</div>
               </div>
 
-              <div className="p-4 space-y-0.5">
-                <div className="text-[11px] font-medium text-muted-foreground">
+              <div className="flex items-baseline justify-between gap-2 min-[360px]:block p-3 min-[360px]:p-2.5 sm:p-4 min-[360px]:space-y-0.5 min-w-0">
+                <div className="text-[11px] font-medium text-muted-foreground min-w-0 leading-tight">
                   Mastered
                 </div>
-                <div className="text-lg font-semibold tabular-nums">
-                  {stats.masteredPercent}%
-                </div>
-                <div className="text-[11px] text-muted-foreground tabular-nums">
-                  {stats.matureCount} of {stats.activeCards} active
+                <div className="flex items-baseline gap-2 min-[360px]:block shrink-0 min-[360px]:shrink">
+                  <div className="text-base sm:text-lg font-semibold tabular-nums">
+                    {stats.masteredPercent}%
+                  </div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums leading-tight">
+                    {stats.matureCount} of {stats.activeCards} active
+                  </div>
                 </div>
               </div>
             </section>
@@ -436,7 +451,7 @@ export function FlashcardsHome({
             {/* Decks by Document */}
             {stats.decks.length > 0 && (
               <section className="space-y-2.5">
-                <div className="flex items-center justify-between px-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                   <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                     Decks
                   </h2>
@@ -477,9 +492,9 @@ export function FlashcardsHome({
                           key={deck.remId}
                           type="button"
                           onClick={() => onStartStudy(deck.remId, !hasDue)}
-                          className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
+                          className="w-full flex items-center justify-between gap-2.5 sm:gap-4 px-3 sm:px-4 py-2.5 text-left hover:bg-accent/50 transition-colors cursor-pointer"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                             <RemIcon
                               rem={{
                                 type: 'document',
@@ -492,7 +507,7 @@ export function FlashcardsHome({
                               <div className="text-sm font-medium truncate">
                                 {deck.title}
                               </div>
-                              <div className="text-[11px] text-muted-foreground tabular-nums">
+                              <div className="text-[11px] text-muted-foreground tabular-nums truncate">
                                 {deck.totalCards}{' '}
                                 {deck.totalCards === 1 ? 'card' : 'cards'}
                                 {deck.matureCount > 0
@@ -502,7 +517,7 @@ export function FlashcardsHome({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
                             {hasDue ? (
                               <span className="rounded-full bg-primary/12 text-foreground px-2.5 py-0.5 text-xs font-medium tabular-nums">
                                 {deck.dueCount} due

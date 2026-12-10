@@ -129,9 +129,9 @@ export function SyncSettingsPanel({
   return (
     <div className="space-y-4">
       {/* Current Sync Summary Card */}
-      <div className="rounded-lg border bg-card/60 p-4 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">
+      <div className="rounded-lg border bg-card/60 p-3.5 sm:p-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium min-w-0">
             Active Provider:{' '}
             {activeProvider === 'github'
               ? 'GitHub Repository'
@@ -141,7 +141,7 @@ export function SyncSettingsPanel({
           </span>
           <span
             className={cn(
-              'rounded border px-2 py-0.5 text-[11px] font-medium capitalize',
+              'rounded border px-2 py-0.5 text-[11px] font-medium capitalize shrink-0',
               syncStatus === 'synced' && 'border-success/40 text-success',
               syncStatus === 'error' &&
                 'border-destructive/40 text-destructive',
@@ -174,7 +174,7 @@ export function SyncSettingsPanel({
               size="sm"
               disabled={syncing || syncStatus === 'offline'}
               onClick={() => void onRunSync()}
-              className="gap-1.5"
+              className="h-9 sm:h-8 gap-1.5"
             >
               <RefreshCw
                 className={cn('size-3.5', syncing && 'animate-spin')}
@@ -186,7 +186,7 @@ export function SyncSettingsPanel({
       </div>
 
       {/* Provider Tabs */}
-      <div className="flex items-center gap-1.5 rounded-lg border bg-muted/20 p-1">
+      <div className="flex items-center gap-1.5 rounded-lg border bg-muted/20 p-1 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setTab('github')}
@@ -271,7 +271,7 @@ export function SyncSettingsPanel({
                   setGhConfig((p) => ({ ...p, owner: e.target.value }))
                 }
                 placeholder="e.g. octocat"
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
 
@@ -286,7 +286,7 @@ export function SyncSettingsPanel({
                   setGhConfig((p) => ({ ...p, repo: e.target.value }))
                 }
                 placeholder="e.g. opencard-notes"
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
           </div>
@@ -303,7 +303,7 @@ export function SyncSettingsPanel({
                   setGhConfig((p) => ({ ...p, branch: e.target.value }))
                 }
                 placeholder="main"
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
 
@@ -318,7 +318,7 @@ export function SyncSettingsPanel({
                   setGhConfig((p) => ({ ...p, path: e.target.value }))
                 }
                 placeholder="opencard-sync.json"
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
           </div>
@@ -335,7 +335,7 @@ export function SyncSettingsPanel({
                 setGhConfig((p) => ({ ...p, token: e.target.value }))
               }
               placeholder="github_pat_..."
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+              className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
 
@@ -350,9 +350,9 @@ export function SyncSettingsPanel({
                     excludeFromContributionStats: e.target.checked,
                   }))
                 }
-                className="mt-0.5 size-4 rounded border-input accent-primary cursor-pointer"
+                className="mt-0.5 size-5 sm:size-4 shrink-0 rounded border-input accent-primary cursor-pointer"
               />
-              <span className="space-y-0.5">
+              <span className="space-y-0.5 min-w-0">
                 <span className="block text-xs font-medium text-foreground">
                   Exclude sync commits from GitHub contribution stats
                 </span>
@@ -380,7 +380,7 @@ export function SyncSettingsPanel({
                       }))
                     }
                     placeholder={DEFAULT_GITHUB_COMMIT_AUTHOR_NAME}
-                    className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                 </label>
 
@@ -398,7 +398,7 @@ export function SyncSettingsPanel({
                       }))
                     }
                     placeholder={DEFAULT_GITHUB_COMMIT_AUTHOR_EMAIL}
-                    className="w-full rounded-md border bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-ring"
                   />
                 </label>
               </div>

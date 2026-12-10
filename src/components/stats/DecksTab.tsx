@@ -202,7 +202,7 @@ export function DecksTab({
     <div className="space-y-4">
       {/* Compact Summary Strip */}
       <section className="grid grid-cols-3 divide-x rounded-xl border bg-card/30">
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Decks
           </div>
@@ -217,7 +217,7 @@ export function DecksTab({
             )}
           </div>
         </div>
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Total Due
           </div>
@@ -225,7 +225,7 @@ export function DecksTab({
             {totals.totalDue}
           </div>
         </div>
-        <div className="px-4 py-3 space-y-0.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 space-y-0.5">
           <div className="text-[11px] font-medium text-muted-foreground">
             Avg Known
           </div>
@@ -246,7 +246,7 @@ export function DecksTab({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter decks..."
               aria-label="Filter decks"
-              className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 sm:h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base sm:text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
@@ -284,7 +284,7 @@ export function DecksTab({
               type="button"
               variant={groupByFolder ? 'secondary' : 'outline'}
               size="sm"
-              className="h-8 text-xs gap-1.5"
+              className="h-10 sm:h-8 text-xs gap-1.5"
               onClick={() => setGroupByFolder((v) => !v)}
             >
               <Folder className="size-3.5" />
@@ -296,7 +296,7 @@ export function DecksTab({
             aria-label="Sort decks"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as DeckSortKey)}
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 sm:h-8 flex-1 sm:flex-initial rounded-md border border-input bg-background px-2.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="due">Due first</option>
             <option value="knowledge_asc">Lowest known</option>
@@ -427,7 +427,7 @@ export function DecksTab({
                         <div
                           key={deck.remId}
                           className={cn(
-                            'flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-accent/35 transition-colors',
+                            'flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-4 py-3 sm:py-2.5 hover:bg-accent/35 transition-colors',
                             deck.isDisabled && 'bg-muted/15',
                           )}
                         >
@@ -460,69 +460,71 @@ export function DecksTab({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                            <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                              {deck.totalCards}{' '}
-                              {deck.totalCards === 1 ? 'card' : 'cards'}
-                            </span>
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0 pl-6.5 sm:pl-0">
+                            <div className="flex items-center gap-2 sm:gap-3">
+                              <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                {deck.totalCards}{' '}
+                                {deck.totalCards === 1 ? 'card' : 'cards'}
+                              </span>
 
-                            <span
-                              className={cn(
-                                'text-xs tabular-nums whitespace-nowrap w-20 text-right',
-                                deck.isDisabled
-                                  ? 'text-muted-foreground/75'
-                                  : knownPct >= 80
-                                    ? 'text-success'
-                                    : knownPct >= 50
-                                      ? 'text-warning'
-                                      : 'text-muted-foreground',
-                              )}
-                              title="Composite knowledge score"
-                            >
-                              {knownPct}% known
-                            </span>
+                              <span
+                                className={cn(
+                                  'text-xs tabular-nums whitespace-nowrap sm:w-20 sm:text-right',
+                                  deck.isDisabled
+                                    ? 'text-muted-foreground/75'
+                                    : knownPct >= 80
+                                      ? 'text-success'
+                                      : knownPct >= 50
+                                        ? 'text-warning'
+                                        : 'text-muted-foreground',
+                                )}
+                                title="Composite knowledge score"
+                              >
+                                {knownPct}% known
+                              </span>
 
-                            <div className="w-24 flex justify-end">
-                              {deck.isDisabled ? (
-                                deck.disabledByFolderTitle ? (
+                              <div className="sm:w-24 flex sm:justify-end">
+                                {deck.isDisabled ? (
+                                  deck.disabledByFolderTitle ? (
+                                    <span
+                                      title={`Disabled via folder "${deck.disabledByFolderTitle}"`}
+                                      className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                                    >
+                                      Via folder
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
+                                      Disabled
+                                    </span>
+                                  )
+                                ) : hasDue ? (
+                                  <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap">
+                                    {deck.dueCount} due
+                                  </span>
+                                ) : deck.deferralReason === 'exam_scheduled' ? (
                                   <span
-                                    title={`Disabled via folder "${deck.disabledByFolderTitle}"`}
-                                    className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                                    title={`${deck.deferredByExamCount} cards queued for later exam prep days`}
+                                    className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap"
                                   >
-                                    Via folder
+                                    {deck.deferredByExamCount} queued
+                                  </span>
+                                ) : deck.deferralReason === 'daily_limit' ? (
+                                  <span
+                                    title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
+                                    className="text-[11px] text-muted-foreground whitespace-nowrap"
+                                  >
+                                    Daily limit
+                                  </span>
+                                ) : deck.deferralReason === 'all_suspended' ? (
+                                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                                    Suspended
                                   </span>
                                 ) : (
-                                  <span className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
-                                    Disabled
+                                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                                    Caught up
                                   </span>
-                                )
-                              ) : hasDue ? (
-                                <span className="rounded-full bg-primary/12 text-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap">
-                                  {deck.dueCount} due
-                                </span>
-                              ) : deck.deferralReason === 'exam_scheduled' ? (
-                                <span
-                                  title={`${deck.deferredByExamCount} cards queued for later exam prep days`}
-                                  className="rounded-full border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap"
-                                >
-                                  {deck.deferredByExamCount} queued
-                                </span>
-                              ) : deck.deferralReason === 'daily_limit' ? (
-                                <span
-                                  title={`${deck.deferredByDailyLimitCount} cards capped by daily limit`}
-                                  className="text-[11px] text-muted-foreground whitespace-nowrap"
-                                >
-                                  Daily limit
-                                </span>
-                              ) : deck.deferralReason === 'all_suspended' ? (
-                                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
-                                  Suspended
-                                </span>
-                              ) : (
-                                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
-                                  Caught up
-                                </span>
-                              )}
+                                )}
+                              </div>
                             </div>
 
                             <div className="flex items-center gap-1">
@@ -531,7 +533,7 @@ export function DecksTab({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="size-7 text-muted-foreground hover:text-foreground"
+                                  className="size-8 sm:size-7 text-muted-foreground hover:text-foreground"
                                   title="Open note"
                                   aria-label={`Open note ${deck.title}`}
                                   onClick={() => onOpenRem(deck.remId)}
@@ -544,7 +546,7 @@ export function DecksTab({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-7 text-muted-foreground hover:text-foreground"
+                                className="size-8 sm:size-7 text-muted-foreground hover:text-foreground"
                                 title="View stats"
                                 aria-label={`View stats for ${deck.title}`}
                                 onClick={() => onViewDeckStats(deck.remId)}

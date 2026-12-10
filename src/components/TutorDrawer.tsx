@@ -651,7 +651,7 @@ export function TutorDrawer({
               aria-label="Clear tutor conversation"
               title="New conversation"
               onClick={handleClearMessages}
-              className="size-8 text-muted-foreground hover:text-foreground"
+              className="size-9 sm:size-8 text-muted-foreground hover:text-foreground"
             >
               <RotateCcw className="size-3.5" />
             </Button>
@@ -663,7 +663,7 @@ export function TutorDrawer({
             aria-label="Close AI Tutor"
             title={isSidebar ? 'Close sidebar' : 'Close'}
             onClick={onClose}
-            className="size-8 text-muted-foreground hover:text-foreground"
+            className="size-9 sm:size-8 text-muted-foreground hover:text-foreground"
           >
             {isSidebar ? (
               <PanelRightClose className="size-4" />
@@ -677,7 +677,7 @@ export function TutorDrawer({
       {/* Scope Switcher + Collapsible Context Bar */}
       <div className="border-b bg-muted/20 px-3.5 py-1.5 shrink-0 space-y-1.5">
         {scopeOptions && scopeOptions.length > 1 && (
-          <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 text-[11px]">
+          <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 text-[11px] overflow-x-auto no-scrollbar">
             {scopeOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -686,7 +686,7 @@ export function TutorDrawer({
                 aria-pressed={opt.active}
                 onClick={opt.onSelect}
                 className={cn(
-                  'flex-1 rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer truncate',
+                  'flex-1 min-w-fit whitespace-nowrap rounded-md px-2.5 py-1.5 sm:py-1 font-medium transition-colors cursor-pointer',
                   opt.active
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -1079,14 +1079,14 @@ export function TutorDrawer({
                         rows={2}
                         value={bulletDraft}
                         onChange={(e) => setBulletDraft(e.target.value)}
-                        className="w-full rounded border bg-background p-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+                        className="w-full rounded border bg-background p-2 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                       />
                       <div className="flex items-center justify-end gap-1.5">
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs"
+                          className="h-8 sm:h-7 px-2.5 sm:px-2 text-xs"
                           onClick={() => setEditingBulletMsgId(null)}
                         >
                           Cancel
@@ -1097,7 +1097,7 @@ export function TutorDrawer({
                           disabled={
                             !bulletDraft.trim() || savingBulletMsgId === msg.id
                           }
-                          className="h-7 px-2.5 text-xs"
+                          className="h-8 sm:h-7 px-2.5 text-xs"
                           onClick={() =>
                             void handleAppendBullet(msg.id, bulletDraft)
                           }
@@ -1118,7 +1118,7 @@ export function TutorDrawer({
                         rows={2}
                         value={cardDraft}
                         onChange={(e) => setCardDraft(e.target.value)}
-                        className="w-full rounded border bg-background p-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
+                        className="w-full rounded border bg-background p-2 font-mono text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                       />
                       {cardDraftValidationError && (
                         <p className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -1130,7 +1130,7 @@ export function TutorDrawer({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs"
+                          className="h-8 sm:h-7 px-2.5 sm:px-2 text-xs"
                           onClick={() => setEditingCardMsgId(null)}
                         >
                           Cancel
@@ -1143,7 +1143,7 @@ export function TutorDrawer({
                             savingCardMsgId === msg.id ||
                             cardDraftValidationError !== null
                           }
-                          className="h-7 px-2.5 text-xs"
+                          className="h-8 sm:h-7 px-2.5 text-xs"
                           onClick={() =>
                             void handleUpdateCard(msg.id, cardDraft)
                           }
@@ -1170,7 +1170,7 @@ export function TutorDrawer({
             <button
               type="button"
               onClick={jumpToLatest}
-              className="pointer-events-auto inline-flex items-center gap-1 rounded-full border bg-popover px-3 py-1 text-[11px] font-medium text-foreground shadow-md hover:bg-accent cursor-pointer"
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-full border bg-popover px-3 py-1.5 sm:py-1 text-[11px] font-medium text-foreground shadow-md hover:bg-accent cursor-pointer"
             >
               <ArrowDown className="size-3" />
               <span>Jump to latest</span>
@@ -1180,11 +1180,11 @@ export function TutorDrawer({
       </div>
 
       {/* Footer: Quick-action chips (when thread active) & Composer */}
-      <div className="border-t bg-background/70 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] space-y-2 shrink-0">
+      <div className="border-t bg-background/70 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] space-y-2 shrink-0">
         {!context.targetIsPrivate &&
           messages.length > 0 &&
           quickActions.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
               {quickActions.map((chip) => (
                 <button
                   key={chip.id}
@@ -1198,7 +1198,7 @@ export function TutorDrawer({
                       action: chip,
                     })
                   }
-                  className="rounded-full border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 transition-colors cursor-pointer"
+                  className="rounded-full border bg-background px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {chip.label}
                 </button>
@@ -1228,7 +1228,7 @@ export function TutorDrawer({
                 : inputPlaceholder
             }
             aria-label="Message AI Tutor"
-            className="flex-1 max-h-32 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+            className="flex-1 max-h-32 resize-none bg-transparent px-2 py-1.5 text-base sm:text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
           />
           {isStreaming ? (
             <Button
@@ -1236,7 +1236,7 @@ export function TutorDrawer({
               variant="outline"
               size="sm"
               onClick={handleStop}
-              className="h-8 px-2.5 text-xs gap-1 rounded-lg border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+              className="h-9 sm:h-8 px-2.5 text-xs gap-1 rounded-lg border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
             >
               <Square className="size-3 fill-current" />
               <span>Stop</span>
@@ -1247,7 +1247,7 @@ export function TutorDrawer({
               size="icon"
               aria-label="Send message"
               disabled={context.targetIsPrivate || input.trim().length === 0}
-              className="size-8 rounded-lg shrink-0"
+              className="size-9 sm:size-8 rounded-lg shrink-0"
             >
               <Send className="size-3.5" />
             </Button>

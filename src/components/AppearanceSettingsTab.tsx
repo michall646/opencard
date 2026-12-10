@@ -223,7 +223,7 @@ function ColorTokenControl({
   const isModified = baseValue !== undefined && baseValue.trim() !== value.trim()
 
   return (
-    <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-accent/35 transition-colors">
+    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-accent/35 transition-colors">
       <div className="min-w-0 flex-1 flex items-center gap-1.5">
         <span className="text-xs text-foreground/90 truncate">{label}</span>
         {contrastCheck && contrastCheck.ratio !== null && (
@@ -243,7 +243,7 @@ function ColorTokenControl({
 
       <div className="flex items-center gap-1.5 shrink-0">
         <label
-          className="relative size-6 rounded-md border border-foreground/15 shadow-2xs shrink-0 cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-ring"
+          className="relative size-7 sm:size-6 rounded-md border border-foreground/15 shadow-2xs shrink-0 cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-ring"
           style={{ backgroundColor: valid ? value : hexValue }}
           title={`Pick ${label}`}
         >
@@ -283,7 +283,7 @@ function ColorTokenControl({
             }
           }}
           className={cn(
-            'w-[108px] rounded-md border border-transparent bg-muted/50 hover:bg-muted/80 focus:border-ring focus:bg-background px-2 py-1 text-[11px] font-mono outline-none transition-colors',
+            'w-[108px] h-9 sm:h-7 rounded-md border border-transparent bg-muted/50 hover:bg-muted/80 focus:border-ring focus:bg-background px-2 py-1 text-base sm:text-[11px] font-mono outline-none transition-colors',
             !valid && 'border-destructive focus:border-destructive',
           )}
         />
@@ -296,9 +296,9 @@ function ColorTokenControl({
               setDraft(baseValue)
               onReset()
             }}
-            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+            className="rounded p-1.5 sm:p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
           >
-            <RotateCcw className="size-3" />
+            <RotateCcw className="size-3.5 sm:size-3" />
           </button>
         )}
       </div>
@@ -326,7 +326,7 @@ function FontSelector({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium">{label}</span>
         {selectedPreset?.online && !allowOnlineFonts && (
           <span className="text-[10px] text-warning">
@@ -348,7 +348,7 @@ function FontSelector({
             onChange(val)
           }
         }}
-        className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+        className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
       >
         <optgroup label="Local / System (Offline-safe)">
           {options
@@ -377,7 +377,7 @@ function FontSelector({
           placeholder='e.g. "Berkeley Mono", monospace'
           value={isPreset ? '' : value}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
+          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
         />
       )}
     </div>
@@ -745,7 +745,7 @@ export function AppearanceSettingsTab({
   return (
     <div className="space-y-5">
       {/* Sub-tab navigation */}
-      <div className="flex flex-wrap gap-1 rounded-lg bg-muted/50 p-1">
+      <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-1 rounded-lg bg-muted/50 p-1">
         {subTabs.map((item) => {
           const Icon = item.icon
           const active = subTab === item.id
@@ -755,14 +755,25 @@ export function AppearanceSettingsTab({
               type="button"
               onClick={() => setSubTab(item.id)}
               className={cn(
-                'flex-1 min-w-fit flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                'sm:flex-1 min-w-fit flex items-center justify-center gap-1.5 rounded-md px-1.5 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                 active
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Icon className="size-3.5 shrink-0" />
-              <span>{item.label}</span>
+              <Icon className="hidden sm:inline size-3.5 shrink-0" />
+              {item.id === 'layout' ? (
+                <>
+                  <span className="sm:hidden">Layout</span>
+                  <span className="hidden sm:inline">Typography & Layout</span>
+                </>
+              ) : item.id === 'snippets' ? (
+                <span>
+                  CSS<span className="sr-only sm:not-sr-only"> Snippets</span>
+                </span>
+              ) : (
+                <span>{item.label}</span>
+              )}
             </button>
           )
         })}
@@ -775,7 +786,7 @@ export function AppearanceSettingsTab({
         <div className="space-y-5">
           {/* Color Mode & Paired System Slots */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold">Color Mode</span>
               <span className="text-[11px] text-muted-foreground">
                 Active:{' '}
@@ -798,7 +809,7 @@ export function AppearanceSettingsTab({
                     onChangeAppearance({ ...appearance, theme: val })
                   }
                   className={cn(
-                    'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                     appearance.theme === val
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-background text-muted-foreground hover:bg-accent',
@@ -810,8 +821,8 @@ export function AppearanceSettingsTab({
             </div>
 
             {appearance.theme !== 'system' && (
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-0.5">
-                <span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground pt-0.5">
+                <span className="min-w-0">
                   Quick toggle pairs{' '}
                   <strong className="text-foreground">
                     {allLightThemes.find((t) => t.id === appearance.lightThemeId)
@@ -826,7 +837,7 @@ export function AppearanceSettingsTab({
                 <button
                   type="button"
                   onClick={() => setShowPairedSlots((p) => !p)}
-                  className="text-primary hover:underline cursor-pointer shrink-0"
+                  className="text-primary hover:underline cursor-pointer shrink-0 py-0.5"
                 >
                   {showPairedSlots ? 'Hide pairing' : 'Change pairing'}
                 </button>
@@ -848,7 +859,7 @@ export function AppearanceSettingsTab({
                         lightThemeId: e.target.value,
                       })
                     }
-                    className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                   >
                     {allLightThemes.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -872,7 +883,7 @@ export function AppearanceSettingsTab({
                         darkThemeId: e.target.value,
                       })
                     }
-                    className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                   >
                     {allDarkThemes.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -888,7 +899,7 @@ export function AppearanceSettingsTab({
 
           {/* Theme Quick Options (per-theme accent, radius, sidebar style without hex editing) */}
           <div className="pt-4 border-t space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold truncate">
                 Theme Options · {baseActiveTheme.name}
               </div>
@@ -1594,7 +1605,7 @@ export function AppearanceSettingsTab({
                         setConfirmDeleteId(null)
                       }
                     }}
-                    className="rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none"
+                    className="h-9 sm:h-8 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none"
                   >
                     <option value="" disabled>
                       Or pick a custom theme...
@@ -1613,7 +1624,7 @@ export function AppearanceSettingsTab({
               {/* Custom Theme Header & Actions */}
               <div className="space-y-3 pb-3 border-b">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="text-xs font-semibold">
                       Editing Custom Theme
                     </span>
@@ -1625,7 +1636,7 @@ export function AppearanceSettingsTab({
                           setEditingThemeId(e.target.value)
                           setConfirmDeleteId(null)
                         }}
-                        className="rounded-md border bg-background px-2 py-1 text-[11px] outline-none"
+                        className="h-9 sm:h-8 rounded-md border bg-background px-2 py-1 text-base sm:text-[11px] outline-none"
                       >
                         {activeCustomThemes.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -1641,7 +1652,7 @@ export function AppearanceSettingsTab({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-7 gap-1 text-[11px]"
+                        className="h-8 sm:h-7 gap-1 text-[11px]"
                         onClick={() => applyTheme(editingTheme)}
                       >
                         <Check className="size-3" />
@@ -1652,7 +1663,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 gap-1 text-[11px]"
+                      className="h-8 sm:h-7 gap-1 text-[11px]"
                       onClick={() => {
                         const base = getBasePresetForTheme(editingTheme)
                         updateEditingTheme((draft) => {
@@ -1672,7 +1683,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 gap-1 text-[11px]"
+                      className="h-8 sm:h-7 gap-1 text-[11px]"
                       onClick={() => {
                         const slug =
                           editingTheme.name
@@ -1696,7 +1707,7 @@ export function AppearanceSettingsTab({
                           type="button"
                           variant="destructive"
                           size="sm"
-                          className="h-7 px-2 text-[11px]"
+                          className="h-8 sm:h-7 px-2 text-[11px]"
                           onClick={() => handleDeleteCustomTheme(editingTheme)}
                         >
                           Confirm Delete
@@ -1705,7 +1716,7 @@ export function AppearanceSettingsTab({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-[11px]"
+                          className="h-8 sm:h-7 px-2 text-[11px]"
                           onClick={() => setConfirmDeleteId(null)}
                         >
                           Cancel
@@ -1716,7 +1727,7 @@ export function AppearanceSettingsTab({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-7 gap-1 text-[11px] text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                        className="h-8 sm:h-7 gap-1 text-[11px] text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
                         onClick={() => setConfirmDeleteId(editingTheme.id)}
                       >
                         <Trash2 className="size-3" />
@@ -1738,7 +1749,7 @@ export function AppearanceSettingsTab({
                           draft.name = e.target.value
                         })
                       }
-                      className="w-full h-8 rounded-md border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
@@ -1754,7 +1765,7 @@ export function AppearanceSettingsTab({
                           draft.description = e.target.value || undefined
                         })
                       }
-                      className="w-full h-8 rounded-md border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
@@ -1779,7 +1790,7 @@ export function AppearanceSettingsTab({
                           })
                         }
                       }}
-                      className="w-full h-8 rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                     >
                       <option value="light">Light</option>
                       <option value="dark">Dark</option>
@@ -2127,7 +2138,7 @@ export function AppearanceSettingsTab({
                               }
                             })
                           }
-                          className="w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none"
+                          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs outline-none"
                         >
                           <option value="">Inherit global</option>
                           {getFontOptionsForCategory('editor').map((f) => (
@@ -2153,7 +2164,7 @@ export function AppearanceSettingsTab({
                               }
                             })
                           }
-                          className="w-full rounded-md border bg-background px-2 py-1.5 text-xs outline-none"
+                          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs outline-none"
                         >
                           <option value="">Inherit global</option>
                           <option value="compact">Compact</option>
@@ -2176,7 +2187,7 @@ export function AppearanceSettingsTab({
       {subTab === 'layout' && (
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-3 pb-3 border-b">
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <div className="text-xs font-semibold">
                 Allow online Google Fonts
               </div>
@@ -2332,7 +2343,7 @@ export function AppearanceSettingsTab({
           </div>
 
           <div className="space-y-2 pb-4 border-b">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium">Editor Max Width</span>
               <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
                 {appearance.editorMaxWidthPx === 0
@@ -2340,7 +2351,7 @@ export function AppearanceSettingsTab({
                   : `${appearance.editorMaxWidthPx}px`}
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { label: 'Narrow', value: 640 },
                 { label: 'Standard', value: 768 },
@@ -2357,7 +2368,7 @@ export function AppearanceSettingsTab({
                     })
                   }
                   className={cn(
-                    'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
                     appearance.editorMaxWidthPx === opt.value
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-background text-muted-foreground hover:bg-accent',
@@ -2388,7 +2399,7 @@ export function AppearanceSettingsTab({
                     onChangeAppearance({ ...appearance, density: val })
                   }
                   className={cn(
-                    'rounded-md border py-2 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer truncate',
                     appearance.density === val
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-background text-muted-foreground hover:bg-accent',
@@ -2404,7 +2415,7 @@ export function AppearanceSettingsTab({
             <span className="text-xs font-medium text-muted-foreground">
               Outliner Indentation
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(['compact', 'standard', 'wide'] as OutlinerIndent[]).map(
                 (val) => {
                   const preset = OUTLINER_INDENT_VARS[val]
@@ -2416,7 +2427,7 @@ export function AppearanceSettingsTab({
                         onChangeAppearance({ ...appearance, indentWidth: val })
                       }
                       className={cn(
-                        'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
+                        'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
                         appearance.indentWidth === val
                           ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-background text-muted-foreground hover:bg-accent',
@@ -2444,7 +2455,7 @@ export function AppearanceSettingsTab({
             <span className="text-xs font-medium text-muted-foreground">
               Bullet Dots
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(['off', 'nested', 'always'] as BulletDotsMode[]).map((val) => {
                 const option = BULLET_DOTS_OPTIONS[val]
                 return (
@@ -2455,7 +2466,7 @@ export function AppearanceSettingsTab({
                       onChangeAppearance({ ...appearance, bulletDots: val })
                     }
                     className={cn(
-                      'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
+                      'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
                       appearance.bulletDots === val
                         ? 'bg-primary text-primary-foreground border-primary'
                         : 'bg-background text-muted-foreground hover:bg-accent',
@@ -2482,7 +2493,7 @@ export function AppearanceSettingsTab({
             <span className="text-xs font-medium text-muted-foreground">
               Bottom Insert Toolbar
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(['focused', 'always', 'off'] as InsertToolbarMode[]).map(
                 (val) => {
                   const option = INSERT_TOOLBAR_OPTIONS[val]
@@ -2497,7 +2508,7 @@ export function AppearanceSettingsTab({
                         })
                       }
                       className={cn(
-                        'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex flex-col items-center gap-0.5',
+                        'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
                         appearance.insertToolbarMode === val
                           ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-background text-muted-foreground hover:bg-accent',
@@ -2539,7 +2550,7 @@ export function AppearanceSettingsTab({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <ShieldAlert className="size-4 text-warning shrink-0" />
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-semibold">
                     Safe Mode (Disable All CSS Snippets)
                   </div>
@@ -2582,13 +2593,13 @@ export function AppearanceSettingsTab({
             </div>
 
             {urlSafeMode && onExitUrlSafeMode && (
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-warning/30 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warning/30 text-[11px]">
                 <span>URL Safe Mode (?safe-mode=1) is currently active.</span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-7 sm:h-6 px-2.5 sm:px-2 text-[11px]"
                   onClick={onExitUrlSafeMode}
                 >
                   Exit URL Safe Mode
@@ -2603,12 +2614,12 @@ export function AppearanceSettingsTab({
               placeholder="New snippet name (e.g. Custom Headings)"
               value={newSnippetName}
               onChange={(e) => setNewSnippetName(e.target.value)}
-              className="flex-1 min-w-44 rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="flex-1 min-w-44 h-9 sm:h-8 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
             />
             <Button
               type="button"
               size="sm"
-              className="h-8 gap-1.5 text-xs"
+              className="h-9 sm:h-8 gap-1.5 text-xs"
               onClick={() => {
                 createCssSnippet(
                   newSnippetName.trim() || `Snippet ${activeSnippets.length + 1}`,
@@ -2624,7 +2635,7 @@ export function AppearanceSettingsTab({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-xs"
+              className="h-9 sm:h-8 gap-1.5 text-xs"
               onClick={() => snippetsImportRef.current?.click()}
             >
               <Upload className="size-3.5" />
@@ -2635,7 +2646,7 @@ export function AppearanceSettingsTab({
               variant="outline"
               size="sm"
               disabled={activeSnippets.length === 0}
-              className="h-8 gap-1.5 text-xs"
+              className="h-9 sm:h-8 gap-1.5 text-xs"
               onClick={() => {
                 triggerFileDownload(
                   'opencard-snippets.json',
@@ -2748,7 +2759,7 @@ export function AppearanceSettingsTab({
                             name: e.target.value,
                           })
                         }
-                        className="flex-1 min-w-0 rounded border border-transparent hover:border-border focus:border-border bg-transparent px-1.5 py-0.5 text-xs font-semibold outline-none"
+                        className="flex-1 min-w-0 h-8 sm:h-7 rounded border border-transparent hover:border-border focus:border-border bg-transparent px-1.5 py-0.5 text-base sm:text-xs font-semibold outline-none"
                       />
                     </div>
 
@@ -2756,7 +2767,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-7 text-destructive hover:text-destructive shrink-0"
+                      className="size-8 sm:size-7 text-destructive hover:text-destructive shrink-0"
                       title={`Delete ${snippet.name}`}
                       onClick={() => softDeleteCssSnippet(snippet.id)}
                     >
@@ -2775,7 +2786,7 @@ export function AppearanceSettingsTab({
                         css: e.target.value,
                       })
                     }
-                    className="w-full rounded-md border bg-background p-2.5 text-xs font-mono leading-relaxed outline-none focus:ring-2 focus:ring-ring resize-y"
+                    className="w-full rounded-md border bg-background p-2.5 text-base sm:text-xs font-mono leading-relaxed outline-none focus:ring-2 focus:ring-ring resize-y"
                   />
                 </div>
               ))}

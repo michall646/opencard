@@ -58,7 +58,7 @@ export function MathInlineView(props: NodeViewProps) {
 
   useEffect(() => {
     if (!editing) return
-    function handleOutsideDown(e: MouseEvent) {
+    function handleOutsideDown(e: PointerEvent) {
       const target = e.target as Node
       if (
         !editorContainerRef.current?.contains(target) &&
@@ -67,8 +67,8 @@ export function MathInlineView(props: NodeViewProps) {
         commit(false)
       }
     }
-    document.addEventListener('mousedown', handleOutsideDown)
-    return () => document.removeEventListener('mousedown', handleOutsideDown)
+    document.addEventListener('pointerdown', handleOutsideDown)
+    return () => document.removeEventListener('pointerdown', handleOutsideDown)
   }, [editing, commit, floatingRef])
 
   return (
@@ -121,7 +121,7 @@ export function MathInlineView(props: NodeViewProps) {
               contentEditable={false}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              className="z-50 w-72 sm:w-80 rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-2xl space-y-2"
+              className="z-50 w-[min(20rem,calc(100vw-20px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-2xl space-y-2"
             >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-muted-foreground">
@@ -133,7 +133,7 @@ export function MathInlineView(props: NodeViewProps) {
                   title="Toggle inline ($...$) vs display ($$...$$)"
                   onClick={() => setDraftDisplay((d) => !d)}
                   className={cn(
-                    'rounded border px-1.5 py-0.5 text-[10px] font-mono cursor-pointer transition-colors',
+                    'rounded border px-2 py-1 sm:px-1.5 sm:py-0.5 text-[10px] font-mono cursor-pointer transition-colors',
                     draftDisplay
                       ? 'border-primary bg-primary/15 text-primary'
                       : 'border-border text-muted-foreground hover:bg-accent',
@@ -148,7 +148,7 @@ export function MathInlineView(props: NodeViewProps) {
                     props.deleteNode()
                     props.editor.commands.focus()
                   }}
-                  className="rounded p-1 text-muted-foreground hover:text-destructive cursor-pointer"
+                  className="rounded p-1.5 sm:p-1 text-muted-foreground hover:text-destructive cursor-pointer"
                 >
                   <Trash2 className="size-3" />
                 </button>
@@ -168,7 +168,7 @@ export function MathInlineView(props: NodeViewProps) {
                 }
               }}
               placeholder="e.g., \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"
-              className="w-full rounded-md border bg-background px-2.5 py-1.5 font-mono text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-md border bg-background px-2.5 py-1.5 font-mono text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
             />
 
             <div className="rounded-md border bg-muted/35 px-2.5 py-2 min-h-9 flex items-center justify-center overflow-x-auto">
@@ -232,7 +232,7 @@ export function MathBlockView(props: NodeViewProps) {
 
   useEffect(() => {
     if (!editing) return
-    function handleOutsideDown(e: MouseEvent) {
+    function handleOutsideDown(e: PointerEvent) {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -240,8 +240,8 @@ export function MathBlockView(props: NodeViewProps) {
         commit(false)
       }
     }
-    document.addEventListener('mousedown', handleOutsideDown)
-    return () => document.removeEventListener('mousedown', handleOutsideDown)
+    document.addEventListener('pointerdown', handleOutsideDown)
+    return () => document.removeEventListener('pointerdown', handleOutsideDown)
   }, [editing, commit])
 
   return (
@@ -281,7 +281,7 @@ export function MathBlockView(props: NodeViewProps) {
                 setEditing(true)
               }
             }}
-            className="group/math relative min-h-8 flex items-center justify-center"
+            className="group/math relative min-h-8 flex items-center justify-center overflow-x-auto max-w-full"
           >
             {latex ? (
               <MathFormula latex={latex} displayMode />
@@ -291,7 +291,7 @@ export function MathBlockView(props: NodeViewProps) {
                 <span>Empty math block — click to add LaTeX</span>
               </span>
             )}
-            <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 group-hover/math:opacity-100 transition-opacity border">
+            <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-80 sm:opacity-0 sm:group-hover/math:opacity-100 transition-opacity border">
               Click to edit TeX
             </span>
           </div>
@@ -326,7 +326,7 @@ export function MathBlockView(props: NodeViewProps) {
               }}
               rows={3}
               placeholder="e.g., \int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}"
-              className="w-full rounded-md border bg-background px-2.5 py-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring resize-y"
+              className="w-full rounded-md border bg-background px-2.5 py-2 font-mono text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring resize-y"
             />
 
             <div className="rounded-md border bg-muted/35 px-3 py-2 min-h-10 flex items-center justify-center overflow-x-auto">
