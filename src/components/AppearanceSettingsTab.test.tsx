@@ -101,12 +101,19 @@ describe('AppearanceSettingsTab', () => {
     })
     expect(getAppearance().theme).toBe('system')
 
-    const lightSelect = container.querySelector(
-      'select[aria-label="Paired Light Theme"]',
-    ) as HTMLSelectElement
+    const lightTrigger = container.querySelector(
+      'button[aria-label="Paired Light Theme"]',
+    ) as HTMLButtonElement
+    expect(lightTrigger).not.toBeNull()
     act(() => {
-      lightSelect.value = 'nord-light'
-      lightSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      lightTrigger.click()
+    })
+    const nordLightOpt = document.querySelector(
+      '[role="option"][data-option-value="nord-light"]',
+    ) as HTMLButtonElement
+    expect(nordLightOpt).not.toBeNull()
+    act(() => {
+      nordLightOpt.click()
     })
     expect(getAppearance().lightThemeId).toBe('nord-light')
 

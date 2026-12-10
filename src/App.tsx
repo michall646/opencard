@@ -238,7 +238,7 @@ export function App() {
   const [settingsState, setSettingsState] = useState<{
     open: boolean
     tab: SettingsTab
-  }>({ open: false, tab: 'profile' })
+  }>({ open: false, tab: 'general' })
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null)
   const [replaySetupOpen, setReplaySetupOpen] = useState(false)
@@ -1127,7 +1127,7 @@ export function App() {
   }, [openSearchPalette])
 
   const handleOpenSettingsRoot = useCallback(
-    () => setSettingsState({ open: true, tab: 'profile' }),
+    () => setSettingsState({ open: true, tab: 'general' }),
     [],
   )
 
@@ -1200,6 +1200,22 @@ export function App() {
       pomodoro.getSecondsLeft,
     ],
   )
+
+  useEffect(() => {
+    function handleGlobalSettingsShortcut(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        e.preventDefault()
+        setSettingsState((prev) =>
+          prev.open
+            ? { ...prev, open: false }
+            : { open: true, tab: 'general' },
+        )
+      }
+    }
+    window.addEventListener('keydown', handleGlobalSettingsShortcut)
+    return () =>
+      window.removeEventListener('keydown', handleGlobalSettingsShortcut)
+  }, [])
 
   function handleExitUrlSafeMode() {
     clearUrlSafeModeParam()
@@ -1392,8 +1408,8 @@ export function App() {
               size="icon"
               className="hidden md:inline-flex size-8"
               aria-label="Settings"
-              title="Settings"
-              onClick={() => setSettingsState({ open: true, tab: 'profile' })}
+              title="Settings (Ctrl+,)"
+              onClick={() => setSettingsState({ open: true, tab: 'general' })}
             >
               <Settings className="size-4" />
             </Button>

@@ -7,42 +7,41 @@ import {
   Code2,
   Copy,
   Download,
+  Monitor,
+  Moon,
   Palette,
   Plus,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
-  Type,
   Upload,
 } from 'lucide-react'
+import {
+  SegmentedControl,
+  SettingRow,
+  SettingsGroup,
+  SettingsSelect,
+} from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { triggerFileDownload } from '@/lib/exportWorkspace'
 import { HIGHLIGHT_COLORS } from '@/lib/highlights'
 import {
-  BULLET_DOTS_OPTIONS,
-  INSERT_TOOLBAR_OPTIONS,
-  OUTLINER_INDENT_VARS,
   type AppSettings,
-  type BulletDotsMode,
   type EditorDensity,
-  type InsertToolbarMode,
-  type OutlinerIndent,
   type ThemeMode,
 } from '@/lib/settingsStore'
+import type { AppearanceSubTab } from '@/lib/settingsSearchIndex'
 import {
   cssColorToHex,
   evaluateThemeContrast,
   isValidCssColor,
   type ThemeContrastCheck,
 } from '@/lib/theme/colorUtils'
-import {
-  FONT_OPTIONS,
-  fontIdToLegacyEditorFont,
-  getFontOptionsForCategory,
-  type FontCategory,
-} from '@/lib/theme/fonts'
+import { getFontOptionsForCategory } from '@/lib/theme/fonts'
 import {
   BUILTIN_THEMES,
   DEFAULT_DARK_THEME_ID,
@@ -83,8 +82,6 @@ import type {
 import { cn } from '@/lib/utils'
 import type { HighlightColor } from '@/types/domain'
 
-type AppearanceSubTab = 'themes' | 'customize' | 'layout' | 'snippets'
-
 interface AppearanceSettingsTabProps {
   appearance: AppSettings['appearance']
   onChangeAppearance: (next: AppSettings['appearance']) => void
@@ -93,6 +90,8 @@ interface AppearanceSettingsTabProps {
   systemPrefersDark: boolean
   urlSafeMode?: boolean
   onExitUrlSafeMode?: () => void
+  initialSubTab?: AppearanceSubTab
+  highlightedSettingId?: string | null
 }
 
 const SURFACE_TOKEN_GROUPS: Array<{
@@ -161,11 +160,11 @@ const CHART_TOKEN_LABELS: Array<{ key: keyof ThemeChartTokens; label: string }> 
 ]
 
 const RADIUS_PRESETS = [
-  { label: 'Sharp', value: '0px' },
-  { label: 'Subtle', value: '0.25rem' },
-  { label: 'Default', value: '0.5rem' },
-  { label: 'Rounded', value: '0.75rem' },
-  { label: 'Soft', value: '1rem' },
+  { label: 'Sharp (0px)', value: '0px' },
+  { label: 'Subtle (4px)', value: '0.25rem' },
+  { label: 'Default (8px)', value: '0.5rem' },
+  { label: 'Rounded (12px)', value: '0.75rem' },
+  { label: 'Soft (16px)', value: '1rem' },
 ]
 
 const SIDEBAR_STYLE_OPTIONS: Array<{
@@ -223,7 +222,7 @@ function ColorTokenControl({
   const isModified = baseValue !== undefined && baseValue.trim() !== value.trim()
 
   return (
-    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-accent/35 transition-colors">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md px-2 py-2 sm:py-1.5 hover:bg-accent/35 transition-colors">
       <div className="min-w-0 flex-1 flex items-center gap-1.5">
         <span className="text-xs text-foreground/90 truncate">{label}</span>
         {contrastCheck && contrastCheck.ratio !== null && (
@@ -283,7 +282,7 @@ function ColorTokenControl({
             }
           }}
           className={cn(
-            'w-[108px] h-9 sm:h-7 rounded-md border border-transparent bg-muted/50 hover:bg-muted/80 focus:border-ring focus:bg-background px-2 py-1 text-base sm:text-[11px] font-mono outline-none transition-colors',
+            'flex-1 sm:flex-none sm:w-[108px] rounded-md border border-transparent bg-muted/50 hover:bg-muted/80 focus:border-ring focus:bg-background px-2 py-1.5 sm:py-1 text-[11px] font-mono outline-none transition-colors',
             !valid && 'border-destructive focus:border-destructive',
           )}
         />
@@ -302,84 +301,6 @@ function ColorTokenControl({
           </button>
         )}
       </div>
-    </div>
-  )
-}
-
-function FontSelector({
-  label,
-  category,
-  value,
-  allowOnlineFonts,
-  onChange,
-}: {
-  label: string
-  category: FontCategory
-  value: string
-  allowOnlineFonts: boolean
-  onChange: (next: string) => void
-}) {
-  const options = useMemo(() => getFontOptionsForCategory(category), [category])
-  const isPreset = options.some((o) => o.id === value)
-  const [customMode, setCustomMode] = useState(!isPreset)
-  const selectedPreset = FONT_OPTIONS.find((o) => o.id === value)
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium">{label}</span>
-        {selectedPreset?.online && !allowOnlineFonts && (
-          <span className="text-[10px] text-warning">
-            Online off (fallback)
-          </span>
-        )}
-      </div>
-
-      <select
-        aria-label={label}
-        title={selectedPreset?.description}
-        value={customMode ? '__custom__' : isPreset ? value : '__custom__'}
-        onChange={(e) => {
-          const val = e.target.value
-          if (val === '__custom__') {
-            setCustomMode(true)
-          } else {
-            setCustomMode(false)
-            onChange(val)
-          }
-        }}
-        className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
-      >
-        <optgroup label="Local / System (Offline-safe)">
-          {options
-            .filter((o) => !o.online)
-            .map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-        </optgroup>
-        <optgroup label="Google Fonts (Opt-in)">
-          {options
-            .filter((o) => o.online)
-            .map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label} (Google)
-              </option>
-            ))}
-        </optgroup>
-        <option value="__custom__">Custom CSS font-family...</option>
-      </select>
-
-      {(customMode || !isPreset) && (
-        <input
-          type="text"
-          placeholder='e.g. "Berkeley Mono", monospace'
-          value={isPreset ? '' : value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono outline-none focus:ring-2 focus:ring-ring"
-        />
-      )}
     </div>
   )
 }
@@ -523,8 +444,17 @@ export function AppearanceSettingsTab({
   systemPrefersDark,
   urlSafeMode = false,
   onExitUrlSafeMode,
+  initialSubTab = 'themes',
+  highlightedSettingId,
 }: AppearanceSettingsTabProps) {
-  const [subTab, setSubTab] = useState<AppearanceSubTab>('themes')
+  const [subTab, setSubTab] = useState<AppearanceSubTab>(initialSubTab)
+  const [prevInitialSubTab, setPrevInitialSubTab] =
+    useState<AppearanceSubTab>(initialSubTab)
+  if (initialSubTab !== prevInitialSubTab) {
+    setPrevInitialSubTab(initialSubTab)
+    setSubTab(initialSubTab)
+  }
+
   const [presetFilter, setPresetFilter] = useState<'all' | 'light' | 'dark'>(
     'all',
   )
@@ -728,7 +658,6 @@ export function AppearanceSettingsTab({
   }> = [
     { id: 'themes', label: 'Themes', icon: Palette },
     { id: 'customize', label: 'Customize', icon: SlidersHorizontal },
-    { id: 'layout', label: 'Typography & Layout', icon: Type },
     { id: 'snippets', label: 'CSS Snippets', icon: Code2 },
   ]
 
@@ -745,7 +674,7 @@ export function AppearanceSettingsTab({
   return (
     <div className="space-y-5">
       {/* Sub-tab navigation */}
-      <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-1 rounded-lg bg-muted/50 p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/40 p-1">
         {subTabs.map((item) => {
           const Icon = item.icon
           const active = subTab === item.id
@@ -755,25 +684,14 @@ export function AppearanceSettingsTab({
               type="button"
               onClick={() => setSubTab(item.id)}
               className={cn(
-                'sm:flex-1 min-w-fit flex items-center justify-center gap-1.5 rounded-md px-1.5 sm:px-2.5 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 min-h-9 sm:min-h-8 text-xs font-medium transition-colors cursor-pointer truncate',
                 active
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Icon className="hidden sm:inline size-3.5 shrink-0" />
-              {item.id === 'layout' ? (
-                <>
-                  <span className="sm:hidden">Layout</span>
-                  <span className="hidden sm:inline">Typography & Layout</span>
-                </>
-              ) : item.id === 'snippets' ? (
-                <span>
-                  CSS<span className="sr-only sm:not-sr-only"> Snippets</span>
-                </span>
-              ) : (
-                <span>{item.label}</span>
-              )}
+              <Icon className="size-3.5 shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           )
         })}
@@ -783,127 +701,127 @@ export function AppearanceSettingsTab({
       {/* 1. THEMES                                                            */}
       {/* -------------------------------------------------------------------- */}
       {subTab === 'themes' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {/* Color Mode & Paired System Slots */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold">Color Mode</span>
-              <span className="text-[11px] text-muted-foreground">
-                Active:{' '}
-                <strong className="text-foreground">{activeTheme.name}</strong>
-              </span>
-            </div>
+          <SettingsGroup
+            title="Color Mode"
+            description={`Active theme: ${activeTheme.name}`}
+            settingId="color-mode"
+            highlighted={highlightedSettingId === 'color-mode'}
+          >
+            <div className="p-3.5 space-y-3">
+              <SegmentedControl<ThemeMode>
+                ariaLabel="Color Mode"
+                value={appearance.theme}
+                onSelect={(val) =>
+                  onChangeAppearance({ ...appearance, theme: val })
+                }
+                options={[
+                  {
+                    value: 'light',
+                    label: 'Light',
+                    icon: <Sun className="size-3.5" />,
+                  },
+                  {
+                    value: 'dark',
+                    label: 'Dark',
+                    icon: <Moon className="size-3.5" />,
+                  },
+                  {
+                    value: 'system',
+                    label: 'System',
+                    icon: <Monitor className="size-3.5" />,
+                  },
+                ]}
+              />
 
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ['light', 'Light'],
-                  ['dark', 'Dark'],
-                  ['system', 'System'],
-                ] as Array<[ThemeMode, string]>
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() =>
-                    onChangeAppearance({ ...appearance, theme: val })
-                  }
-                  className={cn(
-                    'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                    appearance.theme === val
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {appearance.theme !== 'system' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground pt-0.5">
-                <span className="min-w-0">
-                  Quick toggle pairs{' '}
-                  <strong className="text-foreground">
-                    {allLightThemes.find((t) => t.id === appearance.lightThemeId)
-                      ?.name ?? 'Default Light'}
-                  </strong>{' '}
-                  &amp;{' '}
-                  <strong className="text-foreground">
-                    {allDarkThemes.find((t) => t.id === appearance.darkThemeId)
-                      ?.name ?? 'Default Dark'}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowPairedSlots((p) => !p)}
-                  className="text-primary hover:underline cursor-pointer shrink-0 py-0.5"
-                >
-                  {showPairedSlots ? 'Hide pairing' : 'Change pairing'}
-                </button>
-              </div>
-            )}
-
-            {(appearance.theme === 'system' || showPairedSlots) && (
-              <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
-                <label className="space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    Paired Light Theme
+              {appearance.theme !== 'system' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>
+                    Quick toggle pairs{' '}
+                    <strong className="text-foreground">
+                      {allLightThemes.find(
+                        (t) => t.id === appearance.lightThemeId,
+                      )?.name ?? 'Default Light'}
+                    </strong>{' '}
+                    &amp;{' '}
+                    <strong className="text-foreground">
+                      {allDarkThemes.find(
+                        (t) => t.id === appearance.darkThemeId,
+                      )?.name ?? 'Default Dark'}
+                    </strong>
                   </span>
-                  <select
-                    aria-label="Paired Light Theme"
-                    value={appearance.lightThemeId}
-                    onChange={(e) =>
-                      onChangeAppearance({
-                        ...appearance,
-                        lightThemeId: e.target.value,
-                      })
-                    }
-                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
+                  <button
+                    type="button"
+                    onClick={() => setShowPairedSlots((p) => !p)}
+                    className="text-primary hover:underline cursor-pointer shrink-0 font-medium"
                   >
-                    {allLightThemes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                        {!t.builtIn ? ' (Custom)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    {showPairedSlots ? 'Hide pairing' : 'Change pairing'}
+                  </button>
+                </div>
+              )}
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    Paired Dark Theme
-                  </span>
-                  <select
-                    aria-label="Paired Dark Theme"
-                    value={appearance.darkThemeId}
-                    onChange={(e) =>
-                      onChangeAppearance({
-                        ...appearance,
-                        darkThemeId: e.target.value,
-                      })
-                    }
-                    className="w-full h-10 sm:h-9 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {allDarkThemes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                        {!t.builtIn ? ' (Custom)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-          </div>
+              {(appearance.theme === 'system' || showPairedSlots) && (
+                <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Paired Light Theme
+                    </span>
+                    <SettingsSelect
+                      aria-label="Paired Light Theme"
+                      wrapperClassName="sm:w-full sm:min-w-0"
+                      value={appearance.lightThemeId}
+                      onChange={(e) =>
+                        onChangeAppearance({
+                          ...appearance,
+                          lightThemeId: e.target.value,
+                        })
+                      }
+                    >
+                      {allLightThemes.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {!t.builtIn ? ' (Custom)' : ''}
+                        </option>
+                      ))}
+                    </SettingsSelect>
+                  </label>
 
-          {/* Theme Quick Options (per-theme accent, radius, sidebar style without hex editing) */}
-          <div className="pt-4 border-t space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold truncate">
-                Theme Options · {baseActiveTheme.name}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Paired Dark Theme
+                    </span>
+                    <SettingsSelect
+                      aria-label="Paired Dark Theme"
+                      wrapperClassName="sm:w-full sm:min-w-0"
+                      value={appearance.darkThemeId}
+                      onChange={(e) =>
+                        onChangeAppearance({
+                          ...appearance,
+                          darkThemeId: e.target.value,
+                        })
+                      }
+                    >
+                      {allDarkThemes.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {!t.builtIn ? ' (Custom)' : ''}
+                        </option>
+                      ))}
+                    </SettingsSelect>
+                  </label>
+                </div>
+              )}
+            </div>
+          </SettingsGroup>
+
+          {/* Theme Quick Options */}
+          <SettingsGroup
+            title={`Theme Options · ${baseActiveTheme.name}`}
+            settingId="theme-options"
+            highlighted={highlightedSettingId === 'theme-options'}
+            action={
+              <div className="flex items-center gap-2">
                 {hasQuickOverrides && (
                   <button
                     type="button"
@@ -928,13 +846,12 @@ export function AppearanceSettingsTab({
                   </Button>
                 )}
               </div>
-            </div>
-
-            {/* Accent swatches */}
-            <div className="space-y-2">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Accent Color
-              </span>
+            }
+          >
+            <SettingRow
+              label="Accent Color"
+              description="Overrides the primary highlight and active state tint."
+            >
               {(() => {
                 const isPresetAccent = activeAccentOptions.some(
                   (opt) =>
@@ -948,7 +865,7 @@ export function AppearanceSettingsTab({
                       : undefined))
                   : undefined
                 return (
-                  <div className="flex flex-wrap items-center gap-2.5 py-0.5 px-0.5">
+                  <div className="flex flex-wrap items-center gap-2 py-0.5">
                     {activeAccentOptions.map((opt) => {
                       const selected =
                         activeTheme.colors.primary.toLowerCase() ===
@@ -976,7 +893,7 @@ export function AppearanceSettingsTab({
                             })
                           }}
                           className={cn(
-                            'size-5 rounded-full border border-foreground/15 transition-shadow cursor-pointer flex items-center justify-center',
+                            'size-6 rounded-full border border-foreground/15 transition-shadow cursor-pointer flex items-center justify-center',
                             selected &&
                               'ring-2 ring-ring ring-offset-2 ring-offset-background',
                           )}
@@ -998,7 +915,7 @@ export function AppearanceSettingsTab({
                     <label
                       title="Custom accent color"
                       className={cn(
-                        'relative size-5 rounded-full border border-dashed border-foreground/30 flex items-center justify-center cursor-pointer overflow-hidden hover:border-foreground/60 transition-shadow',
+                        'relative size-6 rounded-full border border-dashed border-foreground/30 flex items-center justify-center cursor-pointer overflow-hidden hover:border-foreground/60 transition-shadow',
                         !customPickerBg && 'bg-muted/50',
                         customPickerBg &&
                           'border-solid border-foreground/15 ring-2 ring-ring ring-offset-2 ring-offset-background',
@@ -1047,81 +964,69 @@ export function AppearanceSettingsTab({
                   </div>
                 )
               })()}
-            </div>
+            </SettingRow>
 
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">
-                  Corner Radius
-                </span>
-                <div className="inline-flex flex-wrap rounded-lg bg-muted/50 p-0.5">
-                  {RADIUS_PRESETS.map((rp) => {
-                    const selected = activeTheme.radius === rp.value
-                    return (
-                      <button
-                        key={rp.value}
-                        type="button"
-                        onClick={() => {
-                          if (!baseActiveTheme.builtIn) {
-                            const custom = activeCustomThemes.find(
-                              (t) => t.id === baseActiveTheme.id,
-                            )
-                            if (custom) {
-                              upsertCustomTheme({ ...custom, radius: rp.value })
-                              return
-                            }
-                          }
-                          updateThemeQuickOptions(baseActiveTheme.id, {
-                            radius: rp.value,
-                          })
-                        }}
-                        className={cn(
-                          'rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer transition-all',
-                          selected
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {rp.label}
-                      </button>
+            <SettingRow
+              label="Corner Radius"
+              htmlFor="theme-corner-radius"
+              description="Roundness of cards, inputs, and buttons."
+            >
+              <SettingsSelect
+                id="theme-corner-radius"
+                aria-label="Corner Radius"
+                value={activeTheme.radius}
+                onChange={(e) => {
+                  const nextRadius = e.target.value
+                  if (!baseActiveTheme.builtIn) {
+                    const custom = activeCustomThemes.find(
+                      (t) => t.id === baseActiveTheme.id,
                     )
-                  })}
-                </div>
-              </div>
+                    if (custom) {
+                      upsertCustomTheme({ ...custom, radius: nextRadius })
+                      return
+                    }
+                  }
+                  updateThemeQuickOptions(baseActiveTheme.id, {
+                    radius: nextRadius,
+                  })
+                }}
+              >
+                {!RADIUS_PRESETS.some((r) => r.value === activeTheme.radius) && (
+                  <option value={activeTheme.radius}>
+                    Custom ({activeTheme.radius})
+                  </option>
+                )}
+                {RADIUS_PRESETS.map((rp) => (
+                  <option key={rp.value} value={rp.value}>
+                    {rp.label}
+                  </option>
+                ))}
+              </SettingsSelect>
+            </SettingRow>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">
-                  Sidebar Surface
-                </span>
-                <div className="inline-flex flex-wrap rounded-lg bg-muted/50 p-0.5">
-                  {SIDEBAR_STYLE_OPTIONS.map((opt) => {
-                    const currentStyle =
-                      activeQuickOptions?.sidebarStyle ?? 'default'
-                    const selected = currentStyle === opt.value
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          updateThemeQuickOptions(baseActiveTheme.id, {
-                            sidebarStyle: opt.value,
-                          })
-                        }
-                        className={cn(
-                          'rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-all',
-                          selected
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
+            <SettingRow
+              label="Sidebar Surface"
+              htmlFor="theme-sidebar-surface"
+              description="Adjust contrast between the navigation rail and canvas."
+            >
+              <SettingsSelect
+                id="theme-sidebar-surface"
+                aria-label="Sidebar Surface"
+                value={activeQuickOptions?.sidebarStyle ?? 'default'}
+                onChange={(e) =>
+                  updateThemeQuickOptions(baseActiveTheme.id, {
+                    sidebarStyle: e.target.value as SidebarSurfaceStyle,
+                  })
+                }
+              >
+                {SIDEBAR_STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </SettingsSelect>
+            </SettingRow>
+          </SettingsGroup>
 
           {themeFeedback && (
             <div
@@ -1136,9 +1041,9 @@ export function AppearanceSettingsTab({
             </div>
           )}
 
-          {/* Custom Themes (promoted above presets when user has created any) */}
+          {/* Custom Themes */}
           {activeCustomThemes.length > 0 && (
-            <div className="pt-4 border-t space-y-2.5">
+            <div className="pt-2 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold">
                   Your Custom Themes ({activeCustomThemes.length})
@@ -1313,7 +1218,14 @@ export function AppearanceSettingsTab({
           )}
 
           {/* Built-in Presets */}
-          <div className="pt-4 border-t space-y-2.5">
+          <div
+            data-setting-id="theme-presets"
+            className={cn(
+              'pt-2 space-y-2.5 rounded-lg transition-colors',
+              highlightedSettingId === 'theme-presets' &&
+                'ring-2 ring-primary/50 p-2 -m-2',
+            )}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold">
                 Curated Presets ({BUILTIN_THEMES.length})
@@ -1351,7 +1263,7 @@ export function AppearanceSettingsTab({
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {filteredBuiltins.map((preset) => {
                 const isActive = activeTheme.id === preset.id
                 const isPaired =
@@ -1423,7 +1335,14 @@ export function AppearanceSettingsTab({
       {/* 2. CUSTOMIZE                                                         */}
       {/* -------------------------------------------------------------------- */}
       {subTab === 'customize' && (
-        <div className="space-y-4">
+        <div
+          data-setting-id="theme-customize"
+          className={cn(
+            'space-y-4 rounded-lg',
+            highlightedSettingId === 'theme-customize' &&
+              'ring-2 ring-primary/50 p-1 -m-1',
+          )}
+        >
           {/* Live Preview Strip */}
           <div className="sticky top-0 z-10 rounded-lg border bg-popover/95 backdrop-blur-xs p-2.5 shadow-xs space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1593,9 +1512,11 @@ export function AppearanceSettingsTab({
                   </span>
                 </Button>
                 {activeCustomThemes.length > 0 && (
-                  <select
+                  <SettingsSelect
                     aria-label="Edit existing custom theme"
+                    wrapperClassName="w-52 sm:min-w-0"
                     value=""
+                    placeholder="Or pick a custom theme..."
                     onChange={(e) => {
                       const found = activeCustomThemes.find(
                         (t) => t.id === e.target.value,
@@ -1605,17 +1526,13 @@ export function AppearanceSettingsTab({
                         setConfirmDeleteId(null)
                       }
                     }}
-                    className="h-9 sm:h-8 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none"
                   >
-                    <option value="" disabled>
-                      Or pick a custom theme...
-                    </option>
                     {activeCustomThemes.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
                     ))}
-                  </select>
+                  </SettingsSelect>
                 )}
               </div>
             </div>
@@ -1624,26 +1541,27 @@ export function AppearanceSettingsTab({
               {/* Custom Theme Header & Actions */}
               <div className="space-y-3 pb-3 border-b">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-semibold">
                       Editing Custom Theme
                     </span>
                     {activeCustomThemes.length > 1 && (
-                      <select
+                      <SettingsSelect
                         aria-label="Switch custom theme to edit"
+                        wrapperClassName="w-44 sm:min-w-0"
+                        className="min-h-8 py-1 text-[11px]"
                         value={editingTheme.id}
                         onChange={(e) => {
                           setEditingThemeId(e.target.value)
                           setConfirmDeleteId(null)
                         }}
-                        className="h-9 sm:h-8 rounded-md border bg-background px-2 py-1 text-base sm:text-[11px] outline-none"
                       >
                         {activeCustomThemes.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
                           </option>
                         ))}
-                      </select>
+                      </SettingsSelect>
                     )}
                   </div>
 
@@ -1652,7 +1570,7 @@ export function AppearanceSettingsTab({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-8 sm:h-7 gap-1 text-[11px]"
+                        className="h-7 gap-1 text-[11px]"
                         onClick={() => applyTheme(editingTheme)}
                       >
                         <Check className="size-3" />
@@ -1663,7 +1581,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 sm:h-7 gap-1 text-[11px]"
+                      className="h-7 gap-1 text-[11px]"
                       onClick={() => {
                         const base = getBasePresetForTheme(editingTheme)
                         updateEditingTheme((draft) => {
@@ -1683,7 +1601,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 sm:h-7 gap-1 text-[11px]"
+                      className="h-7 gap-1 text-[11px]"
                       onClick={() => {
                         const slug =
                           editingTheme.name
@@ -1707,7 +1625,7 @@ export function AppearanceSettingsTab({
                           type="button"
                           variant="destructive"
                           size="sm"
-                          className="h-8 sm:h-7 px-2 text-[11px]"
+                          className="h-7 px-2 text-[11px]"
                           onClick={() => handleDeleteCustomTheme(editingTheme)}
                         >
                           Confirm Delete
@@ -1716,7 +1634,7 @@ export function AppearanceSettingsTab({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-8 sm:h-7 px-2 text-[11px]"
+                          className="h-7 px-2 text-[11px]"
                           onClick={() => setConfirmDeleteId(null)}
                         >
                           Cancel
@@ -1727,7 +1645,7 @@ export function AppearanceSettingsTab({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 sm:h-7 gap-1 text-[11px] text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                        className="h-7 gap-1 text-[11px] text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
                         onClick={() => setConfirmDeleteId(editingTheme.id)}
                       >
                         <Trash2 className="size-3" />
@@ -1749,7 +1667,7 @@ export function AppearanceSettingsTab({
                           draft.name = e.target.value
                         })
                       }
-                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
@@ -1765,15 +1683,17 @@ export function AppearanceSettingsTab({
                           draft.description = e.target.value || undefined
                         })
                       }
-                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-ring"
                     />
                   </label>
 
-                  <label className="space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[11px] font-medium text-muted-foreground">
                       Base Polarity
                     </span>
-                    <select
+                    <SettingsSelect
+                      aria-label="Base Polarity"
+                      wrapperClassName="w-full sm:w-full sm:min-w-0"
                       value={editingTheme.colorScheme}
                       onChange={(e) => {
                         const nextScheme = e.target.value as ThemeColorScheme
@@ -1790,17 +1710,16 @@ export function AppearanceSettingsTab({
                           })
                         }
                       }}
-                      className="w-full h-9 sm:h-8 rounded-md border bg-background px-2 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
                     >
                       <option value="light">Light</option>
                       <option value="dark">Dark</option>
-                    </select>
-                  </label>
+                    </SettingsSelect>
+                  </div>
                 </div>
 
-                {/* 1-click accent & radius bar inside Customize */}
+                {/* Quick Accent & Radius inside Customize */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-2.5 py-0.5 px-0.5">
+                  <div className="flex flex-wrap items-center gap-2 py-0.5 px-0.5">
                     <span className="text-[11px] text-muted-foreground mr-0.5">
                       Quick Accent:
                     </span>
@@ -1821,7 +1740,7 @@ export function AppearanceSettingsTab({
                             upsertCustomTheme(updated)
                           }}
                           className={cn(
-                            'size-5 rounded-full border border-foreground/15 cursor-pointer transition-shadow',
+                            'size-6 sm:size-5 rounded-full border border-foreground/15 cursor-pointer transition-shadow',
                             selected &&
                               'ring-2 ring-ring ring-offset-2 ring-offset-background',
                           )}
@@ -1831,31 +1750,34 @@ export function AppearanceSettingsTab({
                     })}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <span className="text-[11px] text-muted-foreground">
                       Radius:
                     </span>
-                    <div className="inline-flex flex-wrap rounded-lg bg-muted/50 p-0.5">
+                    <SettingsSelect
+                      aria-label="Custom Theme Radius"
+                      wrapperClassName="w-36 sm:min-w-0"
+                      className="min-h-8 py-1 text-[11px]"
+                      value={editingTheme.radius}
+                      onChange={(e) =>
+                        updateEditingTheme((draft) => {
+                          draft.radius = e.target.value
+                        })
+                      }
+                    >
+                      {!RADIUS_PRESETS.some(
+                        (rp) => rp.value === editingTheme.radius,
+                      ) && (
+                        <option value={editingTheme.radius}>
+                          Custom ({editingTheme.radius})
+                        </option>
+                      )}
                       {RADIUS_PRESETS.map((rp) => (
-                        <button
-                          key={rp.value}
-                          type="button"
-                          onClick={() =>
-                            updateEditingTheme((draft) => {
-                              draft.radius = rp.value
-                            })
-                          }
-                          className={cn(
-                            'rounded-md px-2 py-0.5 text-[10px] font-medium cursor-pointer transition-all',
-                            editingTheme.radius === rp.value
-                              ? 'bg-background text-foreground shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
+                        <option key={rp.value} value={rp.value}>
                           {rp.label}
-                        </button>
+                        </option>
                       ))}
-                    </div>
+                    </SettingsSelect>
                   </div>
                 </div>
               </div>
@@ -1896,7 +1818,10 @@ export function AppearanceSettingsTab({
                           <ColorTokenControl
                             key={tok.key}
                             label={tok.label}
-                            value={resolveSurfaceTokenValue(editingTheme, tok.key)}
+                            value={resolveSurfaceTokenValue(
+                              editingTheme,
+                              tok.key,
+                            )}
                             baseValue={resolveSurfaceTokenValue(base, tok.key)}
                             contrastCheck={contrastByFgToken.get(tok.key)}
                             onChange={(val) =>
@@ -1906,10 +1831,8 @@ export function AppearanceSettingsTab({
                             }
                             onReset={() =>
                               updateEditingTheme((draft) => {
-                                draft.colors[tok.key] = resolveSurfaceTokenValue(
-                                  base,
-                                  tok.key,
-                                )
+                                draft.colors[tok.key] =
+                                  resolveSurfaceTokenValue(base, tok.key)
                               })
                             }
                           />
@@ -2123,11 +2046,13 @@ export function AppearanceSettingsTab({
                       )}
                     </div>
                     <div className="grid sm:grid-cols-2 gap-2.5">
-                      <label className="space-y-1">
+                      <div className="space-y-1">
                         <span className="text-[11px] text-muted-foreground">
                           Theme Editor Font
                         </span>
-                        <select
+                        <SettingsSelect
+                          aria-label="Theme Editor Font"
+                          wrapperClassName="w-full sm:w-full sm:min-w-0"
                           value={editingTheme.layout?.editorFont ?? ''}
                           onChange={(e) =>
                             updateEditingTheme((draft) => {
@@ -2138,7 +2063,6 @@ export function AppearanceSettingsTab({
                               }
                             })
                           }
-                          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs outline-none"
                         >
                           <option value="">Inherit global</option>
                           {getFontOptionsForCategory('editor').map((f) => (
@@ -2146,14 +2070,16 @@ export function AppearanceSettingsTab({
                               {f.label}
                             </option>
                           ))}
-                        </select>
-                      </label>
+                        </SettingsSelect>
+                      </div>
 
-                      <label className="space-y-1">
+                      <div className="space-y-1">
                         <span className="text-[11px] text-muted-foreground">
                           Theme Density
                         </span>
-                        <select
+                        <SettingsSelect
+                          aria-label="Theme Density"
+                          wrapperClassName="w-full sm:w-full sm:min-w-0"
                           value={editingTheme.layout?.density ?? ''}
                           onChange={(e) =>
                             updateEditingTheme((draft) => {
@@ -2164,14 +2090,13 @@ export function AppearanceSettingsTab({
                               }
                             })
                           }
-                          className="w-full h-10 sm:h-9 rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs outline-none"
                         >
                           <option value="">Inherit global</option>
                           <option value="compact">Compact</option>
                           <option value="comfortable">Comfortable</option>
                           <option value="large">Large</option>
-                        </select>
-                      </label>
+                        </SettingsSelect>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2182,375 +2107,32 @@ export function AppearanceSettingsTab({
       )}
 
       {/* -------------------------------------------------------------------- */}
-      {/* 3. TYPOGRAPHY & LAYOUT                                               */}
-      {/* -------------------------------------------------------------------- */}
-      {subTab === 'layout' && (
-        <div className="space-y-5">
-          <div className="flex items-center justify-between gap-3 pb-3 border-b">
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-xs font-semibold">
-                Allow online Google Fonts
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Off by default for zero external requests. Enable to load
-                selected Google Fonts when online.
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={appearance.allowOnlineFonts}
-              aria-label="Allow online Google Fonts"
-              onClick={() =>
-                onChangeAppearance({
-                  ...appearance,
-                  allowOnlineFonts: !appearance.allowOnlineFonts,
-                })
-              }
-              className={cn(
-                'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer',
-                appearance.allowOnlineFonts
-                  ? 'bg-primary border-primary'
-                  : 'bg-muted border-border',
-              )}
-            >
-              <span
-                className={cn(
-                  'inline-block size-3.5 rounded-full bg-background transition-transform',
-                  appearance.allowOnlineFonts
-                    ? 'translate-x-4'
-                    : 'translate-x-0.5',
-                )}
-              />
-            </button>
-          </div>
-
-          <div className="grid sm:grid-cols-3 gap-3 pb-4 border-b">
-            <FontSelector
-              label="UI Font"
-              category="ui"
-              value={appearance.uiFont}
-              allowOnlineFonts={appearance.allowOnlineFonts}
-              onChange={(uiFont) =>
-                onChangeAppearance({ ...appearance, uiFont })
-              }
-            />
-            <FontSelector
-              label="Editor Font"
-              category="editor"
-              value={appearance.editorFont}
-              allowOnlineFonts={appearance.allowOnlineFonts}
-              onChange={(editorFont) =>
-                onChangeAppearance({
-                  ...appearance,
-                  editorFont,
-                  font: fontIdToLegacyEditorFont(editorFont),
-                })
-              }
-            />
-            <FontSelector
-              label="Monospace Font"
-              category="mono"
-              value={appearance.monoFont}
-              allowOnlineFonts={appearance.allowOnlineFonts}
-              onChange={(monoFont) =>
-                onChangeAppearance({ ...appearance, monoFont })
-              }
-            />
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4 pb-4 border-b">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">Base Editor Size</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-                    {appearance.baseFontSizePx !== null
-                      ? `${appearance.baseFontSizePx}px`
-                      : 'Auto'}
-                  </span>
-                  {appearance.baseFontSizePx !== null && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeAppearance({
-                          ...appearance,
-                          baseFontSizePx: null,
-                        })
-                      }
-                      className="text-[10px] text-primary hover:underline cursor-pointer"
-                    >
-                      Auto
-                    </button>
-                  )}
-                </div>
-              </div>
-              <input
-                type="range"
-                min={12}
-                max={22}
-                step={1}
-                aria-label="Base Editor Size"
-                value={appearance.baseFontSizePx ?? 15}
-                onChange={(e) =>
-                  onChangeAppearance({
-                    ...appearance,
-                    baseFontSizePx: Number(e.target.value),
-                  })
-                }
-                className="w-full accent-primary cursor-pointer"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">Editor Line Height</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-                    {appearance.lineHeight !== null
-                      ? appearance.lineHeight.toFixed(2)
-                      : 'Auto'}
-                  </span>
-                  {appearance.lineHeight !== null && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeAppearance({ ...appearance, lineHeight: null })
-                      }
-                      className="text-[10px] text-primary hover:underline cursor-pointer"
-                    >
-                      Auto
-                    </button>
-                  )}
-                </div>
-              </div>
-              <input
-                type="range"
-                min={1.25}
-                max={2.1}
-                step={0.05}
-                aria-label="Editor Line Height"
-                value={appearance.lineHeight ?? 1.65}
-                onChange={(e) =>
-                  onChangeAppearance({
-                    ...appearance,
-                    lineHeight: Number(e.target.value),
-                  })
-                }
-                className="w-full accent-primary cursor-pointer"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 pb-4 border-b">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium">Editor Max Width</span>
-              <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-                {appearance.editorMaxWidthPx === 0
-                  ? 'Full Width'
-                  : `${appearance.editorMaxWidthPx}px`}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[
-                { label: 'Narrow', value: 640 },
-                { label: 'Standard', value: 768 },
-                { label: 'Wide', value: 960 },
-                { label: 'Full', value: 0 },
-              ].map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() =>
-                    onChangeAppearance({
-                      ...appearance,
-                      editorMaxWidthPx: opt.value,
-                    })
-                  }
-                  className={cn(
-                    'rounded-md border py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                    appearance.editorMaxWidthPx === opt.value
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Editor Density
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ['compact', 'Compact'],
-                  ['comfortable', 'Comfortable'],
-                  ['large', 'Large'],
-                ] as Array<[EditorDensity, string]>
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() =>
-                    onChangeAppearance({ ...appearance, density: val })
-                  }
-                  className={cn(
-                    'rounded-md border px-2 py-2 text-xs font-medium transition-colors cursor-pointer truncate',
-                    appearance.density === val
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground hover:bg-accent',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Outliner Indentation
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['compact', 'standard', 'wide'] as OutlinerIndent[]).map(
-                (val) => {
-                  const preset = OUTLINER_INDENT_VARS[val]
-                  return (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() =>
-                        onChangeAppearance({ ...appearance, indentWidth: val })
-                      }
-                      className={cn(
-                        'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
-                        appearance.indentWidth === val
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background text-muted-foreground hover:bg-accent',
-                      )}
-                    >
-                      <span>{preset.label}</span>
-                      <span
-                        className={cn(
-                          'text-[10px] font-normal',
-                          appearance.indentWidth === val
-                            ? 'text-primary-foreground/80'
-                            : 'text-muted-foreground/80',
-                        )}
-                      >
-                        {preset.description}
-                      </span>
-                    </button>
-                  )
-                },
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Bullet Dots
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['off', 'nested', 'always'] as BulletDotsMode[]).map((val) => {
-                const option = BULLET_DOTS_OPTIONS[val]
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() =>
-                      onChangeAppearance({ ...appearance, bulletDots: val })
-                    }
-                    className={cn(
-                      'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
-                      appearance.bulletDots === val
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-background text-muted-foreground hover:bg-accent',
-                    )}
-                  >
-                    <span>{option.label}</span>
-                    <span
-                      className={cn(
-                        'text-[10px] font-normal',
-                        appearance.bulletDots === val
-                          ? 'text-primary-foreground/80'
-                          : 'text-muted-foreground/80',
-                      )}
-                    >
-                      {option.description}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Bottom Insert Toolbar
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['focused', 'always', 'off'] as InsertToolbarMode[]).map(
-                (val) => {
-                  const option = INSERT_TOOLBAR_OPTIONS[val]
-                  return (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() =>
-                        onChangeAppearance({
-                          ...appearance,
-                          insertToolbarMode: val,
-                        })
-                      }
-                      className={cn(
-                        'rounded-md border px-3 sm:px-2 py-2 text-xs font-medium transition-colors cursor-pointer flex sm:flex-col items-center justify-between sm:justify-center gap-1 sm:gap-0.5',
-                        appearance.insertToolbarMode === val
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background text-muted-foreground hover:bg-accent',
-                      )}
-                    >
-                      <span>{option.label}</span>
-                      <span
-                        className={cn(
-                          'text-[10px] font-normal',
-                          appearance.insertToolbarMode === val
-                            ? 'text-primary-foreground/80'
-                            : 'text-muted-foreground/80',
-                        )}
-                      >
-                        {option.description}
-                      </span>
-                    </button>
-                  )
-                },
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* -------------------------------------------------------------------- */}
-      {/* 4. CSS SNIPPETS                                                      */}
+      {/* 3. CSS SNIPPETS                                                      */}
       {/* -------------------------------------------------------------------- */}
       {subTab === 'snippets' && (
-        <div className="space-y-4">
+        <div
+          data-setting-id="css-snippets"
+          className={cn(
+            'space-y-4 rounded-lg',
+            highlightedSettingId === 'css-snippets' &&
+              'ring-2 ring-primary/50 p-1 -m-1',
+          )}
+        >
           <div
+            data-setting-id="safe-mode"
             className={cn(
-              'rounded-lg border p-3 space-y-2',
+              'rounded-lg border p-3.5 space-y-2 transition-colors',
               appearance.snippetsSafeMode || urlSafeMode
                 ? 'border-warning/50 bg-warning/10'
-                : 'bg-card/30',
+                : 'bg-card/45',
+              highlightedSettingId === 'safe-mode' &&
+                'ring-2 ring-primary/60',
             )}
           >
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <ShieldAlert className="size-4 text-warning shrink-0" />
-                <div className="min-w-0">
+                <div>
                   <div className="text-xs font-semibold">
                     Safe Mode (Disable All CSS Snippets)
                   </div>
@@ -2563,43 +2145,29 @@ export function AppearanceSettingsTab({
                 </div>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={appearance.snippetsSafeMode}
+              <Switch
                 aria-label="Safe Mode Disable All Snippets"
-                onClick={() =>
+                checked={appearance.snippetsSafeMode}
+                onCheckedChange={(checked) =>
                   onChangeAppearance({
                     ...appearance,
-                    snippetsSafeMode: !appearance.snippetsSafeMode,
+                    snippetsSafeMode: checked,
                   })
                 }
                 className={cn(
-                  'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer',
-                  appearance.snippetsSafeMode
-                    ? 'bg-warning border-warning'
-                    : 'bg-muted border-border',
+                  appearance.snippetsSafeMode && 'border-warning bg-warning',
                 )}
-              >
-                <span
-                  className={cn(
-                    'inline-block size-3.5 rounded-full bg-background transition-transform',
-                    appearance.snippetsSafeMode
-                      ? 'translate-x-4'
-                      : 'translate-x-0.5',
-                  )}
-                />
-              </button>
+              />
             </div>
 
             {urlSafeMode && onExitUrlSafeMode && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warning/30 text-[11px]">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-warning/30 text-[11px]">
                 <span>URL Safe Mode (?safe-mode=1) is currently active.</span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 sm:h-6 px-2.5 sm:px-2 text-[11px]"
+                  className="h-6 px-2 text-[11px]"
                   onClick={onExitUrlSafeMode}
                 >
                   Exit URL Safe Mode
@@ -2614,7 +2182,7 @@ export function AppearanceSettingsTab({
               placeholder="New snippet name (e.g. Custom Headings)"
               value={newSnippetName}
               onChange={(e) => setNewSnippetName(e.target.value)}
-              className="flex-1 min-w-44 h-9 sm:h-8 rounded-md border bg-background px-2.5 py-1.5 text-base sm:text-xs outline-none focus:ring-2 focus:ring-ring"
+              className="flex-1 min-w-44 rounded-md border bg-background px-2.5 py-1.5 min-h-9 sm:min-h-8 text-xs outline-none focus:ring-2 focus:ring-ring"
             />
             <Button
               type="button"
@@ -2723,33 +2291,16 @@ export function AppearanceSettingsTab({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={snippet.enabled}
+                      <Switch
                         aria-label={`Toggle ${snippet.name}`}
-                        onClick={() =>
+                        checked={snippet.enabled}
+                        onCheckedChange={(checked) =>
                           upsertCssSnippet({
                             ...snippet,
-                            enabled: !snippet.enabled,
+                            enabled: checked,
                           })
                         }
-                        className={cn(
-                          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer',
-                          snippet.enabled
-                            ? 'bg-primary border-primary'
-                            : 'bg-muted border-border',
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'inline-block size-3.5 rounded-full bg-background transition-transform',
-                            snippet.enabled
-                              ? 'translate-x-4'
-                              : 'translate-x-0.5',
-                          )}
-                        />
-                      </button>
+                      />
                       <input
                         aria-label={`Snippet name for ${snippet.name}`}
                         value={snippet.name}
@@ -2759,7 +2310,7 @@ export function AppearanceSettingsTab({
                             name: e.target.value,
                           })
                         }
-                        className="flex-1 min-w-0 h-8 sm:h-7 rounded border border-transparent hover:border-border focus:border-border bg-transparent px-1.5 py-0.5 text-base sm:text-xs font-semibold outline-none"
+                        className="flex-1 min-w-0 rounded border border-transparent hover:border-border focus:border-border bg-transparent px-1.5 py-0.5 text-xs font-semibold outline-none"
                       />
                     </div>
 
@@ -2767,7 +2318,7 @@ export function AppearanceSettingsTab({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-8 sm:size-7 text-destructive hover:text-destructive shrink-0"
+                      className="size-7 text-destructive hover:text-destructive shrink-0"
                       title={`Delete ${snippet.name}`}
                       onClick={() => softDeleteCssSnippet(snippet.id)}
                     >
@@ -2786,7 +2337,7 @@ export function AppearanceSettingsTab({
                         css: e.target.value,
                       })
                     }
-                    className="w-full rounded-md border bg-background p-2.5 text-base sm:text-xs font-mono leading-relaxed outline-none focus:ring-2 focus:ring-ring resize-y"
+                    className="w-full rounded-md border bg-background p-2.5 text-xs font-mono leading-relaxed outline-none focus:ring-2 focus:ring-ring resize-y"
                   />
                 </div>
               ))}
