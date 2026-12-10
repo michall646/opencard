@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   Menu,
   Moon,
@@ -18,6 +26,10 @@ import {
   type FlashcardsTab,
 } from '@/components/FlashcardsHome'
 import { FolderView } from '@/components/FolderView'
+import {
+  MobileSidebarView,
+  type MobileSidebarViewState,
+} from '@/components/MobileSidebarView'
 import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist'
 import { OnboardingSpotlight } from '@/components/onboarding/OnboardingSpotlight'
 import {
@@ -52,6 +64,7 @@ import {
   evaluateOnboardingChecklist,
   resolveInitialOnboardingState,
   saveOnboardingState,
+  type ChecklistEvaluation,
   type OnboardingState,
 } from '@/lib/onboarding/onboardingStore'
 import {
@@ -82,6 +95,76 @@ import { cn } from '@/lib/utils'
 import type { Card, Exam, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
 const ACTIVE_REM_KEY = 'opencard-active-rem'
+
+const EMPTY_CHECKLIST_EVALUATION: ChecklistEvaluation = {
+  items: [
+    { id: 'create_card', done: true },
+    { id: 'first_review', done: true },
+    { id: 'create_note', done: true },
+    { id: 'explore_power_tool', done: true },
+  ],
+  completedCount: 4,
+  totalCount: 4,
+  allDone: true,
+}
+
+function getIsDesktopViewport(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true
+  return window.matchMedia('(min-width: 768px)').matches
+}
+
+const DesktopSidebarContainer = memo(function DesktopSidebarContainer({
+  open,
+  children,
+}: {
+  open: boolean
+  children: ReactNode
+}) {
+  const [mounted, setMounted] = useState(open)
+  const [animatingIn, setAnimatingIn] = useState(open)
+
+  useEffect(() => {
+    if (open && (!mounted || !animatingIn)) {
+      const raf = window.requestAnimationFrame(() => {
+        setMounted(true)
+        setAnimatingIn(true)
+      })
+      return () => window.cancelAnimationFrame(raf)
+    }
+
+    if (!open && mounted) {
+      const timer = window.setTimeout(() => {
+        setMounted(false)
+        setAnimatingIn(false)
+      }, 220)
+      return () => window.clearTimeout(timer)
+    }
+  }, [open, mounted, animatingIn])
+
+  if (!open && !mounted) return null
+
+  const visualOpen = open && mounted && animatingIn
+
+  return (
+    <div
+      data-onboarding={open ? 'sidebar' : undefined}
+      data-open={visualOpen ? 'true' : 'false'}
+      onTransitionEnd={(e) => {
+        if (
+          !open &&
+          e.target === e.currentTarget &&
+          e.propertyName === 'width'
+        ) {
+          setMounted(false)
+          setAnimatingIn(false)
+        }
+      }}
+      className="hidden md:flex h-full shrink-0 sidebar-desktop-shell"
+    >
+      <div className="sidebar-desktop-inner">{children}</div>
+    </div>
+  )
+})
 
 type ActiveView =
   | { kind: 'editor' }
@@ -120,18 +203,28 @@ export function App() {
   const [urlSafeMode, setUrlSafeMode] = useState(() => isUrlSafeModeActive())
   const [teachBackScope, setTeachBackScope] = useState<TeachBackScope | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [mobileDrawerState, setMobileDrawerState] =
+    useState<MobileSidebarViewState>('closed')
+  const [isDesktop, setIsDesktop] = useState(getIsDesktopViewport)
 
   useEffect(() => {
-    if (!mobileDrawerOpen) return
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(min-width: 768px)')
+    const onChange = () => setIsDesktop(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (mobileDrawerState !== 'open') return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setMobileDrawerOpen(false)
+        setMobileDrawerState('closing')
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mobileDrawerOpen])
+  }, [mobileDrawerState])
   const [searchState, setSearchState] = useState<{
     open: boolean
     initialQuery: string
@@ -440,16 +533,12 @@ export function App() {
   )
 
   const checklistEvaluation = useMemo(() => {
-    if (!onboarding) {
-      return evaluateOnboardingChecklist({
-        state: createDefaultOnboardingState('completed'),
-        allRems: [],
-        allCards: [],
-        reviewLogs: [],
-        pomoLogs: [],
-        examPlans: [],
-        syncProviderId: null,
-      })
+    if (
+      !onboarding ||
+      onboarding.phase !== 'checklist' ||
+      onboarding.checklistDismissed
+    ) {
+      return EMPTY_CHECKLIST_EVALUATION
     }
     const effectiveState: OnboardingState =
       searchState.open ||
@@ -482,6 +571,12 @@ export function App() {
     examPlans,
     syncProviderId,
   ])
+
+  const handleSelectRem = useCallback((id: string) => {
+    setActiveRemId(id)
+    localStorage.setItem(ACTIVE_REM_KEY, id)
+    setView({ kind: 'editor' })
+  }, [])
 
   async function handleCompleteOnboardingSetup(result: OnboardingWizardResult) {
     if (result.path === 'replay') {
@@ -657,7 +752,7 @@ export function App() {
   }
 
   async function handleReplayTour() {
-    setMobileDrawerOpen(false)
+    setMobileDrawerState('closed')
     setView({ kind: 'editor' })
     if (!activeRemId) {
       const firstDoc = allRems.find(
@@ -691,7 +786,7 @@ export function App() {
   }
 
   function handleReplaySetup() {
-    setMobileDrawerOpen(false)
+    setMobileDrawerState('closed')
     setReplaySetupOpen(true)
   }
 
@@ -761,68 +856,130 @@ export function App() {
     }
   }, [view, activeRemId])
 
-  function handleSelectRem(id: string) {
-    setActiveRemId(id)
-    localStorage.setItem(ACTIVE_REM_KEY, id)
-    setView({ kind: 'editor' })
-  }
+  const allRemsRef = useRef(allRems)
+  const allCardsRef = useRef(allCards)
+  const activeExamPlansRef = useRef(activeExamPlans)
+  const reviewLogsRef = useRef(reviewLogs)
+  const buriedIdsRef = useRef(buriedIds)
+  const settingsRef = useRef(settings)
+  const viewRef = useRef(view)
+  const activeEditorRemRef = useRef(activeEditorRem)
+  const isDarkRef = useRef(isDark)
 
-  function handleDeletedActiveRem(deletedSubtreeIds: Set<string>) {
-    const nextDoc = allRems.find(
-      (r) =>
-        r.deletedAt === null &&
-        r.type === 'document' &&
-        !deletedSubtreeIds.has(r.id),
-    )
-    if (nextDoc) {
-      handleSelectRem(nextDoc.id)
-    } else {
-      setActiveRemId(null)
-      localStorage.removeItem(ACTIVE_REM_KEY)
-    }
-  }
+  useEffect(() => {
+    allRemsRef.current = allRems
+    allCardsRef.current = allCards
+    activeExamPlansRef.current = activeExamPlans
+    reviewLogsRef.current = reviewLogs
+    buriedIdsRef.current = buriedIds
+    settingsRef.current = settings
+    viewRef.current = view
+    activeEditorRemRef.current = activeEditorRem
+    isDarkRef.current = isDark
+  })
 
-  function handleOpenFlashcards(tab: FlashcardsTab = 'overview') {
+  const handleReplayTourRef = useRef(handleReplayTour)
+  useEffect(() => {
+    handleReplayTourRef.current = handleReplayTour
+  })
+
+  const handleDeletedActiveRem = useCallback(
+    (deletedSubtreeIds: Set<string>) => {
+      const nextDoc = allRemsRef.current.find(
+        (r) =>
+          r.deletedAt === null &&
+          r.type === 'document' &&
+          !deletedSubtreeIds.has(r.id),
+      )
+      if (nextDoc) {
+        handleSelectRem(nextDoc.id)
+      } else {
+        setActiveRemId(null)
+        localStorage.removeItem(ACTIVE_REM_KEY)
+      }
+    },
+    [handleSelectRem],
+  )
+
+  const handleDeletedRem = useCallback(
+    (deleted: { id: string; title: string; type: 'folder' | 'document' }) => {
+      setUndoDeleteToast(deleted)
+    },
+    [],
+  )
+
+  const handleOpenFlashcards = useCallback((tab: FlashcardsTab = 'overview') => {
     setView({ kind: 'flashcards', tab })
-  }
+  }, [])
 
-  function handleOpenStudy(
-    scopeRemId: string | null,
-    initialCram = false,
-    returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
-    initialOrder?: ReviewOrder,
-  ) {
-    studySessionIdRef.current += 1
-    setView({
-      kind: 'study',
-      sessionId: studySessionIdRef.current,
-      scopeRemId,
-      scopeTag: null,
-      examPlan: null,
-      initialCram,
-      initialOrder,
-      returnTo,
-    })
-  }
+  const handleOpenFlashcardsRoot = useCallback(
+    () => handleOpenFlashcards('overview'),
+    [handleOpenFlashcards],
+  )
 
-  function handleSelectTag(tag: string) {
+  const handleOpenFlashcardsExams = useCallback(
+    () => setView({ kind: 'flashcards', tab: 'exams' }),
+    [],
+  )
+
+  const handleFlashcardsTabChange = useCallback(
+    (tab: FlashcardsTab) => setView({ kind: 'flashcards', tab }),
+    [],
+  )
+
+  const handleOpenStudy = useCallback(
+    (
+      scopeRemId: string | null,
+      initialCram = false,
+      returnTo: 'editor' | 'flashcards' | 'exam' = 'editor',
+      initialOrder?: ReviewOrder,
+    ) => {
+      studySessionIdRef.current += 1
+      setView({
+        kind: 'study',
+        sessionId: studySessionIdRef.current,
+        scopeRemId,
+        scopeTag: null,
+        examPlan: null,
+        initialCram,
+        initialOrder,
+        returnTo,
+      })
+    },
+    [],
+  )
+
+  const handleFlashcardsStartStudy = useCallback(
+    (scopeRemId: string | null, cram = false, order?: ReviewOrder) =>
+      handleOpenStudy(scopeRemId, cram, 'flashcards', order),
+    [handleOpenStudy],
+  )
+
+  const handleEditorStudyScope = useCallback(
+    (remId: string, cram = false, order?: ReviewOrder) =>
+      handleOpenStudy(remId, cram, 'editor', order),
+    [handleOpenStudy],
+  )
+
+  const handleSelectTag = useCallback((tag: string) => {
     setSearchState({ open: true, initialQuery: `#${tag.replace(/^#/, '')}` })
-  }
+  }, [])
 
-  function handleStudyTag(tag: string) {
+  const handleStudyTag = useCallback((tag: string) => {
+    const currentSettings = settingsRef.current
     const due = buildStudyQueue({
-      allRems,
-      allCards,
+      allRems: allRemsRef.current,
+      allCards: allCardsRef.current,
       scopeTag: tag,
-      activeExamPlans,
-      burySiblings: settings.scheduler.burySiblings,
-      dailyNewLimit: settings.scheduler.dailyNewLimit,
-      dailyReviewLimit: settings.scheduler.dailyReviewLimit,
-      reviewOrder: settings.scheduler.reviewOrder,
-      newReviewMix: settings.scheduler.newReviewMix,
-      dayStartHour: settings.scheduler.dayStartHour,
-      todayReviewLogs: reviewLogs,
-      buriedCardIds: buriedIds,
+      activeExamPlans: activeExamPlansRef.current,
+      burySiblings: currentSettings.scheduler.burySiblings,
+      dailyNewLimit: currentSettings.scheduler.dailyNewLimit,
+      dailyReviewLimit: currentSettings.scheduler.dailyReviewLimit,
+      reviewOrder: currentSettings.scheduler.reviewOrder,
+      newReviewMix: currentSettings.scheduler.newReviewMix,
+      dayStartHour: currentSettings.scheduler.dayStartHour,
+      todayReviewLogs: reviewLogsRef.current,
+      buriedCardIds: buriedIdsRef.current,
     })
     studySessionIdRef.current += 1
     setView({
@@ -832,11 +989,11 @@ export function App() {
       scopeTag: tag,
       examPlan: null,
       initialCram: due.length === 0,
-      returnTo: view.kind === 'flashcards' ? 'flashcards' : 'editor',
+      returnTo: viewRef.current.kind === 'flashcards' ? 'flashcards' : 'editor',
     })
-  }
+  }, [])
 
-  function handleStudyExamPlan(plan: ExamPlan) {
+  const handleStudyExamPlan = useCallback((plan: ExamPlan) => {
     studySessionIdRef.current += 1
     setView({
       kind: 'study',
@@ -846,29 +1003,82 @@ export function App() {
       examPlan: plan,
       returnTo: 'exam',
     })
-  }
+  }, [])
 
-  function handleOpenExam(tab: 'scheduler' | 'quiz' = 'scheduler') {
-    markUsedPowerTool()
-    setView({ kind: 'exam', tab })
-  }
+  const handleFlashcardsStudyExamPlan = useCallback((plan: ExamPlan) => {
+    studySessionIdRef.current += 1
+    setView({
+      kind: 'study',
+      sessionId: studySessionIdRef.current,
+      scopeRemId: null,
+      scopeTag: null,
+      examPlan: plan,
+      returnTo: 'flashcards',
+    })
+  }, [])
 
-  function handleOpenTeachBack(scope?: TeachBackScope) {
+  const handleOpenQuizForScope = useCallback(
+    (scopeRemIds: string[]) =>
+      setView({ kind: 'exam', tab: 'quiz', scopeRemIds }),
+    [],
+  )
+
+  const handleOpenExam = useCallback(
+    (tab: 'scheduler' | 'quiz' = 'scheduler') => {
+      markUsedPowerTool()
+      setView({ kind: 'exam', tab })
+    },
+    [markUsedPowerTool],
+  )
+
+  const handleOpenExamRoot = useCallback(
+    () => handleOpenExam('scheduler'),
+    [handleOpenExam],
+  )
+
+  const handleOpenQuizFromPalette = useCallback(
+    () => handleOpenExam('quiz'),
+    [handleOpenExam],
+  )
+
+  const handleExamTabChange = useCallback(
+    (tab: 'scheduler' | 'quiz') =>
+      setView((cur) =>
+        cur.kind === 'exam' ? { ...cur, tab } : { kind: 'exam', tab },
+      ),
+    [],
+  )
+
+  const handleExitToEditor = useCallback(() => setView({ kind: 'editor' }), [])
+
+  const handleReviewExit = useCallback(() => {
+    const cur = viewRef.current
+    if (cur.kind === 'study' && cur.returnTo === 'flashcards') {
+      setView({ kind: 'flashcards', tab: 'overview' })
+    } else if (cur.kind === 'study' && cur.returnTo === 'exam') {
+      setView({ kind: 'exam', tab: 'scheduler' })
+    } else {
+      setView({ kind: 'editor' })
+    }
+  }, [])
+
+  const handleOpenTeachBack = useCallback((scope?: TeachBackScope) => {
     if (scope) {
       setTeachBackScope(scope)
       return
     }
-    if (view.kind === 'editor' && activeEditorRem) {
-      if (activeEditorRem.type === 'folder') {
-        setTeachBackScope({ kind: 'folder', remId: activeEditorRem.id })
+    const editorRem = activeEditorRemRef.current
+    if (viewRef.current.kind === 'editor' && editorRem) {
+      if (editorRem.type === 'folder') {
+        setTeachBackScope({ kind: 'folder', remId: editorRem.id })
         return
       }
-      if (activeEditorRem.type === 'document') {
-        setTeachBackScope({ kind: 'document', remId: activeEditorRem.id })
+      if (editorRem.type === 'document') {
+        setTeachBackScope({ kind: 'document', remId: editorRem.id })
         return
       }
     }
-    const upcomingPlan = [...activeExamPlans]
+    const upcomingPlan = [...activeExamPlansRef.current]
       .filter((p) => p.examDate > Date.now() && p.scopeRemIds.length > 0)
       .sort((a, b) => a.examDate - b.examDate)[0]
     if (upcomingPlan) {
@@ -876,19 +1086,24 @@ export function App() {
       return
     }
     setTeachBackScope({ kind: 'workspace' })
-  }
+  }, [])
 
-  function toggleThemeQuick() {
+  const handleStartTeachBackFromPalette = useCallback(
+    () => handleOpenTeachBack(),
+    [handleOpenTeachBack],
+  )
+
+  const toggleThemeQuick = useCallback(() => {
     setSettings((prev) => ({
       ...prev,
       appearance: {
         ...prev.appearance,
-        theme: isDark ? 'light' : 'dark',
+        theme: isDarkRef.current ? 'light' : 'dark',
       },
     }))
-  }
+  }, [])
 
-  function handleSelectTheme(theme: ThemeDefinition) {
+  const handleSelectTheme = useCallback((theme: ThemeDefinition) => {
     setSettings((prev) => ({
       ...prev,
       appearance: {
@@ -899,7 +1114,92 @@ export function App() {
           : { lightThemeId: theme.id }),
       },
     }))
-  }
+  }, [])
+
+  const handleOpenSearchRoot = useCallback(
+    () => setSearchState({ open: true, initialQuery: '' }),
+    [],
+  )
+
+  const handleOpenMobileSearch = useCallback(() => {
+    setMobileDrawerState('closed')
+    openSearchPalette('')
+  }, [openSearchPalette])
+
+  const handleOpenSettingsRoot = useCallback(
+    () => setSettingsState({ open: true, tab: 'profile' }),
+    [],
+  )
+
+  const handleOpenSyncSettings = useCallback(
+    () => setSettingsState({ open: true, tab: 'syncing' }),
+    [],
+  )
+
+  const handleOpenSchedulerSettings = useCallback(
+    () => setSettingsState({ open: true, tab: 'scheduler' }),
+    [],
+  )
+
+  const handleOpenStatsSettings = useCallback(
+    () => setSettingsState({ open: true, tab: 'stats' }),
+    [],
+  )
+
+  const handleOpenTrashRoot = useCallback(() => setTrashOpen(true), [])
+
+  const handleOpenMobileDrawer = useCallback(
+    () => setMobileDrawerState('open'),
+    [],
+  )
+
+  const handleCloseMobile = useCallback(
+    () => setMobileDrawerState((s) => (s === 'open' ? 'closing' : s)),
+    [],
+  )
+
+  const handleMobileDrawerClosed = useCallback(
+    () => setMobileDrawerState((s) => (s === 'closing' ? 'closed' : s)),
+    [],
+  )
+
+  const handleCommandPaletteOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) markUsedPowerTool()
+      setSearchState((cur) =>
+        nextOpen
+          ? { ...cur, open: true }
+          : { open: false, initialQuery: '' },
+      )
+    },
+    [markUsedPowerTool],
+  )
+
+  const handleReplayTourStable = useCallback(() => {
+    void handleReplayTourRef.current()
+  }, [])
+
+  const handleReplaySetupStable = useCallback(() => {
+    setMobileDrawerState('closed')
+    setReplaySetupOpen(true)
+  }, [])
+
+  const reviewPomodoroProp = useMemo(
+    () => ({
+      running: pomodoro.running,
+      phase: pomodoro.phase,
+      toggleRun: pomodoro.toggleRun,
+      subscribeClock: pomodoro.subscribeClock,
+      getSecondsLeft: pomodoro.getSecondsLeft,
+    }),
+    [
+      pomodoro.running,
+      pomodoro.phase,
+      pomodoro.toggleRun,
+      pomodoro.subscribeClock,
+      pomodoro.getSecondsLeft,
+    ],
+  )
 
   function handleExitUrlSafeMode() {
     clearUrlSafeModeParam()
@@ -918,11 +1218,8 @@ export function App() {
   return (
     <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
-      {sidebarOpen && !isStudyMode && (
-        <div
-          data-onboarding="sidebar"
-          className="hidden md:flex h-full shrink-0"
-        >
+      {isDesktop && !isStudyMode && (
+        <DesktopSidebarContainer open={sidebarOpen}>
           <Sidebar
             allRems={allRems}
             dueCount={dueCount}
@@ -935,55 +1232,42 @@ export function App() {
             onToggleTheme={toggleThemeQuick}
             onSelectRem={handleSelectRem}
             onDeletedActiveRem={handleDeletedActiveRem}
-            onDeletedRem={(deleted) => setUndoDeleteToast(deleted)}
-            onOpenFlashcards={() => handleOpenFlashcards()}
-            onOpenExam={() => handleOpenExam()}
-            onOpenSearch={() =>
-              setSearchState({ open: true, initialQuery: '' })
-            }
-            onOpenSettings={() =>
-              setSettingsState({ open: true, tab: 'profile' })
-            }
-            onOpenTrash={() => setTrashOpen(true)}
+            onDeletedRem={handleDeletedRem}
+            onOpenFlashcards={handleOpenFlashcardsRoot}
+            onOpenExam={handleOpenExamRoot}
+            onOpenSearch={handleOpenSearchRoot}
+            onOpenSettings={handleOpenSettingsRoot}
+            onOpenTrash={handleOpenTrashRoot}
           />
-        </div>
+        </DesktopSidebarContainer>
       )}
 
       {/* Full-screen mobile navigation view */}
-      {mobileDrawerOpen && !isStudyMode && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation sidebar"
-          className="fixed inset-0 z-40 md:hidden flex bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-        >
-          <Sidebar
-            allRems={allRems}
-            dueCount={dueCount}
-            soonestExamDaysLeft={soonestExamDaysLeft}
-            trashedCount={trashedCount}
-            activeRemId={activeRemId}
-            activeMode={view.kind}
-            settings={settings}
-            isDark={isDark}
-            onToggleTheme={toggleThemeQuick}
-            onSelectRem={handleSelectRem}
-            onDeletedActiveRem={handleDeletedActiveRem}
-            onDeletedRem={(deleted) => setUndoDeleteToast(deleted)}
-            onOpenFlashcards={() => handleOpenFlashcards()}
-            onOpenExam={() => handleOpenExam()}
-            onOpenSearch={() => {
-              setMobileDrawerOpen(false)
-              openSearchPalette('')
-            }}
-            onOpenSettings={() =>
-              setSettingsState({ open: true, tab: 'profile' })
-            }
-            onOpenTrash={() => setTrashOpen(true)}
-            onCloseMobile={() => setMobileDrawerOpen(false)}
-          />
-        </div>
-      )}
+      <MobileSidebarView
+        state={!isDesktop && !isStudyMode ? mobileDrawerState : 'closed'}
+        onClosed={handleMobileDrawerClosed}
+      >
+        <Sidebar
+          allRems={allRems}
+          dueCount={dueCount}
+          soonestExamDaysLeft={soonestExamDaysLeft}
+          trashedCount={trashedCount}
+          activeRemId={activeRemId}
+          activeMode={view.kind}
+          settings={settings}
+          isDark={isDark}
+          onToggleTheme={toggleThemeQuick}
+          onSelectRem={handleSelectRem}
+          onDeletedActiveRem={handleDeletedActiveRem}
+          onDeletedRem={handleDeletedRem}
+          onOpenFlashcards={handleOpenFlashcardsRoot}
+          onOpenExam={handleOpenExamRoot}
+          onOpenSearch={handleOpenMobileSearch}
+          onOpenSettings={handleOpenSettingsRoot}
+          onOpenTrash={handleOpenTrashRoot}
+          onCloseMobile={handleCloseMobile}
+        />
+      </MobileSidebarView>
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -1025,7 +1309,7 @@ export function App() {
               data-onboarding="mobile-menu"
               className="md:hidden size-9 shrink-0"
               aria-label="Open menu"
-              onClick={() => setMobileDrawerOpen(true)}
+              onClick={handleOpenMobileDrawer}
             >
               <Menu className="size-4" />
             </Button>
@@ -1065,9 +1349,7 @@ export function App() {
               stats={syncStats}
               language={settings.language}
               onRunSync={handleRunSync}
-              onOpenSyncSettings={() =>
-                setSettingsState({ open: true, tab: 'syncing' })
-              }
+              onOpenSyncSettings={handleOpenSyncSettings}
             />
 
             <PomodoroWidget
@@ -1160,21 +1442,8 @@ export function App() {
             initialCram={view.initialCram ?? false}
             initialOrder={view.initialOrder}
             onOpenRem={handleSelectRem}
-            pomodoro={{
-              running: pomodoro.running,
-              phase: pomodoro.phase,
-              formattedTime: pomodoro.formattedTime,
-              toggleRun: pomodoro.toggleRun,
-            }}
-            onExit={() => {
-              if (view.returnTo === 'flashcards') {
-                setView({ kind: 'flashcards', tab: 'overview' })
-              } else if (view.returnTo === 'exam') {
-                setView({ kind: 'exam', tab: 'scheduler' })
-              } else {
-                setView({ kind: 'editor' })
-              }
-            }}
+            pomodoro={reviewPomodoroProp}
+            onExit={handleReviewExit}
           />
         ) : view.kind === 'flashcards' ? (
           <FlashcardsHome
@@ -1187,32 +1456,14 @@ export function App() {
             activeExamPlans={activeExamPlans}
             settings={settings}
             activeTab={view.tab}
-            onTabChange={(tab) => setView({ kind: 'flashcards', tab })}
-            onStartStudy={(scopeRemId, cram = false, order) =>
-              handleOpenStudy(scopeRemId, cram, 'flashcards', order)
-            }
-            onStudyExamPlan={(plan) => {
-              studySessionIdRef.current += 1
-              setView({
-                kind: 'study',
-                sessionId: studySessionIdRef.current,
-                scopeRemId: null,
-                scopeTag: null,
-                examPlan: plan,
-                returnTo: 'flashcards',
-              })
-            }}
-            onOpenQuizForScope={(scopeRemIds) =>
-              setView({ kind: 'exam', tab: 'quiz', scopeRemIds })
-            }
+            onTabChange={handleFlashcardsTabChange}
+            onStartStudy={handleFlashcardsStartStudy}
+            onStudyExamPlan={handleFlashcardsStudyExamPlan}
+            onOpenQuizForScope={handleOpenQuizForScope}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
             onOpenRem={handleSelectRem}
-            onOpenSchedulerSettings={() =>
-              setSettingsState({ open: true, tab: 'scheduler' })
-            }
-            onOpenStatsSettings={() =>
-              setSettingsState({ open: true, tab: 'stats' })
-            }
+            onOpenSchedulerSettings={handleOpenSchedulerSettings}
+            onOpenStatsSettings={handleOpenStatsSettings}
           />
         ) : view.kind === 'exam' ? (
           <ExamView
@@ -1226,15 +1477,11 @@ export function App() {
             }
             appLanguage={settings.language}
             activeTab={view.tab}
-            onTabChange={(tab) =>
-              setView((cur) =>
-                cur.kind === 'exam' ? { ...cur, tab } : { kind: 'exam', tab },
-              )
-            }
+            onTabChange={handleExamTabChange}
             initialQuizScopeIds={view.scopeRemIds}
             onStudyExamPlan={handleStudyExamPlan}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
-            onExit={() => setView({ kind: 'editor' })}
+            onExit={handleExitToEditor}
           />
         ) : activeEditorRem?.type === 'folder' ? (
           <FolderView
@@ -1245,14 +1492,10 @@ export function App() {
             reviewLogs={reviewLogs}
             settings={settings}
             onSelectRem={handleSelectRem}
-            onStudyScope={(remId, cram = false, order) =>
-              handleOpenStudy(remId, cram, 'editor', order)
-            }
+            onStudyScope={handleEditorStudyScope}
             onStudyExamPlan={handleStudyExamPlan}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
-            onOpenExam={() =>
-              setView({ kind: 'flashcards', tab: 'exams' })
-            }
+            onOpenExam={handleOpenFlashcardsExams}
           />
         ) : (
           <DocumentEditor
@@ -1265,14 +1508,10 @@ export function App() {
             effectiveDensity={effectiveDensity}
             activeRemId={activeRemId}
             onSelectRem={handleSelectRem}
-            onStudyScope={(remId, cram = false, order) =>
-              handleOpenStudy(remId, cram, 'editor', order)
-            }
+            onStudyScope={handleEditorStudyScope}
             onStudyExamPlan={handleStudyExamPlan}
             onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
-            onOpenExam={() =>
-              setView({ kind: 'flashcards', tab: 'exams' })
-            }
+            onOpenExam={handleOpenFlashcardsExams}
             onSelectTag={handleSelectTag}
           />
         )}
@@ -1280,14 +1519,7 @@ export function App() {
 
       <CommandPalette
         open={searchState.open}
-        onOpenChange={(nextOpen) => {
-          if (nextOpen) markUsedPowerTool()
-          setSearchState((cur) =>
-            nextOpen
-              ? { ...cur, open: true }
-              : { open: false, initialQuery: '' },
-          )
-        }}
+        onOpenChange={handleCommandPaletteOpenChange}
         allRems={allRems}
         allCards={allCards}
         initialQuery={searchState.initialQuery}
@@ -1297,23 +1529,19 @@ export function App() {
         activeThemeId={activeTheme.id}
         onSelectTheme={handleSelectTheme}
         onSelectRem={handleSelectRem}
-        onOpenFlashcards={() => handleOpenFlashcards('overview')}
-        onOpenExams={() => handleOpenFlashcards('exams')}
-        onOpenQuiz={() => handleOpenExam('quiz')}
-        onOpenTrash={() => setTrashOpen(true)}
-        onOpenSettings={() =>
-          setSettingsState({ open: true, tab: 'profile' })
-        }
-        onOpenSyncSettings={() =>
-          setSettingsState({ open: true, tab: 'syncing' })
-        }
+        onOpenFlashcards={handleOpenFlashcardsRoot}
+        onOpenExams={handleOpenFlashcardsExams}
+        onOpenQuiz={handleOpenQuizFromPalette}
+        onOpenTrash={handleOpenTrashRoot}
+        onOpenSettings={handleOpenSettingsRoot}
+        onOpenSyncSettings={handleOpenSyncSettings}
         onStudyTag={handleStudyTag}
         onStartTeachBack={
-          aiConfigured ? () => handleOpenTeachBack() : undefined
+          aiConfigured ? handleStartTeachBackFromPalette : undefined
         }
         language={settings.language}
-        onReplayTour={() => void handleReplayTour()}
-        onReplaySetup={handleReplaySetup}
+        onReplayTour={handleReplayTourStable}
+        onReplaySetup={handleReplaySetupStable}
       />
 
       {settingsState.open && (

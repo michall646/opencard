@@ -4,8 +4,10 @@ import {
   buildDeltaFromSnapshots,
   compareHlc,
   hashSnapshot,
+  hashSnapshotParts,
   isDeltaEmpty,
   mergeSnapshots,
+  serializeSortedById,
   shouldAcceptRemoteRecord,
 } from '@/lib/sync/syncMerge'
 import { getBuiltinTheme } from '@/lib/theme/presets'
@@ -290,5 +292,88 @@ describe('syncMerge', () => {
     const applied = applyDeltaToSnapshot(local, delta)
     expect(applied.customThemes?.[0]?.name).toBe('Nord New')
     expect(applied.cssSnippets?.[0]?.deletedAt).toBe(500)
+  })
+
+  it('hashSnapshotParts matches hashSnapshot identically with and without optional themes/snippets', () => {
+    const rems = [
+      makeRem('r2', 'Beta', '000000020-bbbb'),
+      makeRem('r1', 'Alpha', '000000010-aaaa'),
+    ]
+    const reviewLogs = [
+      {
+        id: 'log2',
+        cardId: 'c1',
+        rating: 4 as const,
+        elapsedMs: 400,
+        reviewedAt: 200,
+        stateBefore: 'learning' as const,
+        stateAfter: 'review' as const,
+      },
+      {
+        id: 'log1',
+        cardId: 'c1',
+        rating: 3 as const,
+        elapsedMs: 500,
+        reviewedAt: 100,
+        stateBefore: 'new' as const,
+        stateAfter: 'learning' as const,
+      },
+    ]
+
+    const baseHash = hashSnapshot({
+      rems,
+      cards: [],
+      reviewLogs,
+      examPlans: [],
+      pomoLogs: [],
+    })
+    const basePartsHash = hashSnapshotParts({
+      remsJson: serializeSortedById(rems),
+      cardsJson: serializeSortedById([]),
+      reviewLogsJson: serializeSortedById(reviewLogs),
+      examPlansJson: serializeSortedById([]),
+      pomoLogsJson: serializeSortedById([]),
+    })
+    expect(basePartsHash).toBe(baseHash)
+
+    const theme: CustomThemeRecord = {
+      ...getBuiltinTheme('nord-dark')!,
+      id: 't1',
+      name: 'Nord Custom',
+      builtIn: false,
+      createdAt: 1,
+      updatedHlc: '000000010-aaaa',
+      deletedAt: null,
+    }
+    const snippet: CssSnippetRecord = {
+      id: 's1',
+      name: 'Snippet',
+      css: 'body {}',
+      enabled: true,
+      order: 0,
+      createdAt: 1,
+      updatedHlc: '000000015-aaaa',
+      deletedAt: null,
+    }
+
+    const fullHash = hashSnapshot({
+      rems,
+      cards: [],
+      reviewLogs,
+      examPlans: [],
+      pomoLogs: [],
+      customThemes: [theme],
+      cssSnippets: [snippet],
+    })
+    const fullPartsHash = hashSnapshotParts({
+      remsJson: serializeSortedById(rems),
+      cardsJson: serializeSortedById([]),
+      reviewLogsJson: serializeSortedById(reviewLogs),
+      examPlansJson: serializeSortedById([]),
+      pomoLogsJson: serializeSortedById([]),
+      customThemesJson: serializeSortedById([theme]),
+      cssSnippetsJson: serializeSortedById([snippet]),
+    })
+    expect(fullPartsHash).toBe(fullHash)
   })
 })

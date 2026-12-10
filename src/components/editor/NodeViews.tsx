@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -23,14 +23,14 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { BlockDropPlacement } from '@/components/editor/outlinerCommands'
-import { useEditorHost } from '@/components/editor/useEditorHost'
+import { useEditorBlockHost, useEditorHost } from '@/components/editor/useEditorHost'
 import { FormattedText } from '@/components/FormattedText'
 import {
   getOperatorCardKind,
   isChildCardOperator,
   type CardOperator,
 } from '@/lib/cardParser'
-import { getActiveChildren } from '@/lib/tree'
+import { buildSortedActiveChildrenMap } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 import type { HighlightColor, Rem } from '@/types/domain'
 
@@ -171,13 +171,7 @@ export function CardDelimiterView(props: NodeViewProps) {
   const isChildCard = isChildCardOperator(op)
   const childCount =
     isChildCard && remId
-      ? host.allRems.filter(
-          (r) =>
-            r.deletedAt === null &&
-            r.parentId === remId &&
-            r.type === 'bullet' &&
-            r.content.trim().length > 0,
-        ).length
+      ? (host.nonEmptyChildBulletCountByParent.get(remId) ?? 0)
       : 0
 
   const isReverse =
@@ -300,7 +294,7 @@ export function CardDelimiterView(props: NodeViewProps) {
 }
 
 export function WikiLinkView(props: NodeViewProps) {
-  const host = useEditorHost()
+  const host = useEditorBlockHost()
   const title = String(props.node.attrs.title ?? '').trim()
 
   return (
@@ -374,17 +368,17 @@ export function BulletTodoView(props: NodeViewProps) {
 }
 
 function PortalPreviewTree({
-  allRems,
+  childrenByParent,
   parentId,
   depth = 0,
   visited = new Set<string>(),
 }: {
-  allRems: Rem[]
+  childrenByParent: Map<string | null, Rem[]>
   parentId: string
   depth?: number
   visited?: Set<string>
 }) {
-  const children = getActiveChildren(allRems, parentId).filter(
+  const children = (childrenByParent.get(parentId) ?? []).filter(
     (r) => r.type === 'bullet' || r.type === 'portal',
   )
   if (children.length === 0) return null
@@ -418,7 +412,7 @@ function PortalPreviewTree({
             </div>
             {!child.collapsed && (
               <PortalPreviewTree
-                allRems={allRems}
+                childrenByParent={childrenByParent}
                 parentId={child.id}
                 depth={depth + 1}
                 visited={visited}
@@ -437,6 +431,10 @@ export function PortalBlockView(props: NodeViewProps) {
   const targetId = String(props.node.attrs.targetId ?? '')
   const target = host.allRems.find(
     (r) => r.id === targetId && r.deletedAt === null,
+  )
+  const childrenByParent = useMemo(
+    () => (target ? buildSortedActiveChildrenMap(host.allRems) : null),
+    [host.allRems, target],
   )
 
   if (!target) {
@@ -480,18 +478,20 @@ export function PortalBlockView(props: NodeViewProps) {
             <Trash2 className="size-3.5" />
           </button>
         </div>
-        <PortalPreviewTree
-          allRems={host.allRems}
-          parentId={target.id}
-          visited={new Set([target.id])}
-        />
+        {childrenByParent && (
+          <PortalPreviewTree
+            childrenByParent={childrenByParent}
+            parentId={target.id}
+            visited={new Set([target.id])}
+          />
+        )}
       </div>
     </NodeViewWrapper>
   )
 }
 
 export function RemBlockView(props: NodeViewProps) {
-  const host = useEditorHost()
+  const host = useEditorBlockHost()
   const [dropPlacement, setDropPlacement] = useState<BlockDropPlacement | null>(
     null,
   )

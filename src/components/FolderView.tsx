@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   ChevronLeft,
@@ -52,10 +52,12 @@ import { t } from '@/lib/i18n'
 import { getRemColorConfig } from '@/lib/remAppearance'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
+  buildActiveChildrenMap,
   buildBreadcrumbs,
   collectSubtreeIds,
   getActiveChildren,
   getDeckDisabledState,
+  getDisabledDeckRemIds,
 } from '@/lib/tree'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
@@ -134,7 +136,7 @@ function FolderTitleInput({
   )
 }
 
-export function FolderView({
+export const FolderView = memo(function FolderView({
   folder,
   allRems,
   allCards,
@@ -326,8 +328,10 @@ export function FolderView({
         deferredByDailyLimitCount: number
       }
     >()
+    const activeChildrenMap = buildActiveChildrenMap(allRems)
+    const disabledRemIds = getDisabledDeckRemIds(allRems)
     for (const child of directChildren) {
-      const subIds = collectSubtreeIds(allRems, child.id)
+      const subIds = collectSubtreeIds(allRems, child.id, activeChildrenMap)
       const subSet = new Set(subIds)
       const docCount =
         child.type === 'folder'
@@ -338,7 +342,13 @@ export function FolderView({
                 subSet.has(r.id),
             ).length
           : 0
-      const totalCards = getCardsInScope(allRems, allCards, [child.id]).length
+      const totalCards = getCardsInScope(
+        allRems,
+        allCards,
+        [child.id],
+        activeChildrenMap,
+        disabledRemIds,
+      ).length
       const status = getScopeQueueStatus({
         allRems,
         allCards,
@@ -353,6 +363,8 @@ export function FolderView({
         todayReviewLogs: reviewLogs,
         buriedCardIds: buriedIds,
         now,
+        childrenByParent: activeChildrenMap,
+        disabledRemIds,
       })
 
       map.set(child.id, {
@@ -1210,4 +1222,4 @@ export function FolderView({
       )}
     </main>
   )
-}
+})

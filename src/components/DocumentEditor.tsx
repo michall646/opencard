@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -205,7 +206,7 @@ function DocumentTitleInput({
   )
 }
 
-export function DocumentEditor({
+export const DocumentEditor = memo(function DocumentEditor({
   allRems,
   allCards,
   examPlans,
@@ -398,10 +399,94 @@ export function DocumentEditor({
     return map
   }, [allCards])
 
+  const allRemsRef = useRef(allRems)
+  useEffect(() => {
+    allRemsRef.current = allRems
+  }, [allRems])
+
   const activeRem = useMemo(
     () =>
       allRems.find((r) => r.id === activeRemId && r.deletedAt === null) ?? null,
     [allRems, activeRemId],
+  )
+  const activeRemRef = useRef(activeRem)
+  useEffect(() => {
+    activeRemRef.current = activeRem
+  }, [activeRem])
+
+  const handleOpenReferenceCb = useCallback(
+    (title: string) => {
+      void (async () => {
+        const id = await openOrCreateDocumentByTitle(title)
+        onSelectRem(id)
+      })()
+    },
+    [onSelectRem],
+  )
+
+  const handleOpenCardConfig = useCallback((remId: string, rect: DOMRect) => {
+    setConfigPopover((cur) =>
+      cur?.remId === remId ? null : { remId, rect },
+    )
+  }, [])
+
+  const handleOpenPortalPicker = useCallback(() => {
+    setPortalPickerOpen(true)
+  }, [])
+
+  const handleOpenOcclusionEditor = useCallback(
+    (remId: string, imageSrc: string, imageAlt?: string) => {
+      setOcclusionTarget({ remId, imageSrc, imageAlt })
+    },
+    [],
+  )
+
+  const handleOpenCardGenFromEditor = useCallback(
+    (req: {
+      mode: 'selection' | 'slash'
+      blockIds: string[]
+      targetRemId?: string | null
+    }) => {
+      if (!activeRemRef.current) return
+      const currentRems = allRemsRef.current
+      if (req.mode === 'slash' && req.targetRemId) {
+        const target = currentRems.find(
+          (r) => r.id === req.targetRemId && r.deletedAt === null,
+        )
+        const hasChildren =
+          target !== undefined &&
+          getActiveChildren(currentRems, target.id).some(
+            (c) => c.type === 'bullet',
+          )
+        const hasContent = Boolean(target && target.content.trim().length > 0)
+        setCardGenRequest({
+          mode: 'slash',
+          blockIds: [req.targetRemId],
+          targetRemId: req.targetRemId,
+          scope: hasContent || hasChildren ? 'selection' : 'document',
+        })
+        return
+      }
+      setCardGenRequest({
+        mode: 'selection',
+        blockIds: req.blockIds,
+        targetRemId: req.blockIds[req.blockIds.length - 1] ?? null,
+        scope: req.blockIds.length > 0 ? 'selection' : 'document',
+      })
+    },
+    [],
+  )
+
+  const handleOpenAiAsk = useCallback(
+    (blockIds: string[]) => {
+      setAskAiDocState((prev) => ({
+        remId: activeRemId,
+        messages: prev.remId === activeRemId ? prev.messages : [],
+        scope: { mode: 'selection', blockIds },
+      }))
+      setAskAiOpen(true)
+    },
+    [activeRemId],
   )
 
   const deckDisabledState = useMemo(
@@ -751,40 +836,7 @@ export function DocumentEditor({
     setPortalSearch('')
   }
 
-  async function handleOpenReference(title: string) {
-    const id = await openOrCreateDocumentByTitle(title)
-    onSelectRem(id)
-  }
-
-  function handleOpenCardGenFromEditor(req: {
-    mode: 'selection' | 'slash'
-    blockIds: string[]
-    targetRemId?: string | null
-  }) {
-    if (!activeRem) return
-    if (req.mode === 'slash' && req.targetRemId) {
-      const target = allRems.find(
-        (r) => r.id === req.targetRemId && r.deletedAt === null,
-      )
-      const hasChildren =
-        target !== undefined &&
-        getActiveChildren(allRems, target.id).some((c) => c.type === 'bullet')
-      const hasContent = Boolean(target && target.content.trim().length > 0)
-      setCardGenRequest({
-        mode: 'slash',
-        blockIds: [req.targetRemId],
-        targetRemId: req.targetRemId,
-        scope: hasContent || hasChildren ? 'selection' : 'document',
-      })
-      return
-    }
-    setCardGenRequest({
-      mode: 'selection',
-      blockIds: req.blockIds,
-      targetRemId: req.blockIds[req.blockIds.length - 1] ?? null,
-      scope: req.blockIds.length > 0 ? 'selection' : 'document',
-    })
-  }
+  const handleOpenReference = handleOpenReferenceCb
 
   async function handleInsertGeneratedCards(cards: GeneratedCardInsertSpec[]) {
     if (!activeRem || !cardGenRequest) return
@@ -1714,33 +1766,15 @@ export function DocumentEditor({
               insertToolbarMode={settings.appearance.insertToolbarMode}
               toolbarPortalTarget={toolbarHostEl}
               onZoomRem={onSelectRem}
-              onOpenReference={(title) => void handleOpenReference(title)}
-              onOpenCardConfig={(remId, rect) =>
-                setConfigPopover((cur) =>
-                  cur?.remId === remId ? null : { remId, rect },
-                )
-              }
-              onOpenPortalPicker={() => setPortalPickerOpen(true)}
-              onOpenOcclusionEditor={(remId, imageSrc, imageAlt) =>
-                setOcclusionTarget({ remId, imageSrc, imageAlt })
-              }
+              onOpenReference={handleOpenReference}
+              onOpenCardConfig={handleOpenCardConfig}
+              onOpenPortalPicker={handleOpenPortalPicker}
+              onOpenOcclusionEditor={handleOpenOcclusionEditor}
               onSelectTag={onSelectTag}
               onOpenAiCardGenerator={
                 aiConfigured ? handleOpenCardGenFromEditor : undefined
               }
-              onOpenAiAsk={
-                aiConfigured
-                  ? (blockIds) => {
-                      setAskAiDocState((prev) => ({
-                        remId: activeRemId,
-                        messages:
-                          prev.remId === activeRemId ? prev.messages : [],
-                        scope: { mode: 'selection', blockIds },
-                      }))
-                      setAskAiOpen(true)
-                    }
-                  : undefined
-              }
+              onOpenAiAsk={aiConfigured ? handleOpenAiAsk : undefined}
             />
           </div>
 
@@ -1863,4 +1897,4 @@ export function DocumentEditor({
         )}
     </div>
   )
-}
+})

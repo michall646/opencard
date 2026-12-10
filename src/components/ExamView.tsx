@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   CalendarClock,
@@ -117,7 +117,7 @@ function parseEndOfDay(dateStr: string): number {
   return new Date(y, (m || 1) - 1, d || 1, 23, 59, 59, 999).getTime()
 }
 
-export function ExamView({
+export const ExamView = memo(function ExamView({
   allRems,
   allCards,
   examPlans,
@@ -1926,4 +1926,4 @@ export function ExamView({
       </div>
     </div>
   )
-}
+})

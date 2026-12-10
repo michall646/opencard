@@ -634,6 +634,18 @@ export async function updateTableCellValue(
   })
 }
 
+export async function setRemCollapsed(
+  id: string,
+  collapsed: boolean,
+): Promise<void> {
+  const rem = await db.rems.get(id)
+  if (!rem || rem.collapsed === collapsed) return
+  await db.rems.update(id, {
+    collapsed,
+    updatedHlc: nextHlc(),
+  })
+}
+
 export async function toggleRemCollapsed(id: string): Promise<void> {
   const rem = await db.rems.get(id)
   if (!rem) return

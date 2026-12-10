@@ -249,6 +249,10 @@ export type SnapshotData = Pick<
   | 'cssSnippets'
 >
 
+export function serializeSortedById<T extends { id: string }>(items: T[]): string {
+  return JSON.stringify([...items].sort((a, b) => a.id.localeCompare(b.id)))
+}
+
 export function snapshotSignature(snapshot: SnapshotData): string {
   const customThemes = snapshot.customThemes ?? []
   const cssSnippets = snapshot.cssSnippets ?? []
@@ -273,6 +277,52 @@ export function snapshotSignature(snapshot: SnapshotData): string {
         }
       : {}),
   })
+}
+
+export function hashSnapshotParts(parts: {
+  remsJson: string
+  cardsJson: string
+  reviewLogsJson: string
+  examPlansJson: string
+  pomoLogsJson: string
+  customThemesJson?: string | null
+  cssSnippetsJson?: string | null
+}): string {
+  const chunks: string[] = [
+    '{"rems":',
+    parts.remsJson,
+    ',"cards":',
+    parts.cardsJson,
+    ',"reviewLogs":',
+    parts.reviewLogsJson,
+    ',"examPlans":',
+    parts.examPlansJson,
+    ',"pomoLogs":',
+    parts.pomoLogsJson,
+  ]
+  if (parts.customThemesJson) {
+    chunks.push(',"customThemes":', parts.customThemesJson)
+  }
+  if (parts.cssSnippetsJson) {
+    chunks.push(',"cssSnippets":', parts.cssSnippetsJson)
+  }
+  chunks.push('}')
+
+  let h1 = 0x811c9dc5
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9
+  let pos = 0
+  for (let c = 0; c < chunks.length; c++) {
+    const chunk = chunks[c]!
+    for (let i = 0; i < chunk.length; i++) {
+      const code = chunk.charCodeAt(i)
+      h1 ^= code
+      h1 = Math.imul(h1, 0x01000193)
+      h2 ^= code ^ (pos & 0xff)
+      h2 = Math.imul(h2, 0x01000193)
+      pos += 1
+    }
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
 }
 
 /**

@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FileText, Hash } from 'lucide-react'
 import { FloatingPortal } from '@/components/FloatingPortal'
 import { BlockActionsMenu } from '@/components/editor/BlockActionsMenu'
 import { EditorHostProvider } from '@/components/editor/EditorHostContext'
-import type { EditorHostApi } from '@/components/editor/useEditorHost'
+import type {
+  EditorBlockHostApi,
+  EditorDataHostApi,
+} from '@/components/editor/useEditorHost'
 import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
 import { FullScreenActionsMenu } from '@/components/editor/FullScreenActionsMenu'
 import { BottomInsertToolbar } from '@/components/editor/BottomInsertToolbar'
@@ -134,7 +137,7 @@ function EditorAnchoredPopup({
   )
 }
 
-export function NotionDocumentEditor({
+export const NotionDocumentEditor = memo(function NotionDocumentEditor({
   rootRemId,
   allRems,
   cardsByRem,
@@ -1055,12 +1058,22 @@ export function NotionDocumentEditor({
     executeSlashPick,
   ])
 
+  const onOpenCardConfigRef = useRef(onOpenCardConfig)
+  const onOpenReferenceRef = useRef(onOpenReference)
+  const onZoomRemRef = useRef(onZoomRem)
+  const onOpenOcclusionEditorRef = useRef(onOpenOcclusionEditor)
+
+  useEffect(() => {
+    onOpenCardConfigRef.current = onOpenCardConfig
+    onOpenReferenceRef.current = onOpenReference
+    onZoomRemRef.current = onZoomRem
+    onOpenOcclusionEditorRef.current = onOpenOcclusionEditor
+  }, [onOpenCardConfig, onOpenReference, onZoomRem, onOpenOcclusionEditor])
+
   const openBlockMenuRemId = blockMenuState?.remId ?? null
 
-  const hostApi = useMemo<EditorHostApi>(
+  const blockHostApi = useMemo<EditorBlockHostApi>(
     () => ({
-      allRems,
-      cardsByRem,
       draggingRemId,
       bulletDots,
       openBlockMenuRemId,
@@ -1070,9 +1083,10 @@ export function NotionDocumentEditor({
         if (!editor) return
         moveRemBlockById(editor, sourceId, targetId, placement)
       },
-      onOpenCardConfig,
-      onOpenReference,
-      onZoomRem,
+      onOpenCardConfig: (remId, anchorRect) =>
+        onOpenCardConfigRef.current(remId, anchorRect),
+      onOpenReference: (title) => onOpenReferenceRef.current(title),
+      onZoomRem: (remId) => onZoomRemRef.current(remId),
       onOpenBlockMenu: (remId, anchorRect) =>
         setBlockMenuState((cur) =>
           cur?.remId === remId ? null : { remId, anchorRect },
@@ -1088,20 +1102,34 @@ export function NotionDocumentEditor({
           void softDeleteRem(remId)
         }
       },
-      onOpenOcclusionEditor,
+      onOpenOcclusionEditor: (remId, imageSrc, imageAlt) =>
+        onOpenOcclusionEditorRef.current?.(remId, imageSrc, imageAlt),
     }),
-    [
+    [draggingRemId, bulletDots, openBlockMenuRemId, editor],
+  )
+
+  const nonEmptyChildBulletCountByParent = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const r of allRems) {
+      if (
+        r.deletedAt === null &&
+        r.type === 'bullet' &&
+        r.parentId &&
+        r.content.trim().length > 0
+      ) {
+        map.set(r.parentId, (map.get(r.parentId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [allRems])
+
+  const dataHostApi = useMemo<EditorDataHostApi>(
+    () => ({
       allRems,
       cardsByRem,
-      draggingRemId,
-      bulletDots,
-      openBlockMenuRemId,
-      onOpenCardConfig,
-      onOpenReference,
-      onZoomRem,
-      onOpenOcclusionEditor,
-      editor,
-    ],
+      nonEmptyChildBulletCountByParent,
+    }),
+    [allRems, cardsByRem, nonEmptyChildBulletCountByParent],
   )
 
   const blockMenuHasBasicDelim = useMemo(() => {
@@ -1201,7 +1229,7 @@ export function NotionDocumentEditor({
       className="notion-tiptap relative"
       data-bullet-dots={bulletDots}
     >
-      <EditorHostProvider value={hostApi}>
+      <EditorHostProvider blockValue={blockHostApi} dataValue={dataHostApi}>
         <EditorContent editor={editor} />
       </EditorHostProvider>
 
@@ -1426,4 +1454,4 @@ export function NotionDocumentEditor({
       )}
     </div>
   )
-}
+})

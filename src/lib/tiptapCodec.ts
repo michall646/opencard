@@ -12,7 +12,7 @@ import {
   type InlineNode,
 } from '@/lib/markdownParser'
 import { getTableContentSummary } from '@/lib/tableData'
-import { getActiveChildren } from '@/lib/tree'
+import { compareOrderKeys } from '@/lib/tree'
 import type { HighlightColor, Rem, RemTableData } from '@/types/domain'
 
 type MarkJSON = NonNullable<JSONContent['marks']>[number]
@@ -265,7 +265,32 @@ export function remContentToTipTapDoc(content: string): JSONContent {
   }
 }
 
-function remToRemBlockNode(allRems: Rem[], rem: Rem): JSONContent {
+function buildSortedDocChildrenMap(allRems: Rem[]): Map<string | null, Rem[]> {
+  const map = new Map<string | null, Rem[]>()
+  for (const rem of allRems) {
+    if (
+      rem.deletedAt !== null ||
+      (rem.type !== 'bullet' && rem.type !== 'portal')
+    ) {
+      continue
+    }
+    const list = map.get(rem.parentId)
+    if (list) {
+      list.push(rem)
+    } else {
+      map.set(rem.parentId, [rem])
+    }
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey))
+  }
+  return map
+}
+
+function remToRemBlockNode(
+  childrenByParent: Map<string | null, Rem[]>,
+  rem: Rem,
+): JSONContent {
   if (rem.type === 'portal') {
     return {
       type: 'remBlock',
@@ -283,9 +308,7 @@ function remToRemBlockNode(allRems: Rem[], rem: Rem): JSONContent {
     }
   }
 
-  const children = getActiveChildren(allRems, rem.id).filter(
-    (r) => r.type === 'bullet' || r.type === 'portal',
-  )
+  const children = childrenByParent.get(rem.id) ?? []
   const blockContent: JSONContent = rem.table
     ? {
         type: 'tableBlock',
@@ -296,7 +319,9 @@ function remToRemBlockNode(allRems: Rem[], rem: Rem): JSONContent {
   if (children.length > 0) {
     content.push({
       type: 'remGroup',
-      content: children.map((child) => remToRemBlockNode(allRems, child)),
+      content: children.map((child) =>
+        remToRemBlockNode(childrenByParent, child),
+      ),
     })
   }
 
@@ -315,9 +340,8 @@ export function buildTipTapDocFromRems(
   allRems: Rem[],
   rootRemId: string,
 ): JSONContent {
-  const topChildren = getActiveChildren(allRems, rootRemId).filter(
-    (r) => r.type === 'bullet' || r.type === 'portal',
-  )
+  const childrenByParent = buildSortedDocChildrenMap(allRems)
+  const topChildren = childrenByParent.get(rootRemId) ?? []
   if (topChildren.length === 0) {
     return {
       type: 'doc',
@@ -326,7 +350,9 @@ export function buildTipTapDocFromRems(
   }
   return {
     type: 'doc',
-    content: topChildren.map((child) => remToRemBlockNode(allRems, child)),
+    content: topChildren.map((child) =>
+      remToRemBlockNode(childrenByParent, child),
+    ),
   }
 }
 
@@ -636,11 +662,10 @@ export function flattenRemsDirectForSignature(
   rootRemId: string,
 ): FlattenedTipTapRem[] {
   const out: FlattenedTipTapRem[] = []
+  const childrenByParent = buildSortedDocChildrenMap(allRems)
 
   function walk(parentId: string) {
-    const children = getActiveChildren(allRems, parentId).filter(
-      (r) => r.type === 'bullet' || r.type === 'portal',
-    )
+    const children = childrenByParent.get(parentId) ?? []
     for (const rem of children) {
       if (rem.type === 'portal') {
         out.push({
