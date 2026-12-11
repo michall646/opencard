@@ -21,7 +21,7 @@ export type TranslationKey =
   | 'nav.settings'
   | 'nav.search'
   | 'editor.study'
-  | 'editor.portal'
+  | 'editor.embed'
   | 'editor.export'
   | 'editor.addBullet'
   | 'review.showAnswer'
@@ -52,7 +52,7 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'nav.settings': 'Settings',
     'nav.search': 'Search',
     'editor.study': 'Study',
-    'editor.portal': 'Portal',
+    'editor.embed': 'Embed',
     'editor.export': 'Export',
     'editor.addBullet': 'Add a bullet',
     'review.showAnswer': 'Show Answer',
@@ -82,7 +82,7 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'nav.settings': 'Ustawienia',
     'nav.search': 'Szukaj',
     'editor.study': 'Ucz się',
-    'editor.portal': 'Portal',
+    'editor.embed': 'Osadź',
     'editor.export': 'Eksport',
     'editor.addBullet': 'Dodaj punkt',
     'review.showAnswer': 'Pokaż odpowiedź',
@@ -112,7 +112,7 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'nav.settings': 'Einstellungen',
     'nav.search': 'Suche',
     'editor.study': 'Lernen',
-    'editor.portal': 'Portal',
+    'editor.embed': 'Einbetten',
     'editor.export': 'Exportieren',
     'editor.addBullet': 'Punkt hinzufügen',
     'review.showAnswer': 'Antwort zeigen',
@@ -142,7 +142,7 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'nav.settings': 'Ajustes',
     'nav.search': 'Buscar',
     'editor.study': 'Estudiar',
-    'editor.portal': 'Portal',
+    'editor.embed': 'Incrustar',
     'editor.export': 'Exportar',
     'editor.addBullet': 'Añadir viñeta',
     'review.showAnswer': 'Mostrar respuesta',
@@ -172,7 +172,7 @@ const DICTIONARIES: Record<SupportedLocale, Record<TranslationKey, string>> = {
     'nav.settings': 'Paramètres',
     'nav.search': 'Rechercher',
     'editor.study': 'Étudier',
-    'editor.portal': 'Portail',
+    'editor.embed': 'Intégrer',
     'editor.export': 'Exporter',
     'editor.addBullet': 'Ajouter un point',
     'review.showAnswer': 'Voir la réponse',

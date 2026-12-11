@@ -1108,7 +1108,7 @@ describe('NotionDocumentEditor React integration', () => {
       container.querySelector('[data-rem-id="b2"]')?.getAttribute('data-block-type'),
     ).toBe('tableBlock')
 
-    // 5. Blocks popover opens & closes on Escape, then inserts Heading, To-do, Code, Math Block, Divider, and Portal
+    // 5. Blocks popover opens & closes on Escape, then inserts Heading, To-do, Code, Math Block, Divider, and Embed
     const blocksBtn = toolbar.querySelector(
       '[data-toolbar-menu="blocks"]',
     ) as HTMLButtonElement
@@ -1172,14 +1172,14 @@ describe('NotionDocumentEditor React integration', () => {
     ).toBe('mathBlock')
     expect(container.querySelectorAll('[data-math-block-node]')).toHaveLength(1)
 
-    // Embed Portal triggers onOpenPortalPicker
+    // Embed Note triggers onOpenPortalPicker
     await act(async () => {
       blocksBtn.click()
     })
     await act(async () => {
       ;(
         document.body.querySelector(
-          '[data-toolbar-item="portal"]',
+          '[data-toolbar-item="embed"]',
         ) as HTMLButtonElement
       ).click()
     })

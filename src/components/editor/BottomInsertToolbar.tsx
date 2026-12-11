@@ -146,7 +146,7 @@ const BLOCK_MEDIA_ITEMS: ReadonlyArray<BlockMenuItem> = [
   { id: 'math-inline', label: 'Inline Math', syntax: '$…$', icon: Sigma },
   { id: 'math', label: 'Math Block', syntax: '$$', icon: SquareSigma },
   { id: 'link', label: 'Wiki-Link', syntax: '[[', icon: Link2 },
-  { id: 'portal', label: 'Embed Portal', syntax: 'Ref', icon: Layers },
+  { id: 'embed', label: 'Embed Note', syntax: 'Ref', icon: Layers },
 ]
 
 const BLOCK_STRUCTURE_ITEMS: ReadonlyArray<BlockMenuItem> = [

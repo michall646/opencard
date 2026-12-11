@@ -496,7 +496,7 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
     }
   }, [rootRemId])
 
-  // Sync external Dexie changes (e.g. CardConfigPopover, Portal added, remote sync)
+  // Sync external Dexie changes (e.g. CardConfigPopover, embed added, remote sync)
   useEffect(() => {
     if (!editor) return
     const rawDexieFlat = flattenRemsDirectForSignature(allRems, rootRemId)
@@ -540,7 +540,7 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
       const touched = getAllTouchedRemBlocks(state.doc, from, to)
       const touchedIds = touched.map((b) => b.id)
 
-      // Don't show bubble bar for single horizontalRule/portal/mathBlock/imageBlock selection
+      // Don't show bubble bar for single horizontalRule/embed/mathBlock/imageBlock selection
       if (
         touched.length === 1 &&
         (touched[0].node.firstChild?.type.name === 'horizontalRule' ||
@@ -841,7 +841,7 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
         return
       }
 
-      if (commandId === 'portal') {
+      if (commandId === 'embed') {
         onOpenPortalPicker()
         return
       }
@@ -1381,7 +1381,7 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
       {popup?.kind === 'wiki' && wikiCandidates.length > 0 && (
         <EditorAnchoredPopup anchorRect={popup.anchorRect}>
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            Link to Rem
+            Link to Note
           </div>
           {wikiCandidates.map((cand, idx) => (
             <button

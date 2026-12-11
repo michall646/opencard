@@ -160,7 +160,7 @@ export function SyncSettingsPanel({
       const res = await mergeIncomingSnapshotJson(text)
       onClearError?.()
       setLocalMsg(
-        `Merged successfully (${res.mergedCounts.rems} rems, ${res.mergedCounts.cards} cards).`,
+        `Merged successfully (${res.mergedCounts.rems} notes, ${res.mergedCounts.cards} cards).`,
       )
     } catch (err) {
       setLocalMsg(err instanceof Error ? err.message : 'Failed to merge file.')

@@ -30,7 +30,7 @@ export function exportRemTreeToMarkdown(
       const indent = '  '.repeat(depth)
       if (child.type === 'portal' && child.portalTargetId) {
         const target = byId.get(child.portalTargetId)
-        lines.push(`${indent}- [[${target?.content || 'Portal'}]]`)
+        lines.push(`${indent}- [[${target?.content || 'Embed'}]]`)
       } else if (child.table) {
         const mdTable = tableToMarkdown(child.table)
         const tableLines = mdTable.split('\n').map((l) => `${indent}${l}`)

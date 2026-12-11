@@ -19,7 +19,7 @@ export function parseHashRoute(hash: string): HashRoute | null {
   const parts = cleaned.split('/')
   const head = parts[0]
 
-  if (head === 'rem' && parts[1]) {
+  if ((head === 'note' || head === 'rem') && parts[1]) {
     try {
       const remId = decodeURIComponent(parts.slice(1).join('/'))
       return remId ? { kind: 'rem', remId } : null
@@ -45,7 +45,7 @@ export function parseHashRoute(hash: string): HashRoute | null {
 
 export function formatHashRoute(route: HashRoute): string {
   if (route.kind === 'rem') {
-    return `#/rem/${encodeURIComponent(route.remId)}`
+    return `#/note/${encodeURIComponent(route.remId)}`
   }
   if (route.kind === 'flashcards') {
     return route.tab === 'overview'

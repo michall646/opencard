@@ -63,7 +63,7 @@ import {
 } from '@/lib/examEngine'
 import type { SupportedLocale } from '@/lib/settingsStore'
 import { extractAncestorContext } from '@/lib/ancestorContext'
-import { getRemColorConfig, resolveRemNoteColor } from '@/lib/remAppearance'
+import { getRemColorConfig, resolveNoteColor } from '@/lib/remAppearance'
 import {
   buildBreadcrumbs,
   collectSubtreeIds,
@@ -255,7 +255,7 @@ export const ExamView = memo(function ExamView({
   )
   const currentItemNoteColor = useMemo(
     () =>
-      currentItemCard ? resolveRemNoteColor(allRems, currentItemCard.remId) : null,
+      currentItemCard ? resolveNoteColor(allRems, currentItemCard.remId) : null,
     [allRems, currentItemCard],
   )
   const currentItemColorCfg = getRemColorConfig(currentItemNoteColor)
@@ -1829,7 +1829,7 @@ export const ExamView = memo(function ExamView({
               {items.map((item, idx) => {
                 const itemCard = cardById.get(item.cardId)
                 const itemNoteColor = itemCard
-                  ? resolveRemNoteColor(allRems, itemCard.remId)
+                  ? resolveNoteColor(allRems, itemCard.remId)
                   : null
                 const semanticGrade = aiGradesByItemId[item.id]
                 const isPartial = semanticGrade?.verdict === 'partial'
