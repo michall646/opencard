@@ -328,6 +328,7 @@ export function BottomInsertToolbar({
   const [collapsed, setCollapsed] = useState<boolean>(readStoredCollapsed)
   const [openMenu, setOpenMenu] = useState<ToolbarMenuKind | null>(null)
   const [keyboardOffset, setKeyboardOffset] = useState(0)
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
   const [debouncedFocused, setDebouncedFocused] = useState<boolean>(
     () => editor.isFocused,
   )
@@ -338,6 +339,9 @@ export function BottomInsertToolbar({
   const toolbarRootRef = useRef<HTMLDivElement>(null)
   const activeTriggerRef = useRef<HTMLButtonElement | null>(null)
   const blurTimerRef = useRef<number | null>(null)
+  const baselineViewportRef = useRef<{ width: number; height: number } | null>(
+    null,
+  )
 
   const isPopoverOpen = mode !== 'off' && openMenu !== null && !collapsed
 
@@ -395,6 +399,7 @@ export function BottomInsertToolbar({
   }, [editor])
 
   // Lift mobile docked bar above soft keyboard via visualViewport when open
+  // and detect resizes-content keyboard visibility so safe-area insets drop cleanly
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return
     const vv = window.visualViewport
@@ -403,6 +408,7 @@ export function BottomInsertToolbar({
     const updateOffset = () => {
       if (window.innerWidth >= 768) {
         setKeyboardOffset(0)
+        setIsKeyboardOpen(false)
         return
       }
       const portalRect = portalTarget?.getBoundingClientRect()
@@ -412,7 +418,51 @@ export function BottomInsertToolbar({
           : document.documentElement.clientHeight || window.innerHeight
       const visibleBottom = vv.offsetTop + vv.height
       const rawOffset = Math.max(0, anchorBottom - visibleBottom)
-      setKeyboardOffset(rawOffset > 2 ? Math.ceil(rawOffset) : 0)
+      const nextOffset = rawOffset > 2 ? Math.ceil(rawOffset) : 0
+      setKeyboardOffset(nextOffset)
+
+      const maxObserved = Math.max(window.innerHeight || 0, vv.height || 0)
+      const baseline = baselineViewportRef.current
+      if (!baseline || Math.abs(window.innerWidth - baseline.width) > 50) {
+        baselineViewportRef.current = {
+          width: window.innerWidth,
+          height: maxObserved,
+        }
+      } else if (maxObserved > baseline.height) {
+        baseline.height = maxObserved
+      }
+      const currentBaselineHeight =
+        baselineViewportRef.current?.height ?? maxObserved
+
+      const currentHeight = Math.min(
+        window.innerHeight || visibleBottom,
+        vv.height || window.innerHeight,
+      )
+      const layoutShrink = Math.max(0, currentBaselineHeight - currentHeight)
+      const activeEl =
+        typeof document !== 'undefined'
+          ? (document.activeElement as HTMLElement | null)
+          : null
+      const isEditableFocused =
+        editor.isFocused ||
+        Boolean(
+          activeEl &&
+            (activeEl.tagName === 'INPUT' ||
+              activeEl.tagName === 'TEXTAREA' ||
+              activeEl.isContentEditable),
+        )
+      const screenHeight =
+        typeof window.screen !== 'undefined' ? window.screen.height : 0
+      const screenRatioOpen =
+        screenHeight > 0 &&
+        currentHeight > 0 &&
+        isEditableFocused &&
+        screenHeight - currentHeight >= Math.max(220, screenHeight * 0.28)
+
+      setIsKeyboardOpen(
+        nextOffset > 0 ||
+          (isEditableFocused && (layoutShrink >= 120 || screenRatioOpen)),
+      )
     }
 
     const scheduleUpdate = () => {
@@ -434,11 +484,18 @@ export function BottomInsertToolbar({
     window.addEventListener('resize', scheduleUpdate)
     window.addEventListener('scroll', scheduleUpdate)
     window.addEventListener('orientationchange', scheduleUpdate)
+    window.addEventListener('focusin', scheduleUpdate)
+    window.addEventListener('focusout', scheduleUpdate)
+    editor.on('focus', scheduleUpdate)
+    editor.on('blur', scheduleUpdate)
 
     let resizeObserver: ResizeObserver | null = null
-    if (portalTarget && typeof ResizeObserver !== 'undefined') {
+    const resizeTarget =
+      portalTarget?.parentElement ??
+      (typeof document !== 'undefined' ? document.documentElement : null)
+    if (resizeTarget && typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(scheduleUpdate)
-      resizeObserver.observe(portalTarget)
+      resizeObserver.observe(resizeTarget)
     }
 
     return () => {
@@ -450,9 +507,13 @@ export function BottomInsertToolbar({
       window.removeEventListener('resize', scheduleUpdate)
       window.removeEventListener('scroll', scheduleUpdate)
       window.removeEventListener('orientationchange', scheduleUpdate)
+      window.removeEventListener('focusin', scheduleUpdate)
+      window.removeEventListener('focusout', scheduleUpdate)
+      editor.off('focus', scheduleUpdate)
+      editor.off('blur', scheduleUpdate)
       resizeObserver?.disconnect()
     }
-  }, [portalTarget])
+  }, [portalTarget, editor])
 
   // Close open popover on outside click or Escape
   useEffect(() => {
@@ -538,6 +599,7 @@ export function BottomInsertToolbar({
       data-visible={isVisible ? 'true' : 'false'}
       data-collapsed={collapsed ? 'true' : 'false'}
       data-editor-focused={snapshot.isFocused ? 'true' : 'false'}
+      data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
       style={mobileLiftStyle}
       onMouseDown={(e) => e.preventDefault()}
       className={cn(
@@ -709,12 +771,7 @@ export function BottomInsertToolbar({
         <div
           role="toolbar"
           aria-label="Mobile insert and outliner toolbar"
-          className={cn(
-            'flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]',
-            keyboardOffset > 0
-              ? 'pb-1.5'
-              : 'pb-[calc(0.375rem+env(safe-area-inset-bottom))]',
-          )}
+          className="bottom-toolbar-mobile-bar flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]"
         >
           <div className="bottom-toolbar-scroll no-scrollbar flex-1 min-w-0 flex items-center gap-1 overflow-x-auto pr-2 [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]">
             <button
@@ -902,9 +959,6 @@ export function BottomInsertToolbar({
         aria-hidden={!restoreOpen}
         className={cn(
           'bottom-toolbar-restore absolute bottom-0 right-0 flex justify-end px-3 md:px-5 md:pb-0',
-          keyboardOffset > 0
-            ? 'pb-2'
-            : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
           restoreOpen ? 'pointer-events-auto' : 'pointer-events-none',
         )}
       >

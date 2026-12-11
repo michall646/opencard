@@ -211,10 +211,15 @@
   }
   html {
     @apply bg-background;
+    height: 100%;
   }
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-ui, ui-sans-serif, system-ui, sans-serif);
+    height: 100%;
+  }
+  #root {
+    height: 100%;
   }
   button,
   [role="button"],
@@ -729,6 +734,43 @@
     opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
     transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
     visibility 0s linear 0s;
+}
+
+@media (max-width: 767px) {
+  .bottom-toolbar-mobile-bar {
+    padding-bottom: 0.375rem;
+  }
+
+  .bottom-toolbar-restore {
+    padding-bottom: 0.5rem;
+  }
+
+  .bottom-toolbar-mount[data-keyboard-open="false"] {
+    --toolbar-sab-max: env(safe-area-max-inset-bottom, 0px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) - var(--toolbar-sab-max));
+  }
+
+  .bottom-toolbar-mount[data-keyboard-open="false"] .bottom-toolbar-mobile-bar {
+    padding-bottom: calc(0.375rem + var(--toolbar-sab-max, 0px));
+  }
+
+  .bottom-toolbar-mount[data-keyboard-open="false"] .bottom-toolbar-restore {
+    padding-bottom: calc(0.75rem + var(--toolbar-sab-max, 0px));
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .bottom-toolbar-mount[data-keyboard-open="false"] {
+      bottom: 0;
+    }
+
+    .bottom-toolbar-mount[data-keyboard-open="false"] .bottom-toolbar-mobile-bar {
+      padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .bottom-toolbar-mount[data-keyboard-open="false"] .bottom-toolbar-restore {
+      padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
 }
 
 .bottom-toolbar-popover {

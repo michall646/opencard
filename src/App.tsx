@@ -1405,7 +1405,7 @@ export function App() {
       </MobileSidebarView>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {urlSafeMode && (
           <div className="bg-warning/15 border-b border-warning/30 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span className="font-medium">

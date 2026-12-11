@@ -57,6 +57,10 @@ describe('BottomInsertToolbar mobile keyboard offset', () => {
     window,
     'innerHeight',
   )
+  const originalScreenHeightDescriptor = Object.getOwnPropertyDescriptor(
+    window.screen,
+    'height',
+  )
 
   let mountEl: HTMLDivElement
   let portalHost: HTMLDivElement
@@ -71,10 +75,14 @@ describe('BottomInsertToolbar mobile keyboard offset', () => {
       configurable: true,
     })
     Object.defineProperty(window, 'innerHeight', {
-      value: 844,
+      value: 850,
       configurable: true,
     })
-    mockVv = new MockVisualViewport(390, 844, 0)
+    Object.defineProperty(window.screen, 'height', {
+      value: 950,
+      configurable: true,
+    })
+    mockVv = new MockVisualViewport(390, 850, 0)
     Object.defineProperty(window, 'visualViewport', {
       value: mockVv,
       configurable: true,
@@ -120,11 +128,18 @@ describe('BottomInsertToolbar mobile keyboard offset', () => {
         originalInnerHeightDescriptor,
       )
     }
+    if (originalScreenHeightDescriptor) {
+      Object.defineProperty(
+        window.screen,
+        'height',
+        originalScreenHeightDescriptor,
+      )
+    }
     vi.restoreAllMocks()
   })
 
-  it('lifts mobile toolbar above small and full keyboard overlaps relative to portalTarget and drops safe-area bottom inset while lifted', async () => {
-    let portalBottom = 844
+  it('lifts mobile toolbar above small and full resizes-visual keyboard overlaps and marks keyboard open without inline safe-area classes', async () => {
+    const portalBottom = 850
     vi.spyOn(portalHost, 'getBoundingClientRect').mockImplementation(
       () =>
         ({
@@ -159,57 +174,69 @@ describe('BottomInsertToolbar mobile keyboard offset', () => {
       portalHost.querySelector(
         '[aria-label="Mobile insert and outliner toolbar"]',
       ) as HTMLElement | null
+    const getRestore = () =>
+      portalHost.querySelector('.bottom-toolbar-restore') as HTMLElement | null
 
     expect(getMount()?.style.bottom).toBe('')
-    expect(getMobileBar()?.className).toContain(
-      'pb-[calc(0.375rem+env(safe-area-inset-bottom))]',
-    )
+    expect(getMount()?.getAttribute('data-keyboard-open')).toBe('false')
+    expect(getMobileBar()?.className).toContain('bottom-toolbar-mobile-bar')
+    expect(getMobileBar()?.className).not.toContain('env(safe-area-inset-bottom)')
+    expect(getRestore()?.className).toContain('bottom-toolbar-restore')
+    expect(getRestore()?.className).not.toContain('env(safe-area-inset-bottom)')
 
-    // Small 32px overlap (previously dropped by > 40px threshold)
-    mockVv.height = 812
+    // Small 32px overlap (visualViewport shrinks while layout viewport stays 850)
+    mockVv.height = 818
     mockVv.offsetTop = 0
     await act(async () => {
       mockVv.dispatchEvent(new Event('resize'))
     })
 
     expect(getMount()?.style.bottom).toBe('32px')
-    expect(getMobileBar()?.className).toContain('pb-1.5')
+    expect(getMount()?.getAttribute('data-keyboard-open')).toBe('true')
+    expect(getMobileBar()?.className).toContain('bottom-toolbar-mobile-bar')
     expect(getMobileBar()?.className).not.toContain('env(safe-area-inset-bottom)')
 
-    // Full soft keyboard overlap (320px)
-    mockVv.height = 524
+    // Full soft keyboard overlap (330px)
+    mockVv.height = 520
     mockVv.offsetTop = 0
     await act(async () => {
       mockVv.dispatchEvent(new Event('resize'))
     })
 
-    expect(getMount()?.style.bottom).toBe('320px')
-    expect(getMobileBar()?.className).toContain('pb-1.5')
+    expect(getMount()?.style.bottom).toBe('330px')
+    expect(getMount()?.getAttribute('data-keyboard-open')).toBe('true')
+    expect(getMobileBar()?.className).toContain('bottom-toolbar-mobile-bar')
     expect(getMobileBar()?.className).not.toContain('env(safe-area-inset-bottom)')
   })
 
-  it('does not double-lift when interactive-widget=resizes-content resizes both portalTarget and visualViewport together', async () => {
+  it('does not double-lift under interactive-widget=resizes-content while toggling data-keyboard-open when focused viewport shrinks and restores', async () => {
+    let currentHeight = 850
+    let editorFocused = true
+    Object.defineProperty(editor, 'isFocused', {
+      get: () => editorFocused,
+      configurable: true,
+    })
+
     vi.spyOn(portalHost, 'getBoundingClientRect').mockImplementation(
       () =>
         ({
-          top: 524,
+          top: currentHeight,
           left: 0,
           right: 390,
-          bottom: 524,
+          bottom: currentHeight,
           width: 390,
           height: 0,
           x: 0,
-          y: 524,
+          y: currentHeight,
           toJSON: () => ({}),
         }) as DOMRect,
     )
 
-    // Layout viewport shrunk alongside visualViewport by soft keyboard
     Object.defineProperty(window, 'innerHeight', {
-      value: 524,
+      get: () => currentHeight,
       configurable: true,
     })
-    mockVv.height = 524
+    mockVv.height = currentHeight
     mockVv.offsetTop = 0
 
     await act(async () => {
@@ -231,8 +258,117 @@ describe('BottomInsertToolbar mobile keyboard offset', () => {
     ) as HTMLElement | null
 
     expect(mount?.style.bottom).toBe('')
-    expect(mobileBar?.className).toContain(
-      'pb-[calc(0.375rem+env(safe-area-inset-bottom))]',
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('false')
+    expect(mobileBar?.className).toContain('bottom-toolbar-mobile-bar')
+    expect(mobileBar?.className).not.toContain('env(safe-area-inset-bottom)')
+
+    // Shrink both layout viewport and visualViewport together from 850 -> 520 (resizes-content IME open)
+    currentHeight = 520
+    mockVv.height = 520
+    await act(async () => {
+      mockVv.dispatchEvent(new Event('resize'))
+      window.dispatchEvent(new Event('resize'))
+    })
+
+    expect(mount?.style.bottom).toBe('')
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('true')
+
+    // Restore viewport back to 850 when keyboard dismisses
+    currentHeight = 850
+    mockVv.height = 850
+    await act(async () => {
+      mockVv.dispatchEvent(new Event('resize'))
+      window.dispatchEvent(new Event('resize'))
+    })
+
+    expect(mount?.style.bottom).toBe('')
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('false')
+
+    // Keep editorFocused used meaningfully across focus loss check
+    editorFocused = false
+    await act(async () => {
+      window.dispatchEvent(new Event('focusout'))
+    })
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('false')
+  })
+
+  it('ignores small 56px browser omnibox resizes when determining data-keyboard-open', async () => {
+    let currentHeight = 906
+    Object.defineProperty(editor, 'isFocused', {
+      get: () => true,
+      configurable: true,
+    })
+
+    vi.spyOn(portalHost, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: currentHeight,
+          left: 0,
+          right: 390,
+          bottom: currentHeight,
+          width: 390,
+          height: 0,
+          x: 0,
+          y: currentHeight,
+          toJSON: () => ({}),
+        }) as DOMRect,
     )
+
+    Object.defineProperty(window, 'innerHeight', {
+      get: () => currentHeight,
+      configurable: true,
+    })
+    mockVv.height = currentHeight
+    mockVv.offsetTop = 0
+
+    await act(async () => {
+      root.render(
+        <BottomInsertToolbar
+          editor={editor}
+          mode="always"
+          onExecuteCommand={vi.fn()}
+          portalTarget={portalHost}
+        />,
+      )
+    })
+
+    const mount = portalHost.querySelector(
+      '[data-bottom-insert-toolbar]',
+    ) as HTMLElement | null
+
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('false')
+
+    // Omnibox expands/collapses by 56px (906 -> 850)
+    currentHeight = 850
+    mockVv.height = 850
+    await act(async () => {
+      mockVv.dispatchEvent(new Event('resize'))
+      window.dispatchEvent(new Event('resize'))
+    })
+
+    expect(mount?.style.bottom).toBe('')
+    expect(mount?.getAttribute('data-keyboard-open')).toBe('false')
+  })
+
+  it('renders the collapsed restore pill without inline env(safe-area-inset-bottom) classes', async () => {
+    localStorage.setItem('opencard-bottom-toolbar-collapsed', '1')
+
+    await act(async () => {
+      root.render(
+        <BottomInsertToolbar
+          editor={editor}
+          mode="always"
+          onExecuteCommand={vi.fn()}
+          portalTarget={portalHost}
+        />,
+      )
+    })
+
+    const restore = portalHost.querySelector(
+      '.bottom-toolbar-restore',
+    ) as HTMLElement | null
+    expect(restore?.getAttribute('data-state')).toBe('open')
+    expect(restore?.className).toContain('bottom-toolbar-restore')
+    expect(restore?.className).not.toContain('env(safe-area-inset-bottom)')
   })
 })
