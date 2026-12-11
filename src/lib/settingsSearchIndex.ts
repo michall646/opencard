@@ -175,7 +175,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
     id: 'outliner-indent',
     tab: 'editor',
     title: 'Outliner Indentation',
-    description: 'Set how far nested bullets and portals indent.',
+    description: 'Set how far nested bullets and embeds indent.',
     keywords: ['indent', 'indentation', 'nesting', 'outliner', 'bullets'],
   },
   {
@@ -297,6 +297,13 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
     title: 'Clear Study & Stats History',
     description: 'Delete recorded review, Pomodoro, and quiz logs without deleting notes or cards.',
     keywords: ['clear history', 'delete logs', 'reset stats'],
+  },
+  {
+    id: 'privacy-policy',
+    tab: 'stats',
+    title: 'Privacy Policy & License',
+    description: 'Local-first storage, optional external connections, and MIT License details.',
+    keywords: ['privacy policy', 'legal', 'license', 'mit', 'gdpr', 'telemetry', 'cookies', 'data'],
   },
 
   // Syncing

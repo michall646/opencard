@@ -150,17 +150,17 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
   },
   {
     id: 'link',
-    label: 'Link to Rem',
+    label: 'Link to Note',
     description: 'Insert [[WikiLink]] reference',
     category: 'Cards & Links',
     keywords: ['link', 'wikilink', 'ref', 'reference'],
   },
   {
-    id: 'portal',
-    label: 'Embed Portal',
-    description: 'Open portal picker for this document',
+    id: 'embed',
+    label: 'Embed Note',
+    description: 'Embed a live view of another note or bullet',
     category: 'Cards & Links',
-    keywords: ['portal', 'embed', 'transclude'],
+    keywords: ['embed', 'transclude', 'mirror', 'live', 'reference'],
   },
   {
     id: 'hl-inline',

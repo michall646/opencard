@@ -136,7 +136,7 @@ describe('cardParser', () => {
     ).toBe('Mitochondria :: Powerhouse')
   })
 
-  it('parses RemNote exported Unicode arrows (→, ←, ↔, ↓)', () => {
+  it('parses Unicode arrow flashcard delimiters (→, ←, ↔, ↓)', () => {
     expect(parseRemToCards(makeRem('Axon → Carries impulse away'))).toEqual([
       {
         cardType: 'basic',

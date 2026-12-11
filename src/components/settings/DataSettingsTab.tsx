@@ -52,7 +52,7 @@ const SHORTCUT_ITEMS: Array<[string, string]> = [
   ['Tab / Shift + Tab', 'Indent / Outdent bullet'],
   ['Alt + ↑ / ↓', 'Move bullet up / down'],
   ['Ctrl + Shift + C', 'Wrap selection as cloze'],
-  ['[[', 'Link or create Rem'],
+  ['[[', 'Link or create note'],
   ['Space / 1–4', 'Reveal & rate flashcard'],
   ['B / ← / E', 'Hide card / Previous / Edit'],
 ]
@@ -354,8 +354,8 @@ export function DataSettingsTab({
               kind: 'success',
               message:
                 extras.length > 0
-                  ? `Merged ${res.rems} rems, ${res.cards} cards, ${res.reviewLogs} reviews, and ${extras.join(', ')}.`
-                  : `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
+                  ? `Merged ${res.rems} notes, ${res.cards} cards, ${res.reviewLogs} reviews, and ${extras.join(', ')}.`
+                  : `Merged ${res.rems} notes, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
             })
           } catch (err) {
             setImportFeedback({
