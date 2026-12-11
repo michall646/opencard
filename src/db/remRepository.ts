@@ -39,7 +39,12 @@ import {
   sortRems,
   todayIsoDate,
 } from '@/lib/tree'
+import {
+  buildPurgedCardTombstone,
+  buildPurgedRemTombstone,
+} from '@/lib/sync/syncMerge'
 import type {
+  Card,
   CardDirection,
   HighlightColor,
   ImageOcclusionData,
@@ -1672,12 +1677,12 @@ export async function moveSidebarRem(
 
 export async function restoreRemSubtree(rootId: string): Promise<boolean> {
   const root = await db.rems.get(rootId)
-  if (!root || root.deletedAt === null) return false
+  if (!root || root.deletedAt === null || root.purgedAt != null) return false
 
   const allRems = await db.rems.toArray()
   const deletedByParent = new Map<string, Rem[]>()
   for (const r of allRems) {
-    if (r.deletedAt === null || !r.parentId) continue
+    if (r.deletedAt === null || r.purgedAt != null || !r.parentId) continue
     const list = deletedByParent.get(r.parentId) ?? []
     list.push(r)
     deletedByParent.set(r.parentId, list)
@@ -1727,8 +1732,7 @@ export async function restoreRemSubtree(rootId: string): Promise<boolean> {
         })
       }
       await db.cards
-        .where('remId')
-        .equals(id)
+        .filter((c) => c.remId === id && c.purgedAt == null)
         .modify({ deletedAt: null, updatedHlc: hlc })
     }
   })
@@ -1752,9 +1756,13 @@ export async function restoreRemSubtree(rootId: string): Promise<boolean> {
 
 export async function permanentlyDeleteRemSubtree(rootId: string): Promise<void> {
   const allRems = await db.rems.toArray()
+  const byId = new Map(allRems.map((r) => [r.id, r]))
+  const root = byId.get(rootId)
+  if (!root) return
+
   const childrenByParent = new Map<string, Rem[]>()
   for (const r of allRems) {
-    if (!r.parentId) continue
+    if (!r.parentId || r.purgedAt != null) continue
     const list = childrenByParent.get(r.parentId) ?? []
     list.push(r)
     childrenByParent.set(r.parentId, list)
@@ -1774,10 +1782,25 @@ export async function permanentlyDeleteRemSubtree(rootId: string): Promise<void>
   }
 
   const idSet = new Set(ids)
+  const now = Date.now()
+  const hlc = nextHlc()
+  const remsToPurge = ids
+    .map((id) => byId.get(id))
+    .filter((r): r is Rem => Boolean(r && r.purgedAt == null))
+    .map((r) => buildPurgedRemTombstone(r, now, hlc))
+
+  const cardsToPurge = (
+    await db.cards
+      .filter((c) => idSet.has(c.remId) && c.purgedAt == null)
+      .toArray()
+  ).map((c) => buildPurgedCardTombstone(c, now, hlc))
+
   await db.transaction('rw', db.rems, db.cards, db.remRefs, async () => {
-    await db.rems.bulkDelete(ids)
-    for (const id of ids) {
-      await db.cards.where('remId').equals(id).delete()
+    if (remsToPurge.length > 0) {
+      await db.rems.bulkPut(remsToPurge)
+    }
+    if (cardsToPurge.length > 0) {
+      await db.cards.bulkPut(cardsToPurge)
     }
     await db.remRefs
       .filter((ref) => idSet.has(ref.sourceRemId) || idSet.has(ref.targetRemId))
@@ -1789,27 +1812,47 @@ export async function permanentlyDeleteRemSubtree(rootId: string): Promise<void>
 
 export async function emptyTrash(): Promise<void> {
   const [trashedRems, trashedCards] = await Promise.all([
-    db.rems.filter((r) => r.deletedAt !== null).toArray(),
-    db.cards.filter((c) => c.deletedAt !== null).toArray(),
+    db.rems.filter((r) => r.deletedAt !== null && r.purgedAt == null).toArray(),
+    db.cards.filter((c) => c.deletedAt !== null && c.purgedAt == null).toArray(),
   ])
+  if (trashedRems.length === 0 && trashedCards.length === 0) return
 
   const remIds = trashedRems.map((r) => r.id)
   const remIdSet = new Set(remIds)
-  const cardIds = trashedCards.map((c) => c.id)
+  const remLinkedCards =
+    remIds.length > 0
+      ? await db.cards
+          .filter((c) => remIdSet.has(c.remId) && c.purgedAt == null)
+          .toArray()
+      : []
+
+  const cardById = new Map<string, Card>()
+  for (const card of trashedCards) cardById.set(card.id, card)
+  for (const card of remLinkedCards) cardById.set(card.id, card)
+
+  const now = Date.now()
+  const hlc = nextHlc()
+  const remsToPurge = trashedRems.map((r) =>
+    buildPurgedRemTombstone(r, now, hlc),
+  )
+  const cardsToPurge = [...cardById.values()].map((c) =>
+    buildPurgedCardTombstone(c, now, hlc),
+  )
 
   await db.transaction('rw', db.rems, db.cards, db.remRefs, async () => {
+    if (remsToPurge.length > 0) {
+      await db.rems.bulkPut(remsToPurge)
+    }
+    if (cardsToPurge.length > 0) {
+      await db.cards.bulkPut(cardsToPurge)
+    }
     if (remIds.length > 0) {
-      await db.rems.bulkDelete(remIds)
-      await db.cards.filter((c) => remIdSet.has(c.remId)).delete()
       await db.remRefs
         .filter(
           (ref) =>
             remIdSet.has(ref.sourceRemId) || remIdSet.has(ref.targetRemId),
         )
         .delete()
-    }
-    if (cardIds.length > 0) {
-      await db.cards.bulkDelete(cardIds)
     }
   })
 

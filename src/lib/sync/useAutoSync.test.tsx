@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncStatusBadge } from '@/components/SyncStatusBadge'
 import { hashSnapshot } from '@/lib/sync/syncMerge'
 import type { SyncAdapter } from '@/lib/sync/types'
-import { useAutoSync } from '@/lib/sync/useAutoSync'
+import { clearStoredSyncMetadata, useAutoSync } from '@/lib/sync/useAutoSync'
 import { resetUnsavedChangesRegistryForTests } from '@/lib/unsavedChangesRegistry'
 import type { Rem } from '@/types/domain'
 
@@ -334,6 +334,63 @@ describe('useAutoSync & SyncStatusBadge', () => {
     })
   })
 
+  it('transitions immediately to local, clears lastSyncedAt, and cancels pending autosync when metadata is cleared and provider disconnected', async () => {
+    const initialRems = [makeRem('r1', 'Note')]
+    localStorage.setItem('opencard-last-synced', '1700000000000')
+    localStorage.setItem('opencard-last-synced-hash', 'stale-hash')
+
+    mocks.runSyncWithAdapter.mockResolvedValue({
+      pulled: false,
+      pushed: false,
+      mergedCounts: {
+        rems: 1,
+        cards: 0,
+        reviewLogs: 0,
+        examPlans: 0,
+        pomoLogs: 0,
+      },
+      syncedAt: 1_700_000_001_000,
+      syncedHash: 'stale-hash',
+    })
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<Harness rems={initialRems} />)
+    })
+    expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(1)
+
+    // Schedule a debounced autosync from a pending local edit
+    await act(async () => {
+      root.render(<Harness rems={[makeRem('r1', 'Edited before reset')]} />)
+    })
+    expect(
+      container.querySelector('[data-sync-status]')?.getAttribute('data-sync-status'),
+    ).toBe('pending')
+
+    // Simulate Clear Local Workspace disconnecting sync & clearing stored metadata
+    mocks.activeProvider = null
+    clearStoredSyncMetadata()
+    await act(async () => {
+      notifySyncConfigChange()
+    })
+
+    expect(
+      container.querySelector('[data-sync-status]')?.getAttribute('data-sync-status'),
+    ).toBe('local')
+    expect(localStorage.getItem('opencard-last-synced')).toBeNull()
+    expect(localStorage.getItem('opencard-last-synced-hash')).toBeNull()
+
+    // Advance past debounce interval — cancelled autosync must NOT fire
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
   it('flushes queued debounced sync on pagehide and guards beforeunload only while pending or syncing', async () => {
     const initialRems = [makeRem('r1', 'Initial Note')]
     const initialHash = hashSnapshot({
@@ -474,7 +531,6 @@ describe('useAutoSync & SyncStatusBadge', () => {
     const localEv = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(localEv)
     expect(localEv.defaultPrevented).toBe(false)
-
     await act(async () => {
       root.unmount()
     })

@@ -1,9 +1,73 @@
+import { collectReferencedMediaIds } from '@/lib/media'
 import type { WorkspaceDelta, WorkspaceSnapshot } from '@/lib/sync/types'
+import type { Card, Rem } from '@/types/domain'
 
 export interface HlcRecord {
   id: string
   updatedHlc: string
   deletedAt: number | null
+  purgedAt?: number | null
+}
+
+export function isRecordPurged(record: { purgedAt?: number | null }): boolean {
+  return record.purgedAt != null
+}
+
+export function buildPurgedRemTombstone(
+  rem: Rem,
+  now: number,
+  hlc: string,
+): Rem {
+  return {
+    id: rem.id,
+    parentId: null,
+    orderKey: '',
+    type: rem.type,
+    content: '',
+    portalTargetId: null,
+    isPinned: false,
+    collapsed: false,
+    tags: [],
+    createdAt: rem.createdAt,
+    updatedHlc: hlc,
+    deletedAt: rem.deletedAt ?? now,
+    purgedAt: now,
+  }
+}
+
+export function buildPurgedCardTombstone(
+  card: Card,
+  now: number,
+  hlc: string,
+): Card {
+  return {
+    id: card.id,
+    remId: card.remId,
+    cardType: card.cardType,
+    direction: card.direction,
+    clozeIndex: null,
+    prompt: '',
+    answer: '',
+    fsrsState: 'new',
+    stability: 0,
+    difficulty: 0,
+    elapsedDays: 0,
+    scheduledDays: 0,
+    reps: 0,
+    lapses: 0,
+    dueAt: 0,
+    lastReviewedAt: null,
+    suspended: false,
+    updatedHlc: hlc,
+    deletedAt: card.deletedAt ?? now,
+    purgedAt: now,
+  }
+}
+
+function getTombstoneRank(record: HlcRecord): number {
+  if (record.purgedAt != null) return 2
+  if (record.deletedAt !== null) return 1
+  return 0
 }
 
 /**
@@ -17,7 +81,7 @@ export function compareHlc(a: string, b: string): number {
 
 /**
  * Last-Write-Wins merge by HLC timestamp.
- * On exact ties, tombstones (deletedAt !== null) win safely.
+ * On exact ties, purged tombstones win over soft-deleted tombstones, which win over active records.
  */
 export function shouldAcceptRemoteRecord<T extends HlcRecord>(
   local: T | undefined,
@@ -27,7 +91,7 @@ export function shouldAcceptRemoteRecord<T extends HlcRecord>(
   const cmp = compareHlc(remote.updatedHlc, local.updatedHlc)
   if (cmp > 0) return true
   if (cmp < 0) return false
-  return remote.deletedAt !== null && local.deletedAt === null
+  return getTombstoneRank(remote) > getTombstoneRank(local)
 }
 
 export function mergeHlcLists<T extends HlcRecord>(
@@ -67,9 +131,14 @@ export function mergeSnapshots(
   local: WorkspaceSnapshot,
   remote: WorkspaceSnapshot,
 ): WorkspaceSnapshot {
+  const mergedRems = mergeHlcLists(local.rems, remote.rems)
+  const mergedCards = mergeHlcLists(local.cards, remote.cards)
+  const referencedMediaIds = collectReferencedMediaIds(mergedRems, mergedCards)
   const mergedMedia =
     local.mediaAssets?.length || remote.mediaAssets?.length
-      ? unionById(local.mediaAssets ?? [], remote.mediaAssets ?? [])
+      ? unionById(local.mediaAssets ?? [], remote.mediaAssets ?? []).filter(
+          (asset) => referencedMediaIds.has(asset.id),
+        )
       : undefined
   const mergedThemes =
     local.customThemes?.length || remote.customThemes?.length
@@ -84,8 +153,8 @@ export function mergeSnapshots(
     version: 1,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt, Date.now()),
     deviceId: local.deviceId,
-    rems: mergeHlcLists(local.rems, remote.rems),
-    cards: mergeHlcLists(local.cards, remote.cards),
+    rems: mergedRems,
+    cards: mergedCards,
     reviewLogs: unionById(local.reviewLogs, remote.reviewLogs),
     examPlans: unionById(local.examPlans, remote.examPlans),
     pomoLogs: unionById(local.pomoLogs, remote.pomoLogs),
@@ -341,4 +410,88 @@ export function hashSnapshot(snapshot: SnapshotData): string {
     h2 = Math.imul(h2, 0x01000193)
   }
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
+}
+
+function assertOptionalArray(
+  obj: Record<string, unknown>,
+  field: string,
+): unknown[] | undefined {
+  const val = obj[field]
+  if (val === undefined) return undefined
+  if (!Array.isArray(val)) {
+    throw new Error(`Invalid openCard sync file: "${field}" must be an array.`)
+  }
+  return val
+}
+
+function assertRecordIds(items: unknown[], field: string): void {
+  for (const item of items) {
+    if (
+      typeof item !== 'object' ||
+      item === null ||
+      Array.isArray(item) ||
+      typeof (item as { id?: unknown }).id !== 'string'
+    ) {
+      throw new Error(
+        `Invalid openCard sync file: every entry in "${field}" must be an object with a string id.`,
+      )
+    }
+  }
+}
+
+export function parseWorkspaceSnapshotJson(rawJson: string): WorkspaceSnapshot {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawJson)
+  } catch {
+    throw new Error('Invalid openCard sync file: malformed JSON.')
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('Invalid openCard sync file: expected a JSON object.')
+  }
+
+  const obj = parsed as Record<string, unknown>
+  if (obj.app !== 'openCard' || !Array.isArray(obj.rems)) {
+    throw new Error(
+      'Invalid openCard sync file: missing app identifier or rems array.',
+    )
+  }
+
+  assertRecordIds(obj.rems, 'rems')
+  const cards = assertOptionalArray(obj, 'cards') ?? []
+  assertRecordIds(cards, 'cards')
+  const reviewLogs = assertOptionalArray(obj, 'reviewLogs') ?? []
+  const examPlans = assertOptionalArray(obj, 'examPlans') ?? []
+  const pomoLogs = assertOptionalArray(obj, 'pomoLogs') ?? []
+  const mediaAssets = assertOptionalArray(obj, 'mediaAssets')
+  const customThemes = assertOptionalArray(obj, 'customThemes')
+  const cssSnippets = assertOptionalArray(obj, 'cssSnippets')
+
+  return {
+    app: 'openCard',
+    version: 1,
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : Date.now(),
+    deviceId:
+      typeof obj.deviceId === 'string' && obj.deviceId.trim()
+        ? obj.deviceId
+        : 'external',
+    rems: obj.rems as WorkspaceSnapshot['rems'],
+    cards: cards as WorkspaceSnapshot['cards'],
+    reviewLogs: reviewLogs as WorkspaceSnapshot['reviewLogs'],
+    examPlans: examPlans as WorkspaceSnapshot['examPlans'],
+    pomoLogs: pomoLogs as WorkspaceSnapshot['pomoLogs'],
+    ...(mediaAssets
+      ? { mediaAssets: mediaAssets as WorkspaceSnapshot['mediaAssets'] }
+      : {}),
+    ...(customThemes
+      ? { customThemes: customThemes as WorkspaceSnapshot['customThemes'] }
+      : {}),
+    ...(cssSnippets
+      ? { cssSnippets: cssSnippets as WorkspaceSnapshot['cssSnippets'] }
+      : {}),
+  }
 }

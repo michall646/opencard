@@ -1,5 +1,15 @@
 import { notifySyncConfigChange } from '@/lib/sync/syncEvents'
-import type { SyncAdapter, WorkspaceSnapshot } from '@/lib/sync/types'
+import { parseWorkspaceSnapshotJson } from '@/lib/sync/syncMerge'
+import type { SyncAdapter } from '@/lib/sync/types'
+
+function isAbortError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { name?: unknown }).name === 'AbortError'
+  )
+}
 
 interface FileSystemFileHandleLike {
   getFile: () => Promise<File>
@@ -28,38 +38,48 @@ export function getLinkedFileStatus(): boolean {
 export async function linkExistingSyncFile(): Promise<boolean> {
   const win = window as PickerWindow
   if (!win.showOpenFilePicker) return false
-  const handles = await win.showOpenFilePicker({
-    multiple: false,
-    types: [
-      {
-        description: 'openCard Sync JSON',
-        accept: { 'application/json': ['.json'] },
-      },
-    ],
-  })
-  if (handles[0]) {
-    linkedFileHandle = handles[0]
-    notifySyncConfigChange()
-    return true
+  try {
+    const handles = await win.showOpenFilePicker({
+      multiple: false,
+      types: [
+        {
+          description: 'openCard Sync JSON',
+          accept: { 'application/json': ['.json'] },
+        },
+      ],
+    })
+    if (handles[0]) {
+      linkedFileHandle = handles[0]
+      notifySyncConfigChange()
+      return true
+    }
+    return false
+  } catch (err) {
+    if (isAbortError(err)) return false
+    throw err
   }
-  return false
 }
 
 export async function createAndLinkSyncFile(): Promise<boolean> {
   const win = window as PickerWindow
   if (!win.showSaveFilePicker) return false
-  const handle = await win.showSaveFilePicker({
-    suggestedName: 'opencard-sync.json',
-    types: [
-      {
-        description: 'openCard Sync JSON',
-        accept: { 'application/json': ['.json'] },
-      },
-    ],
-  })
-  linkedFileHandle = handle
-  notifySyncConfigChange()
-  return true
+  try {
+    const handle = await win.showSaveFilePicker({
+      suggestedName: 'opencard-sync.json',
+      types: [
+        {
+          description: 'openCard Sync JSON',
+          accept: { 'application/json': ['.json'] },
+        },
+      ],
+    })
+    linkedFileHandle = handle
+    notifySyncConfigChange()
+    return true
+  } catch (err) {
+    if (isAbortError(err)) return false
+    throw err
+  }
 }
 
 export function unlinkSyncFile(): void {
@@ -87,7 +107,7 @@ export function createLocalFileSyncAdapter(): SyncAdapter {
       if (!text.trim()) {
         return { snapshot: null }
       }
-      const snapshot = JSON.parse(text) as WorkspaceSnapshot
+      const snapshot = parseWorkspaceSnapshotJson(text)
       return { snapshot }
     },
 

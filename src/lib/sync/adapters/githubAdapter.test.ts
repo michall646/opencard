@@ -729,4 +729,210 @@ describe('githubAdapter incremental delta sync', () => {
       email: 'vault@noreply.local',
     })
   })
+
+  it('prunes orphaned remote media blobs during compaction while preserving referenced media', async () => {
+    const existingDeltas = Array.from(
+      { length: GITHUB_COMPACT_DELTA_THRESHOLD },
+      (_, idx) => ({
+        path: `sync/deltas/${String(idx).padStart(9, '0')}-deva.json`,
+        sha: `delta-sha-${idx}`,
+        type: 'blob' as const,
+      }),
+    )
+
+    localStorage.setItem(
+      'opencard-github-delta-state-v1',
+      JSON.stringify({
+        repoKey: 'alice/notes@main:sync/base.json',
+        refEtag: '"etag-old"',
+        headCommitSha: 'commit-29',
+        baseBlobSha: 'base-sha-1',
+        appliedDeltaPaths: existingDeltas.map((d) => d.path),
+        initialized: true,
+      }),
+    )
+
+    const mergedSnap = makeSnapshot([
+      makeRem('r1', '![Keep](media:img_keep)'),
+      {
+        ...makeRem('r2', '', '000000020-aaaa'),
+        deletedAt: 100,
+        purgedAt: 200,
+      },
+    ])
+
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ object: { sha: 'commit-30' } }, 200, { ETag: '"etag-30"' }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          sha: 'tree-30',
+          tree: [
+            { path: 'sync/base.json', sha: 'base-sha-1', type: 'blob' },
+            { path: 'sync/media/img_keep.json', sha: 'media-keep-sha', type: 'blob' },
+            { path: 'sync/media/img_orphan.json', sha: 'media-orphan-sha', type: 'blob' },
+            ...existingDeltas,
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ tree: { sha: 'tree-30' } }))
+      .mockResolvedValueOnce(jsonResponse({ sha: 'new-base-blob-sha' }))
+      .mockResolvedValueOnce(jsonResponse({ sha: 'compacted-tree-sha' }))
+      .mockResolvedValueOnce(jsonResponse({ sha: 'compacted-commit-sha' }))
+      .mockResolvedValueOnce(
+        jsonResponse({ object: { sha: 'compacted-commit-sha' } }),
+      )
+
+    const adapter = createGitHubSyncAdapter()
+    await adapter.runIncrementalSync!({
+      deviceId: 'dev-a',
+      exportFullSnapshot: async () => mergedSnap,
+      readOutboxDelta: async () => ({
+        delta: {
+          app: 'openCard',
+          kind: 'delta',
+          version: 1,
+          id: 'empty',
+          createdAt: 0,
+          deviceId: 'dev-a',
+          rems: [],
+          cards: [],
+          reviewLogs: [],
+          examPlans: [],
+          pomoLogs: [],
+        },
+        outboxEntries: [],
+        isEmpty: true,
+      }),
+      applyRemoteChanges: async () => ({
+        pulled: false,
+        localSnapshot: mergedSnap,
+      }),
+      clearOutboxEntries: vi.fn(),
+      clearAllOutbox: vi.fn(),
+      getReferencedMediaIds: async () => ['img_keep'],
+      getLocalMediaIds: async () => ['img_keep'],
+      loadMediaAssetsByIds: vi.fn(),
+      saveMediaAssets: vi.fn(),
+    })
+
+    const treeCall = fetchMock.mock.calls[4]
+    expect(String(treeCall?.[0])).toContain('/git/trees')
+    const treeBody = JSON.parse(String(treeCall?.[1]?.body)) as {
+      tree: Array<{ path: string; sha: string | null }>
+    }
+    expect(treeBody.tree).toContainEqual({
+      path: 'sync/media/img_orphan.json',
+      mode: '100644',
+      type: 'blob',
+      sha: null,
+    })
+    expect(
+      treeBody.tree.some((entry) => entry.path === 'sync/media/img_keep.json'),
+    ).toBe(false)
+  })
+
+  it('skips downloading orphaned media when an incoming delta purges the referencing rem', async () => {
+    localStorage.setItem(
+      'opencard-github-delta-state-v1',
+      JSON.stringify({
+        repoKey: 'alice/notes@main:sync/base.json',
+        refEtag: '"etag-old"',
+        headCommitSha: 'commit-1',
+        baseBlobSha: 'base-sha-1',
+        appliedDeltaPaths: [],
+        initialized: true,
+      }),
+    )
+
+    const purgedRem: Rem = {
+      ...makeRem('r1', '', '000000030-deva'),
+      deletedAt: 100,
+      purgedAt: 200,
+    }
+    const purgeDelta: WorkspaceDelta = {
+      app: 'openCard',
+      kind: 'delta',
+      version: 1,
+      id: '000000030-deva',
+      createdAt: 200,
+      deviceId: 'dev-a',
+      rems: [purgedRem],
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+    }
+
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ object: { sha: 'commit-2' } }, 200, { ETag: '"etag-2"' }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          sha: 'tree-2',
+          tree: [
+            { path: 'sync/base.json', sha: 'base-sha-1', type: 'blob' },
+            {
+              path: 'sync/deltas/000000030-deva.json',
+              sha: 'delta-sha-2',
+              type: 'blob',
+            },
+            {
+              path: 'sync/media/img_purged.json',
+              sha: 'media-purged-sha',
+              type: 'blob',
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ content: toBase64(purgeDelta), encoding: 'base64' }),
+      )
+
+    const saveMediaAssets = vi.fn().mockResolvedValue(undefined)
+    let referencedAfterPull: string[] = ['img_purged']
+    const applyRemoteChanges = vi.fn().mockImplementation(async () => {
+      referencedAfterPull = []
+      return {
+        pulled: true,
+        localSnapshot: makeSnapshot([purgedRem]),
+      }
+    })
+
+    const adapter = createGitHubSyncAdapter()
+    const res = await adapter.runIncrementalSync!({
+      deviceId: 'dev-b',
+      exportFullSnapshot: async () => makeSnapshot([purgedRem]),
+      readOutboxDelta: async () => ({
+        delta: {
+          app: 'openCard',
+          kind: 'delta',
+          version: 1,
+          id: 'empty',
+          createdAt: 0,
+          deviceId: 'dev-b',
+          rems: [],
+          cards: [],
+          reviewLogs: [],
+          examPlans: [],
+          pomoLogs: [],
+        },
+        outboxEntries: [],
+        isEmpty: true,
+      }),
+      applyRemoteChanges,
+      clearOutboxEntries: vi.fn(),
+      clearAllOutbox: vi.fn(),
+      getReferencedMediaIds: async () => referencedAfterPull,
+      getLocalMediaIds: async () => [],
+      loadMediaAssetsByIds: vi.fn(),
+      saveMediaAssets,
+    })
+
+    expect(res.pulled).toBe(true)
+    expect(saveMediaAssets).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })

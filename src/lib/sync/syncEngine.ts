@@ -2,9 +2,11 @@ import { db } from '@/db/database'
 import {
   collectReferencedMediaIds,
   exportReferencedMediaAssets,
+  garbageCollectOrphanedMedia,
   importSerializedMediaAssets,
   serializeMediaAssetsByIds,
 } from '@/db/mediaRepository'
+import { buildRemReferences } from '@/lib/referenceParser'
 import { safeLocalStorageGet, safeLocalStorageSet } from '@/lib/storageHealth'
 import {
   flushPendingOutboxWrites,
@@ -15,6 +17,7 @@ import {
   hashSnapshot,
   isDeltaEmpty,
   mergeSnapshots,
+  parseWorkspaceSnapshotJson,
   shouldAcceptRemoteRecord,
 } from '@/lib/sync/syncMerge'
 import type {
@@ -83,12 +86,21 @@ export async function exportLocalSnapshot(
 export async function writeMergedSnapshotToDb(
   snapshot: WorkspaceSnapshot,
 ): Promise<void> {
+  const purgedRemIds = new Set(
+    snapshot.rems.filter((r) => r.purgedAt != null).map((r) => r.id),
+  )
+  const hasPurgedRecords =
+    purgedRemIds.size > 0 || snapshot.cards.some((c) => c.purgedAt != null)
+
   await withOutboxSuppressed(async () => {
     await db.transaction(
       'rw',
-      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+      [db.rems, db.remRefs, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
       async () => {
         if (snapshot.rems.length > 0) await db.rems.bulkPut(snapshot.rems)
+        const nextRefs = buildRemReferences(snapshot.rems)
+        await db.remRefs.clear()
+        if (nextRefs.length > 0) await db.remRefs.bulkAdd(nextRefs)
         if (snapshot.cards.length > 0) await db.cards.bulkPut(snapshot.cards)
         if (snapshot.reviewLogs.length > 0) {
           await db.reviewLogs.bulkPut(snapshot.reviewLogs)
@@ -112,7 +124,19 @@ export async function writeMergedSnapshotToDb(
     notifyThemeStoreChange()
   }
   if (snapshot.mediaAssets && snapshot.mediaAssets.length > 0) {
-    await importSerializedMediaAssets(snapshot.mediaAssets)
+    const referencedIds = collectReferencedMediaIds(
+      snapshot.rems,
+      snapshot.cards,
+    )
+    const referencedAssets = snapshot.mediaAssets.filter((a) =>
+      referencedIds.has(a.id),
+    )
+    if (referencedAssets.length > 0) {
+      await importSerializedMediaAssets(referencedAssets)
+    }
+  }
+  if (hasPurgedRecords) {
+    await garbageCollectOrphanedMedia()
   }
 }
 
@@ -126,6 +150,8 @@ export async function readOutboxDelta(): Promise<{
 
   const remIds: string[] = []
   const cardIds: string[] = []
+  const deletedRemOutboxItems = new Map<string, number>()
+  const deletedCardOutboxItems = new Map<string, number>()
   const reviewLogIds: string[] = []
   const examPlanIds: string[] = []
   const pomoLogIds: string[] = []
@@ -138,10 +164,18 @@ export async function readOutboxDelta(): Promise<{
   for (const item of items) {
     switch (item.entity) {
       case 'rems':
-        if (item.operation === 'upsert') remIds.push(item.recordId)
+        if (item.operation === 'delete') {
+          deletedRemOutboxItems.set(item.recordId, item.createdAt)
+        } else {
+          remIds.push(item.recordId)
+        }
         break
       case 'cards':
-        if (item.operation === 'upsert') cardIds.push(item.recordId)
+        if (item.operation === 'delete') {
+          deletedCardOutboxItems.set(item.recordId, item.createdAt)
+        } else {
+          cardIds.push(item.recordId)
+        }
         break
       case 'review_logs':
         if (item.operation === 'delete') {
@@ -204,6 +238,55 @@ export async function readOutboxDelta(): Promise<{
       ? loadAllCssSnippetRecords().filter((s) => cssSnippetSet.has(s.id))
       : []
 
+  const resolvedRems = rawRems.filter((r): r is Rem => r !== undefined)
+  const resolvedRemIds = new Set(resolvedRems.map((r) => r.id))
+  for (const [recordId, createdAt] of deletedRemOutboxItems.entries()) {
+    if (resolvedRemIds.has(recordId)) continue
+    resolvedRems.push({
+      id: recordId,
+      parentId: null,
+      orderKey: '',
+      type: 'bullet',
+      content: '',
+      portalTargetId: null,
+      isPinned: false,
+      collapsed: false,
+      tags: [],
+      createdAt,
+      updatedHlc: nextHlc(),
+      deletedAt: createdAt,
+      purgedAt: createdAt,
+    })
+  }
+
+  const resolvedCards = rawCards.filter((c): c is Card => c !== undefined)
+  const resolvedCardIds = new Set(resolvedCards.map((c) => c.id))
+  for (const [recordId, createdAt] of deletedCardOutboxItems.entries()) {
+    if (resolvedCardIds.has(recordId)) continue
+    resolvedCards.push({
+      id: recordId,
+      remId: '',
+      cardType: 'basic',
+      direction: 'forward',
+      clozeIndex: null,
+      prompt: '',
+      answer: '',
+      fsrsState: 'new',
+      stability: 0,
+      difficulty: 0,
+      elapsedDays: 0,
+      scheduledDays: 0,
+      reps: 0,
+      lapses: 0,
+      dueAt: 0,
+      lastReviewedAt: null,
+      suspended: false,
+      updatedHlc: nextHlc(),
+      deletedAt: createdAt,
+      purgedAt: createdAt,
+    })
+  }
+
   const deviceId = getDeviceId()
   const delta: WorkspaceDelta = {
     app: 'openCard',
@@ -212,8 +295,8 @@ export async function readOutboxDelta(): Promise<{
     id: `${nextHlc()}-${deviceId.slice(0, 8)}`,
     createdAt: Date.now(),
     deviceId,
-    rems: rawRems.filter((r): r is Rem => r !== undefined),
-    cards: rawCards.filter((c): c is Card => c !== undefined),
+    rems: resolvedRems,
+    cards: resolvedCards,
     reviewLogs: rawReviews.filter((l): l is ReviewLog => l !== undefined),
     examPlans: rawPlans.filter((p): p is ExamPlan => p !== undefined),
     pomoLogs: rawPomos.filter((l): l is PomodoroLog => l !== undefined),
@@ -262,12 +345,13 @@ export async function applyRemoteChangesToDb(params: {
   deltas: WorkspaceDelta[]
 }): Promise<{ pulled: boolean; localSnapshot: WorkspaceSnapshot }> {
   let pulled = false
+  let shouldGcMedia = false
   let finalSnapshot!: WorkspaceSnapshot
 
   await withOutboxSuppressed(async () => {
     await db.transaction(
       'rw',
-      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+      [db.rems, db.remRefs, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
       async () => {
         const local = await exportLocalSnapshot()
         const localHash = hashSnapshot(local)
@@ -288,13 +372,29 @@ export async function applyRemoteChangesToDb(params: {
           const changedRems = merged.rems.filter((r) =>
             shouldAcceptRemoteRecord(localRemById.get(r.id), r),
           )
-          if (changedRems.length > 0) await db.rems.bulkPut(changedRems)
+          if (changedRems.length > 0) {
+            await db.rems.bulkPut(changedRems)
+            const nextRefs = buildRemReferences(merged.rems)
+            await db.remRefs.clear()
+            if (nextRefs.length > 0) await db.remRefs.bulkAdd(nextRefs)
+          }
+
+          const purgedRemIds = new Set(
+            changedRems.filter((r) => r.purgedAt != null).map((r) => r.id),
+          )
 
           const localCardById = new Map(local.cards.map((c) => [c.id, c]))
           const changedCards = merged.cards.filter((c) =>
             shouldAcceptRemoteRecord(localCardById.get(c.id), c),
           )
           if (changedCards.length > 0) await db.cards.bulkPut(changedCards)
+
+          if (
+            purgedRemIds.size > 0 ||
+            changedCards.some((c) => c.purgedAt != null)
+          ) {
+            shouldGcMedia = true
+          }
 
           const mergedReviewIds = new Set(merged.reviewLogs.map((l) => l.id))
           const removedReviews = local.reviewLogs
@@ -354,7 +454,19 @@ export async function applyRemoteChangesToDb(params: {
   }
 
   if (params.baseSnapshot?.mediaAssets?.length) {
-    await importSerializedMediaAssets(params.baseSnapshot.mediaAssets)
+    const referencedIds = collectReferencedMediaIds(
+      finalSnapshot.rems,
+      finalSnapshot.cards,
+    )
+    const referencedAssets = params.baseSnapshot.mediaAssets.filter((a) =>
+      referencedIds.has(a.id),
+    )
+    if (referencedAssets.length > 0) {
+      await importSerializedMediaAssets(referencedAssets)
+    }
+  }
+  if (shouldGcMedia) {
+    await garbageCollectOrphanedMedia()
   }
 
   return { pulled, localSnapshot: finalSnapshot }
@@ -411,8 +523,11 @@ export async function runSyncWithAdapter(
         merged.rems,
         merged.cards,
       )
+      const { mediaAssets: _ignoredMedia, ...mergedWithoutMedia } = merged
       await adapter.push(
-        mediaAssets.length > 0 ? { ...merged, mediaAssets } : merged,
+        mediaAssets.length > 0
+          ? { ...mergedWithoutMedia, mediaAssets }
+          : mergedWithoutMedia,
         revision,
       )
     }
@@ -447,31 +562,7 @@ export async function runSyncWithAdapter(
 export async function mergeIncomingSnapshotJson(
   rawJson: string,
 ): Promise<SyncResult> {
-  const parsed = JSON.parse(rawJson) as Partial<WorkspaceSnapshot>
-  if (parsed.app !== 'openCard' || !Array.isArray(parsed.rems)) {
-    throw new Error('Invalid openCard sync file.')
-  }
-
-  const remote: WorkspaceSnapshot = {
-    app: 'openCard',
-    version: 1,
-    updatedAt: parsed.updatedAt ?? Date.now(),
-    deviceId: parsed.deviceId ?? 'external',
-    rems: parsed.rems ?? [],
-    cards: Array.isArray(parsed.cards) ? parsed.cards : [],
-    reviewLogs: Array.isArray(parsed.reviewLogs) ? parsed.reviewLogs : [],
-    examPlans: Array.isArray(parsed.examPlans) ? parsed.examPlans : [],
-    pomoLogs: Array.isArray(parsed.pomoLogs) ? parsed.pomoLogs : [],
-    ...(Array.isArray(parsed.mediaAssets)
-      ? { mediaAssets: parsed.mediaAssets }
-      : {}),
-    ...(Array.isArray(parsed.customThemes)
-      ? { customThemes: parsed.customThemes }
-      : {}),
-    ...(Array.isArray(parsed.cssSnippets)
-      ? { cssSnippets: parsed.cssSnippets }
-      : {}),
-  }
+  const remote = parseWorkspaceSnapshotJson(rawJson)
 
   const local = await exportLocalSnapshot()
   const merged = mergeSnapshots(local, remote)

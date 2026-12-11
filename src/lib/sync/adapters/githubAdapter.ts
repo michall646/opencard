@@ -1,3 +1,4 @@
+import { collectReferencedMediaIds } from '@/lib/media'
 import {
   safeLocalStorageGet,
   safeLocalStorageRemove,
@@ -385,6 +386,7 @@ async function tryCompactGitHubDeltas(params: {
   basePath: string
   headCommitSha: string
   deltaPathsToRemove: string[]
+  mediaPathsToRemove?: string[]
   snapshot: WorkspaceSnapshot
 }): Promise<{ baseBlobSha: string; commitSha: string } | null> {
   if (params.deltaPathsToRemove.length === 0 || !params.headCommitSha) {
@@ -418,6 +420,12 @@ async function tryCompactGitHubDeltas(params: {
       sha: blobData.sha,
     },
     ...params.deltaPathsToRemove.map((path) => ({
+      path,
+      mode: '100644',
+      type: 'blob',
+      sha: null,
+    })),
+    ...(params.mediaPathsToRemove ?? []).map((path) => ({
       path,
       mode: '100644',
       type: 'blob',
@@ -835,11 +843,26 @@ async function runGitHubIncrementalSync(
     allActiveDeltaPaths.length >= GITHUB_COMPACT_DELTA_THRESHOLD &&
     state.headCommitSha
   ) {
+    const referencedMediaIds = collectReferencedMediaIds(
+      localSnapshot.rems,
+      localSnapshot.cards,
+    )
+    const mediaPathsToRemove = blobEntries
+      .filter(
+        (e) => e.path.startsWith(paths.mediaPrefix) && e.path.endsWith('.json'),
+      )
+      .filter((e) => {
+        const id = e.path.slice(paths.mediaPrefix.length, -'.json'.length)
+        return Boolean(id) && !referencedMediaIds.has(id)
+      })
+      .map((e) => e.path)
+
     const compacted = await tryCompactGitHubDeltas({
       cfg,
       basePath: paths.basePath,
       headCommitSha: state.headCommitSha,
       deltaPathsToRemove: allActiveDeltaPaths,
+      mediaPathsToRemove,
       snapshot: localSnapshot,
     })
     if (compacted) {

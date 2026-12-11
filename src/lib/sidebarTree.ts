@@ -72,7 +72,9 @@ export function getTopLevelTrashedRems(allRems: Rem[]): TrashedRemEntry[] {
   const byId = new Map(allRems.map((r) => [r.id, r]))
   const deletedSidebarItems = allRems.filter(
     (r) =>
-      r.deletedAt !== null && (r.type === 'folder' || r.type === 'document'),
+      r.deletedAt !== null &&
+      r.purgedAt == null &&
+      (r.type === 'folder' || r.type === 'document'),
   )
 
   const childrenByParent = new Map<string, Rem[]>()
@@ -104,7 +106,10 @@ export function getTopLevelTrashedRems(allRems: Rem[]): TrashedRemEntry[] {
   for (const item of deletedSidebarItems) {
     const parent = item.parentId ? byId.get(item.parentId) : undefined
     const isTopLevel =
-      item.parentId === null || !parent || parent.deletedAt === null
+      item.parentId === null ||
+      !parent ||
+      parent.deletedAt === null ||
+      parent.purgedAt != null
     if (!isTopLevel) continue
 
     topLevel.push({

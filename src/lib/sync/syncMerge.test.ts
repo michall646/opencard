@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   applyDeltaToSnapshot,
   buildDeltaFromSnapshots,
+  buildPurgedCardTombstone,
+  buildPurgedRemTombstone,
   compareHlc,
   hashSnapshot,
   hashSnapshotParts,
@@ -375,5 +377,107 @@ describe('syncMerge', () => {
       cssSnippetsJson: serializeSortedById([snippet]),
     })
     expect(fullPartsHash).toBe(fullHash)
+  })
+
+  it('orders purged tombstones over soft-deleted and active records on HLC ties and prunes orphaned media', () => {
+    const active = makeRem('r1', '![Img](media:m1)', '000000010-aaaa', null)
+    const softDeleted: Rem = {
+      ...active,
+      deletedAt: 500,
+    }
+    const purged = buildPurgedRemTombstone(softDeleted, 900, '000000010-aaaa')
+
+    expect(shouldAcceptRemoteRecord(active, softDeleted)).toBe(true)
+    expect(shouldAcceptRemoteRecord(softDeleted, purged)).toBe(true)
+    expect(shouldAcceptRemoteRecord(active, purged)).toBe(true)
+    expect(shouldAcceptRemoteRecord(purged, softDeleted)).toBe(false)
+    expect(shouldAcceptRemoteRecord(purged, active)).toBe(false)
+
+    // Restore after soft-delete wins when its HLC is strictly newer
+    const restored: Rem = {
+      ...active,
+      deletedAt: null,
+      updatedHlc: '000000020-aaaa',
+    }
+    expect(shouldAcceptRemoteRecord(softDeleted, restored)).toBe(true)
+
+    const card = buildPurgedCardTombstone(
+      {
+        id: 'c1',
+        remId: 'r1',
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'Q ![Img](media:m1)',
+        answer: 'A',
+        fsrsState: 'review',
+        stability: 5,
+        difficulty: 3,
+        elapsedDays: 1,
+        scheduledDays: 4,
+        reps: 2,
+        lapses: 0,
+        dueAt: 1000,
+        lastReviewedAt: 900,
+        suspended: false,
+        updatedHlc: '000000010-aaaa',
+        deletedAt: 500,
+      },
+      900,
+      '000000030-aaaa',
+    )
+    expect(card.prompt).toBe('')
+    expect(card.answer).toBe('')
+    expect(card.purgedAt).toBe(900)
+
+    const localSnap: WorkspaceSnapshot = {
+      app: 'openCard',
+      version: 1,
+      updatedAt: 100,
+      deviceId: 'dev-a',
+      rems: [purged, makeRem('r2', '![Keep](media:m2)', '000000015-aaaa')],
+      cards: [card],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+      mediaAssets: [
+        {
+          id: 'm1',
+          mimeType: 'image/png',
+          dataBase64: 'AQID',
+          size: 3,
+          width: 10,
+          height: 10,
+          createdAt: 1,
+        },
+        {
+          id: 'm2',
+          mimeType: 'image/png',
+          dataBase64: 'BAUG',
+          size: 3,
+          width: 10,
+          height: 10,
+          createdAt: 2,
+        },
+      ],
+    }
+
+    const remoteSnap: WorkspaceSnapshot = {
+      app: 'openCard',
+      version: 1,
+      updatedAt: 90,
+      deviceId: 'dev-b',
+      rems: [active],
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+      mediaAssets: [localSnap.mediaAssets![0]!],
+    }
+
+    const merged = mergeSnapshots(localSnap, remoteSnap)
+    expect(merged.rems.find((r) => r.id === 'r1')?.purgedAt).toBe(900)
+    expect(merged.rems.find((r) => r.id === 'r1')?.content).toBe('')
+    expect(merged.mediaAssets?.map((m) => m.id)).toEqual(['m2'])
   })
 })
