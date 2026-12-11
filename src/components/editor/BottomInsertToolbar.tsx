@@ -398,27 +398,61 @@ export function BottomInsertToolbar({
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return
     const vv = window.visualViewport
+    let rafId: number | null = null
+
     const updateOffset = () => {
       if (window.innerWidth >= 768) {
         setKeyboardOffset(0)
         return
       }
-      const rawOffset = Math.max(
-        0,
-        window.innerHeight - (vv.height + vv.offsetTop),
-      )
-      setKeyboardOffset(rawOffset > 40 ? Math.round(rawOffset) : 0)
+      const portalRect = portalTarget?.getBoundingClientRect()
+      const anchorBottom =
+        portalRect && portalRect.bottom > 0
+          ? portalRect.bottom
+          : document.documentElement.clientHeight || window.innerHeight
+      const visibleBottom = vv.offsetTop + vv.height
+      const rawOffset = Math.max(0, anchorBottom - visibleBottom)
+      setKeyboardOffset(rawOffset > 2 ? Math.ceil(rawOffset) : 0)
     }
-    updateOffset()
-    vv.addEventListener('resize', updateOffset)
-    vv.addEventListener('scroll', updateOffset)
-    window.addEventListener('resize', updateOffset)
+
+    const scheduleUpdate = () => {
+      updateOffset()
+      if (typeof window.requestAnimationFrame === 'function') {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId)
+        }
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          updateOffset()
+        })
+      }
+    }
+
+    scheduleUpdate()
+    vv.addEventListener('resize', scheduleUpdate)
+    vv.addEventListener('scroll', scheduleUpdate)
+    window.addEventListener('resize', scheduleUpdate)
+    window.addEventListener('scroll', scheduleUpdate)
+    window.addEventListener('orientationchange', scheduleUpdate)
+
+    let resizeObserver: ResizeObserver | null = null
+    if (portalTarget && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleUpdate)
+      resizeObserver.observe(portalTarget)
+    }
+
     return () => {
-      vv.removeEventListener('resize', updateOffset)
-      vv.removeEventListener('scroll', updateOffset)
-      window.removeEventListener('resize', updateOffset)
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId)
+      }
+      vv.removeEventListener('resize', scheduleUpdate)
+      vv.removeEventListener('scroll', scheduleUpdate)
+      window.removeEventListener('resize', scheduleUpdate)
+      window.removeEventListener('scroll', scheduleUpdate)
+      window.removeEventListener('orientationchange', scheduleUpdate)
+      resizeObserver?.disconnect()
     }
-  }, [])
+  }, [portalTarget])
 
   // Close open popover on outside click or Escape
   useEffect(() => {
@@ -675,7 +709,12 @@ export function BottomInsertToolbar({
         <div
           role="toolbar"
           aria-label="Mobile insert and outliner toolbar"
-          className="flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]"
+          className={cn(
+            'flex md:hidden w-full items-center gap-1 border-t border-border/80 bg-background/75 dark:bg-background/68 backdrop-blur-xl backdrop-saturate-150 px-2 pt-1.5 shadow-[0_-6px_24px_-8px_rgb(0_0_0/0.16)]',
+            keyboardOffset > 0
+              ? 'pb-1.5'
+              : 'pb-[calc(0.375rem+env(safe-area-inset-bottom))]',
+          )}
         >
           <div className="bottom-toolbar-scroll no-scrollbar flex-1 min-w-0 flex items-center gap-1 overflow-x-auto pr-2 [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]">
             <button
@@ -862,7 +901,10 @@ export function BottomInsertToolbar({
         data-state={restoreOpen ? 'open' : 'closed'}
         aria-hidden={!restoreOpen}
         className={cn(
-          'bottom-toolbar-restore absolute bottom-0 right-0 flex justify-end px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5 md:pb-0',
+          'bottom-toolbar-restore absolute bottom-0 right-0 flex justify-end px-3 md:px-5 md:pb-0',
+          keyboardOffset > 0
+            ? 'pb-2'
+            : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
           restoreOpen ? 'pointer-events-auto' : 'pointer-events-none',
         )}
       >

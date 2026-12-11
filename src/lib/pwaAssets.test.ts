@@ -42,6 +42,7 @@ describe('PWA static assets and metadata', () => {
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
     expect(html).toContain('<link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />')
     expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />')
+    expect(html).toContain('interactive-widget=resizes-content')
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />')
     expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />')
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="openCard" />')

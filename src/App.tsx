@@ -1351,7 +1351,7 @@ export function App() {
   }
 
   return (
-    <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
+    <div className="fixed inset-0 bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
       {isDesktop && !isStudyMode && (
         <DesktopSidebarContainer open={sidebarOpen}>
