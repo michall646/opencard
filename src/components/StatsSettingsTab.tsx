@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, RotateCcw, ShieldOff, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, RotateCcw, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react'
 import {
   BufferedNumberInput,
   CompactUnitInput,
@@ -37,6 +37,10 @@ export function StatsSettingsTab({
   const [confirmClear, setConfirmClear] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [clearedNotice, setClearedNotice] = useState(false)
+  const [privacyPolicyExpanded, setPrivacyPolicyExpanded] = useState(false)
+
+  const privacyPolicyOpen =
+    privacyPolicyExpanded || highlightedSettingId === 'privacy-policy'
 
   function update(patch: Partial<StatsSettings>) {
     onChangeStats({ ...stats, ...patch })
@@ -426,6 +430,82 @@ export function StatsSettingsTab({
             </div>
           )}
         </div>
+      </SettingsGroup>
+
+      {/* Privacy Policy & License */}
+      <SettingsGroup
+        settingId="privacy-policy"
+        highlighted={highlightedSettingId === 'privacy-policy'}
+      >
+        <button
+          type="button"
+          aria-expanded={privacyPolicyOpen}
+          data-testid="privacy-policy-toggle"
+          onClick={() => setPrivacyPolicyExpanded((v) => !v)}
+          className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-accent/35 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="size-4 text-muted-foreground shrink-0" />
+            <div>
+              <div className="text-xs font-medium text-foreground">
+                Privacy Policy &amp; License
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Local-first storage, optional external connections, and MIT License
+              </div>
+            </div>
+          </div>
+          <ChevronDown
+            className={cn(
+              'size-4 text-muted-foreground transition-transform shrink-0',
+              privacyPolicyOpen && 'rotate-180',
+            )}
+          />
+        </button>
+
+        {privacyPolicyOpen && (
+          <div
+            data-testid="privacy-policy-content"
+            className="p-3.5 space-y-2.5 text-xs text-muted-foreground leading-relaxed"
+          >
+            <p>
+              <strong className="text-foreground">Local-First Storage:</strong>{' '}
+              Notes, flashcards, schedules, and media are stored locally in your
+              browser&apos;s IndexedDB and{' '}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                localStorage
+              </code>{' '}
+              with zero central accounts, telemetry, or tracking cookies.
+            </p>
+            <p>
+              <strong className="text-foreground">
+                Optional External Connections:
+              </strong>{' '}
+              Network requests only occur if you enable GitHub BYOS sync (
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                api.github.com
+              </code>
+              ), configure an AI provider (BYOK), or opt in to online Google
+              Fonts.
+            </p>
+            <p>
+              <strong className="text-foreground">Your Controls:</strong> Export
+              backups anytime in <em>Data &amp; More</em>, pause or clear study
+              history above, or erase all local workspace data in{' '}
+              <em>Data &amp; More → Clear Local Workspace</em>.
+            </p>
+            <p>
+              <strong className="text-foreground">
+                Open-Source License &amp; AI Notice:
+              </strong>{' '}
+              Licensed under the{' '}
+              <strong className="text-foreground">MIT License</strong> and
+              provided &ldquo;AS IS&rdquo; without warranty. AI-generated
+              explanations and cards come from third-party models and should be
+              verified.
+            </p>
+          </div>
+        )}
       </SettingsGroup>
 
       {/* Footer */}

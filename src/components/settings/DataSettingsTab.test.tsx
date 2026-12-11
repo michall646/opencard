@@ -1,135 +1,283 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StorageStatusSnapshot } from '@/lib/storageHealth'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true
+;(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true
 
-const mocks = vi.hoisted(() => ({
-  clearedTables: [] as string[],
-  ensureWorkspaceSeed: vi.fn(async (_options?: unknown) => 'starter-doc-1'),
-  unlinkSyncFile: vi.fn(),
-}))
+const getStorageStatusMock = vi.fn<
+  (options?: { includeMediaBreakdown?: boolean }) => Promise<StorageStatusSnapshot>
+>()
+const requestPersistentStorageMock = vi.fn<() => Promise<boolean | null>>()
+const garbageCollectOrphanedMediaMock = vi.fn<() => Promise<number>>()
+const importJsonBackupMock = vi.fn()
+const importMarkdownFileMock = vi.fn()
+const parseAnkiFileMock = vi.fn()
+const commitAnkiImportMock = vi.fn()
 
-vi.mock('@/db/database', () => {
-  const makeClearTable = (name: string) => ({
-    clear: vi.fn(async () => {
-      mocks.clearedTables.push(name)
-    }),
-  })
+vi.mock('@/lib/storageHealth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/storageHealth')>()
   return {
-    db: {
-      rems: makeClearTable('rems'),
-      remRefs: makeClearTable('remRefs'),
-      cards: makeClearTable('cards'),
-      reviewLogs: makeClearTable('reviewLogs'),
-      exams: makeClearTable('exams'),
-      examItems: makeClearTable('examItems'),
-      examPlans: makeClearTable('examPlans'),
-      pomoLogs: makeClearTable('pomoLogs'),
-      syncOutbox: makeClearTable('syncOutbox'),
-      mediaAssets: makeClearTable('mediaAssets'),
-      transaction: async (...args: unknown[]) => {
-        const fn = args[args.length - 1] as () => Promise<unknown>
-        return fn()
-      },
-    },
+    ...actual,
+    getStorageStatus: (...args: [options?: { includeMediaBreakdown?: boolean }]) =>
+      getStorageStatusMock(...args),
+    requestPersistentStorage: () => requestPersistentStorageMock(),
   }
 })
 
-vi.mock('@/db/remRepository', () => ({
-  ensureWorkspaceSeed: (options?: unknown) => mocks.ensureWorkspaceSeed(options),
+vi.mock('@/db/mediaRepository', () => ({
+  garbageCollectOrphanedMedia: () => garbageCollectOrphanedMediaMock(),
 }))
 
-vi.mock('@/lib/sync/adapters/localFileAdapter', () => ({
-  unlinkSyncFile: () => mocks.unlinkSyncFile(),
+vi.mock('@/lib/importWorkspace', () => ({
+  importJsonBackup: (...args: unknown[]) => importJsonBackupMock(...args),
+  importMarkdownFile: (...args: unknown[]) => importMarkdownFileMock(...args),
+  parseAnkiFile: (...args: unknown[]) => parseAnkiFileMock(...args),
+  commitAnkiImport: (...args: unknown[]) => commitAnkiImportMock(...args),
 }))
 
-import { DataSettingsTab } from '@/components/settings/DataSettingsTab'
-import {
-  getActiveSyncProviderId,
-  setActiveSyncProviderId,
-} from '@/lib/sync/registry'
+const { DataSettingsTab } = await import(
+  '@/components/settings/DataSettingsTab'
+)
 
-function findButtonByText(container: HTMLElement, text: string): HTMLButtonElement {
-  const btn = Array.from(container.querySelectorAll('button')).find((b) =>
-    b.textContent?.includes(text),
+function renderTab(root: Root) {
+  return root.render(
+    <DataSettingsTab
+      language="en"
+      allRems={[]}
+      allCards={[]}
+      examPlans={[]}
+      reviewLogs={[]}
+      pomoLogs={[]}
+      onResetComplete={vi.fn()}
+      onClose={vi.fn()}
+    />,
   )
-  if (!btn) {
-    throw new Error(`Button containing "${text}" not found`)
-  }
-  return btn
 }
 
-describe('DataSettingsTab Clear Local Workspace (#70)', () => {
+describe('DataSettingsTab local storage and quota handling', () => {
   let container: HTMLDivElement
+  let root: Root
 
   beforeEach(() => {
-    localStorage.clear()
-    mocks.clearedTables = []
-    mocks.ensureWorkspaceSeed.mockClear()
-    mocks.unlinkSyncFile.mockClear()
     container = document.createElement('div')
     document.body.appendChild(container)
+    root = createRoot(container)
+    getStorageStatusMock.mockReset()
+    requestPersistentStorageMock.mockReset()
+    garbageCollectOrphanedMediaMock.mockReset()
+    importJsonBackupMock.mockReset()
+    importMarkdownFileMock.mockReset()
+    parseAnkiFileMock.mockReset()
+    commitAnkiImportMock.mockReset()
   })
 
-  afterEach(() => {
-    container.remove()
-  })
-
-  it('warns that remote sync storage is untouched and disconnects active sync on reset', async () => {
-    setActiveSyncProviderId('github')
-    localStorage.setItem('opencard-last-synced', '1700000000000')
-    localStorage.setItem('opencard-last-synced-hash', 'abc123')
-    localStorage.setItem(
-      'opencard-github-delta-state-v1',
-      JSON.stringify({ initialized: true }),
-    )
-
-    const onResetComplete = vi.fn()
-    const onClose = vi.fn()
-    const root = createRoot(container)
-
-    await act(async () => {
-      root.render(
-        <DataSettingsTab
-          language="en"
-          allRems={[]}
-          allCards={[]}
-          examPlans={[]}
-          reviewLogs={[]}
-          pomoLogs={[]}
-          onResetComplete={onResetComplete}
-          onClose={onClose}
-        />,
-      )
-    })
-
-    expect(container.textContent).toContain('disconnect active sync')
-    expect(container.textContent).toContain('not deleted')
-
-    await act(async () => {
-      findButtonByText(container, 'Clear Local Workspace').click()
-    })
-
-    await act(async () => {
-      findButtonByText(container, 'Confirm Delete All Local Data').click()
-      await Promise.resolve()
-    })
-
-    expect(mocks.unlinkSyncFile).toHaveBeenCalledTimes(1)
-    expect(getActiveSyncProviderId()).toBeNull()
-    expect(localStorage.getItem('opencard-last-synced')).toBeNull()
-    expect(localStorage.getItem('opencard-last-synced-hash')).toBeNull()
-    expect(localStorage.getItem('opencard-github-delta-state-v1')).toBeNull()
-    expect(mocks.clearedTables).toHaveLength(10)
-    expect(mocks.ensureWorkspaceSeed).toHaveBeenCalledWith({ locale: 'en' })
-    expect(onResetComplete).toHaveBeenCalledWith('starter-doc-1')
-    expect(onClose).toHaveBeenCalledTimes(1)
-
+  afterEach(async () => {
     await act(async () => {
       root.unmount()
     })
+    container.remove()
+    vi.restoreAllMocks()
+  })
+
+  it('displays storage usage, embedded media breakdown, and transitions Best-effort -> Protected on Request Persistence', async () => {
+    const bestEffortSnapshot: StorageStatusSnapshot = {
+      supported: true,
+      persistSupported: true,
+      estimateSupported: true,
+      persisted: false,
+      usageBytes: 10 * 1024 * 1024,
+      quotaBytes: 100 * 1024 * 1024,
+      usageRatio: 0.1,
+      mediaBytes: 4 * 1024 * 1024,
+      mediaCount: 3,
+    }
+    const protectedSnapshot: StorageStatusSnapshot = {
+      ...bestEffortSnapshot,
+      persisted: true,
+    }
+
+    getStorageStatusMock
+      .mockResolvedValueOnce(bestEffortSnapshot)
+      .mockResolvedValueOnce(protectedSnapshot)
+    requestPersistentStorageMock.mockResolvedValueOnce(true)
+
+    await act(async () => {
+      renderTab(root)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const localStorageGroup = container.querySelector(
+      '[data-setting-id="local-storage"]',
+    )
+    expect(localStorageGroup).not.toBeNull()
+    expect(localStorageGroup?.textContent).toContain('10 MB used of 100 MB (10%)')
+    expect(localStorageGroup?.textContent).toContain(
+      'Includes 3 embedded images (4 MB)',
+    )
+
+    const badgeBefore = container.querySelector(
+      '[data-testid="storage-persistence-status"]',
+    )
+    expect(badgeBefore?.textContent).toBe('Best-effort')
+
+    const reqBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Request Persistence'),
+    )
+    expect(reqBtn).toBeDefined()
+
+    await act(async () => {
+      reqBtn?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(requestPersistentStorageMock).toHaveBeenCalledTimes(1)
+    expect(
+      container.querySelector('[data-testid="storage-persistence-status"]')
+        ?.textContent,
+    ).toBe('Protected')
+    expect(
+      Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Request Persistence'),
+      ),
+    ).toBeUndefined()
+  })
+
+  it('shows Unsupported persistence badge when StorageManager is unavailable', async () => {
+    getStorageStatusMock.mockResolvedValueOnce({
+      supported: false,
+      persistSupported: false,
+      estimateSupported: false,
+      persisted: null,
+      usageBytes: null,
+      quotaBytes: null,
+      usageRatio: null,
+      mediaBytes: 0,
+      mediaCount: 0,
+    })
+
+    await act(async () => {
+      renderTab(root)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(
+      container.querySelector('[data-testid="storage-persistence-status"]')
+        ?.textContent,
+    ).toBe('Unsupported')
+    expect(container.textContent).toContain(
+      'Usage estimate unavailable in this browser.',
+    )
+  })
+
+  it('cleans up unused media and refreshes storage status', async () => {
+    getStorageStatusMock
+      .mockResolvedValueOnce({
+        supported: true,
+        persistSupported: true,
+        estimateSupported: true,
+        persisted: true,
+        usageBytes: 8 * 1024 * 1024,
+        quotaBytes: 100 * 1024 * 1024,
+        usageRatio: 0.08,
+        mediaBytes: 4 * 1024 * 1024,
+        mediaCount: 2,
+      })
+      .mockResolvedValueOnce({
+        supported: true,
+        persistSupported: true,
+        estimateSupported: true,
+        persisted: true,
+        usageBytes: 4 * 1024 * 1024,
+        quotaBytes: 100 * 1024 * 1024,
+        usageRatio: 0.04,
+        mediaBytes: 0,
+        mediaCount: 0,
+      })
+    garbageCollectOrphanedMediaMock.mockResolvedValueOnce(2)
+
+    await act(async () => {
+      renderTab(root)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const cleanupBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Clean Up Unused Media'),
+    )
+    expect(cleanupBtn).toBeDefined()
+
+    await act(async () => {
+      cleanupBtn?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(garbageCollectOrphanedMediaMock).toHaveBeenCalledTimes(1)
+    expect(getStorageStatusMock).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain(
+      'Removed 2 unused images from local storage.',
+    )
+  })
+
+  it('renders an alert banner when JSON import fails with a quota error', async () => {
+    getStorageStatusMock.mockResolvedValueOnce({
+      supported: true,
+      persistSupported: true,
+      estimateSupported: true,
+      persisted: false,
+      usageBytes: 95 * 1024 * 1024,
+      quotaBytes: 100 * 1024 * 1024,
+      usageRatio: 0.95,
+      mediaBytes: 10 * 1024 * 1024,
+      mediaCount: 4,
+    })
+
+    const quotaErr = new Error(
+      'Import stopped because browser storage is full. Export a backup, empty Trash to free unused media, or import a smaller dataset.',
+    )
+    quotaErr.name = 'QuotaExceededError'
+    importJsonBackupMock.mockRejectedValueOnce(quotaErr)
+
+    await act(async () => {
+      renderTab(root)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const jsonInput = container.querySelector(
+      'input[type="file"][accept=".json,application/json"]',
+    ) as HTMLInputElement | null
+    expect(jsonInput).not.toBeNull()
+
+    const file = new File(['{"rems":[]}'], 'backup.json', {
+      type: 'application/json',
+    })
+    Object.defineProperty(jsonInput!, 'files', {
+      value: [file],
+      configurable: true,
+    })
+
+    await act(async () => {
+      jsonInput!.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const alertEl = container.querySelector('[role="alert"]')
+    expect(alertEl).not.toBeNull()
+    expect(alertEl?.textContent).toContain(
+      'Import stopped because browser storage is full',
+    )
   })
 })

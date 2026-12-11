@@ -7,6 +7,7 @@ import {
   serializeMediaAssetsByIds,
 } from '@/db/mediaRepository'
 import { buildRemReferences } from '@/lib/referenceParser'
+import { safeLocalStorageGet, safeLocalStorageSet } from '@/lib/storageHealth'
 import {
   flushPendingOutboxWrites,
   withOutboxSuppressed,
@@ -41,10 +42,10 @@ import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain
 const DEVICE_ID_KEY = 'opencard-device-id'
 
 export function getDeviceId(): string {
-  let id = localStorage.getItem(DEVICE_ID_KEY)
+  let id = safeLocalStorageGet(DEVICE_ID_KEY)
   if (!id) {
     id = newId()
-    localStorage.setItem(DEVICE_ID_KEY, id)
+    safeLocalStorageSet(DEVICE_ID_KEY, id)
   }
   return id
 }

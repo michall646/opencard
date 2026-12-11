@@ -536,7 +536,7 @@ export function FullScreenActionsMenu({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-xl border bg-popover text-popover-foreground shadow-2xl overflow-hidden flex flex-col max-h-[84dvh] sm:max-h-[76vh]"
       >
-        {/* Context chips (like RemNote command palette header tags) */}
+        {/* Context chips (command palette header tags) */}
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-3 pb-1">
           {contextChips.map((chip, idx) => (
             <span

@@ -1610,7 +1610,7 @@ function OnboardingWizardContent({
                           setHasImportedData(true)
                           setImportFeedback({
                             kind: 'success',
-                            message: `Merged ${res.rems} rems, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
+                            message: `Merged ${res.rems} notes, ${res.cards} cards, and ${res.reviewLogs} reviews.`,
                           })
                         } catch (err) {
                           setImportFeedback({

@@ -849,10 +849,10 @@ export function resolveNoteColorFromTrail(
 }
 
 /**
- * Resolves the effective note color for a Rem (e.g. a card's bullet, document,
- * or folder), inheriting from its owning document or parent folder when unset.
+ * Resolves the effective note color for a note or bullet (or document/folder),
+ * inheriting from its owning document or parent folder when unset.
  */
-export function resolveRemNoteColor(
+export function resolveNoteColor(
   allRems: Rem[],
   remId: string | null,
 ): RemColor | null {

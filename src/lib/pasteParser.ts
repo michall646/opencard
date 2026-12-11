@@ -9,7 +9,7 @@ export interface ParsedOutlineLine {
 const BULLET_PREFIX_REGEX = /^(?:[-*•+]|\d+[.)])\s+/
 
 /**
- * Parses multi-line text copied from RemNote, Markdown, or plain indented lists
+ * Parses multi-line text copied from outliners, Markdown, or plain indented lists
  * into normalized relative-depth outline items.
  */
 export function parseOutlinePaste(rawText: string): ParsedOutlineLine[] {

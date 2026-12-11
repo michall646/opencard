@@ -6,6 +6,7 @@ import { SyncStatusBadge } from '@/components/SyncStatusBadge'
 import { hashSnapshot } from '@/lib/sync/syncMerge'
 import type { SyncAdapter } from '@/lib/sync/types'
 import { clearStoredSyncMetadata, useAutoSync } from '@/lib/sync/useAutoSync'
+import { resetUnsavedChangesRegistryForTests } from '@/lib/unsavedChangesRegistry'
 import type { Rem } from '@/types/domain'
 
 const mocks = vi.hoisted(() => ({
@@ -109,6 +110,7 @@ describe('useAutoSync & SyncStatusBadge', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    resetUnsavedChangesRegistryForTests()
     container.remove()
   })
 
@@ -355,7 +357,6 @@ describe('useAutoSync & SyncStatusBadge', () => {
     await act(async () => {
       root.render(<Harness rems={initialRems} />)
     })
-
     expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(1)
 
     // Schedule a debounced autosync from a pending local edit
@@ -389,4 +390,150 @@ describe('useAutoSync & SyncStatusBadge', () => {
       root.unmount()
     })
   })
+
+  it('flushes queued debounced sync on pagehide and guards beforeunload only while pending or syncing', async () => {
+    const initialRems = [makeRem('r1', 'Initial Note')]
+    const initialHash = hashSnapshot({
+      rems: initialRems,
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+    })
+    const updatedRems = [makeRem('r1', 'Edited Note')]
+    const updatedHash = hashSnapshot({
+      rems: updatedRems,
+      cards: [],
+      reviewLogs: [],
+      examPlans: [],
+      pomoLogs: [],
+    })
+
+    let resolveSecondSync!: (value: {
+      pulled: boolean
+      pushed: boolean
+      mergedCounts: {
+        rems: number
+        cards: number
+        reviewLogs: number
+        examPlans: number
+        pomoLogs: number
+      }
+      syncedAt: number
+      syncedHash: string
+    }) => void
+
+    mocks.runSyncWithAdapter
+      .mockResolvedValueOnce({
+        pulled: false,
+        pushed: true,
+        mergedCounts: {
+          rems: 1,
+          cards: 0,
+          reviewLogs: 0,
+          examPlans: 0,
+          pomoLogs: 0,
+        },
+        syncedAt: 1_700_000_000_000,
+        syncedHash: initialHash,
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondSync = resolve
+          }),
+      )
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<Harness rems={initialRems} />)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(1)
+    const syncedEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(syncedEv)
+    expect(syncedEv.defaultPrevented).toBe(false)
+
+    // Edit puts hook in pending state (inside 2500ms debounce window)
+    await act(async () => {
+      root.render(<Harness rems={updatedRems} />)
+    })
+
+    expect(
+      container.querySelector('[data-sync-status]')?.getAttribute('data-sync-status'),
+    ).toBe('pending')
+    expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(1)
+
+    const pendingEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(pendingEv)
+    expect(pendingEv.defaultPrevented).toBe(true)
+
+    // pagehide flushes immediately without waiting 2500ms
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(mocks.runSyncWithAdapter).toHaveBeenCalledTimes(2)
+
+    // While syncing is active, beforeunload still protects against unload
+    const syncingEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(syncingEv)
+    expect(syncingEv.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      resolveSecondSync({
+        pulled: false,
+        pushed: true,
+        mergedCounts: {
+          rems: 1,
+          cards: 0,
+          reviewLogs: 0,
+          examPlans: 0,
+          pomoLogs: 0,
+        },
+        syncedAt: 1_700_000_010_000,
+        syncedHash: updatedHash,
+      })
+      await Promise.resolve()
+    })
+
+    expect(
+      container.querySelector('[data-sync-status]')?.getAttribute('data-sync-status'),
+    ).toBe('synced')
+
+    const cleanAfterSyncEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(cleanAfterSyncEv)
+    expect(cleanAfterSyncEv.defaultPrevented).toBe(false)
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
+
+  it('never enables sync beforeunload guard in local-only mode', async () => {
+    mocks.activeProvider = null
+    mocks.adapterConfigured = false
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<Harness rems={[makeRem('r1', 'Local Only')]} />)
+    })
+    await act(async () => {
+      root.render(<Harness rems={[makeRem('r1', 'Local Only Edited')]} />)
+    })
+
+    expect(
+      container.querySelector('[data-sync-status]')?.getAttribute('data-sync-status'),
+    ).toBe('local')
+
+    const localEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(localEv)
+    expect(localEv.defaultPrevented).toBe(false)
+    await act(async () => {
+      root.unmount()
+    })
+  })
 })
+

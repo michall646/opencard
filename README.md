@@ -1,6 +1,6 @@
 # openCard
 
-Open-source, local-first bullet outliner, FSRS v5 spaced repetition engine, RemNote-style 3-phase Exam Scheduler, Pomodoro timer, and installable PWA.
+Open-source, local-first bullet outliner, FSRS v5 spaced repetition engine, 3-phase Exam Scheduler, Pomodoro timer, and installable PWA.
 
 No central database, no forced accounts, and zero configuration needed to start.
 
@@ -39,3 +39,8 @@ npm run lint
 npm test
 npm run build
 ```
+
+## Privacy & License
+
+- [Privacy Policy](./PRIVACY.md) — Local-first storage details and optional external connections.
+- [MIT License](./LICENSE) — Open-source under the MIT License.

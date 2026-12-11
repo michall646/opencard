@@ -185,7 +185,7 @@ export function SyncSettingsPanel({
       onClearError?.()
       setLocalFeedback({
         kind: 'success',
-        text: `Merged successfully (${res.mergedCounts.rems} rems, ${res.mergedCounts.cards} cards).`,
+        text: `Merged successfully (${res.mergedCounts.rems} notes, ${res.mergedCounts.cards} cards).`,
       })
     } catch (err) {
       setLocalFeedback({

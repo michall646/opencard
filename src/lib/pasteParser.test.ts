@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 
 describe('parseOutlinePaste', () => {
-  it('parses indented RemNote / Markdown bullets into clean tree depths', () => {
+  it('parses indented outliner / Markdown bullets into clean tree depths', () => {
     const pasted = [
       '- Cell Biology',
       '  - Mitochondria :: Powerhouse of the cell',

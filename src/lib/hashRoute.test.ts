@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { formatHashRoute, parseHashRoute } from '@/lib/hashRoute'
 
 describe('hashRoute', () => {
-  it('formats and parses rem routes including special characters', () => {
+  it('formats and parses note routes including special characters and legacy rem routes', () => {
     const hash = formatHashRoute({ kind: 'rem', remId: 'doc/with space' })
-    expect(hash).toBe('#/rem/doc%2Fwith%20space')
+    expect(hash).toBe('#/note/doc%2Fwith%20space')
     expect(parseHashRoute(hash)).toEqual({
+      kind: 'rem',
+      remId: 'doc/with space',
+    })
+    expect(parseHashRoute('#/rem/doc%2Fwith%20space')).toEqual({
       kind: 'rem',
       remId: 'doc/with space',
     })
@@ -39,6 +43,7 @@ describe('hashRoute', () => {
     expect(parseHashRoute('#/exam/quiz')).toEqual({ kind: 'exam', tab: 'quiz' })
     expect(parseHashRoute('')).toBeNull()
     expect(parseHashRoute('#/something-else')).toBeNull()
+    expect(parseHashRoute('#/note/%E0%A4%A')).toBeNull()
     expect(parseHashRoute('#/rem/%E0%A4%A')).toBeNull()
   })
 })

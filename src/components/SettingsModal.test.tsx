@@ -356,6 +356,42 @@ describe('SettingsModal', () => {
       root.unmount()
     })
   })
+
+  it('searches for privacy policy, opens Stats & Privacy, and expands Privacy Policy & License details', () => {
+    const { root } = renderModal({ initialTab: 'general' })
+
+    const searchInput = container.querySelector(
+      'input[aria-label="Search settings"]',
+    ) as HTMLInputElement
+    expect(searchInput).not.toBeNull()
+
+    act(() => {
+      setNativeInputValue(searchInput, 'privacy policy')
+    })
+
+    const resultBtn = container.querySelector(
+      '[data-search-result="privacy-policy"]',
+    ) as HTMLButtonElement
+    expect(resultBtn).not.toBeNull()
+
+    act(() => {
+      resultBtn.click()
+    })
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement
+    expect(dialog.querySelector('h2')?.textContent).toBe('Stats & Privacy')
+
+    const policyContent = container.querySelector(
+      '[data-testid="privacy-policy-content"]',
+    ) as HTMLElement
+    expect(policyContent).not.toBeNull()
+    expect(policyContent.textContent).toContain('Local-First')
+    expect(policyContent.textContent).toContain('MIT License')
+
+    act(() => {
+      root.unmount()
+    })
+  })
 })
 
 describe('EditorSettingsTab', () => {

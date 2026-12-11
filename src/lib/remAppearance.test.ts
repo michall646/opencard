@@ -10,7 +10,7 @@ import {
   isValidRemColor,
   isValidRemIconId,
   resolveNoteColorFromTrail,
-  resolveRemNoteColor,
+  resolveNoteColor,
 } from '@/lib/remAppearance'
 import { exportWorkspaceToJson } from '@/lib/exportWorkspace'
 import { importJsonBackup } from '@/lib/importWorkspace'
@@ -282,10 +282,10 @@ describe('rem appearance (#44)', () => {
       bulletInPlainDoc,
     ]
 
-    expect(resolveRemNoteColor(allRems, 'b-1')).toBe('purple')
-    expect(resolveRemNoteColor(allRems, 'b-2')).toBe('sky')
-    expect(resolveRemNoteColor(allRems, 'b-3')).toBeNull()
-    expect(resolveRemNoteColor(allRems, null)).toBeNull()
+    expect(resolveNoteColor(allRems, 'b-1')).toBe('purple')
+    expect(resolveNoteColor(allRems, 'b-2')).toBe('sky')
+    expect(resolveNoteColor(allRems, 'b-3')).toBeNull()
+    expect(resolveNoteColor(allRems, null)).toBeNull()
     expect(
       resolveNoteColorFromTrail([
         { iconColor: 'amber' },

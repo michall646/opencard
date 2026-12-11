@@ -6,6 +6,7 @@ import {
   compressImageFile,
   computeContentHashId,
 } from '@/lib/media'
+import { toUserFriendlyStorageError } from '@/lib/storageHealth'
 import type {
   Card,
   MediaAsset,
@@ -44,7 +45,11 @@ export async function saveImageFile(
     height: processed.height,
     createdAt: Date.now(),
   }
-  await db.mediaAssets.put(asset)
+  try {
+    await db.mediaAssets.put(asset)
+  } catch (err) {
+    throw toUserFriendlyStorageError(err, 'image')
+  }
   return asset
 }
 
@@ -146,7 +151,11 @@ export async function importSerializedMediaAssets(
   }
 
   if (toPut.length > 0) {
-    await db.mediaAssets.bulkPut(toPut)
+    try {
+      await db.mediaAssets.bulkPut(toPut)
+    } catch (err) {
+      throw toUserFriendlyStorageError(err, 'import')
+    }
   }
   return toPut.length
 }

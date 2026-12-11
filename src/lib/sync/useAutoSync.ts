@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  formatQuotaExceededMessage,
+  isQuotaExceededError,
+  reportStorageError,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from '@/lib/storageHealth'
 import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
 import {
   getActiveSyncProviderId,
@@ -15,6 +23,7 @@ import {
 } from '@/lib/sync/syncStatus'
 import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
 import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
+import { setSyncUnloadGuard } from '@/lib/unsavedChangesRegistry'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
 export const LAST_SYNCED_KEY = 'opencard-last-synced'
@@ -22,8 +31,8 @@ export const LAST_SYNCED_HASH_KEY = 'opencard-last-synced-hash'
 const FOCUS_PULL_COOLDOWN_MS = 15_000
 
 export function clearStoredSyncMetadata(): void {
-  localStorage.removeItem(LAST_SYNCED_KEY)
-  localStorage.removeItem(LAST_SYNCED_HASH_KEY)
+  safeLocalStorageRemove(LAST_SYNCED_KEY)
+  safeLocalStorageRemove(LAST_SYNCED_HASH_KEY)
 }
 
 export interface UseAutoSyncParams {
@@ -52,7 +61,7 @@ export interface UseAutoSyncReturn {
 }
 
 function readStoredNumber(key: string): number | null {
-  const raw = localStorage.getItem(key)
+  const raw = safeLocalStorageGet(key)
   if (!raw) return null
   const num = Number(raw)
   return Number.isFinite(num) ? num : null
@@ -83,7 +92,7 @@ export function useAutoSync({
     readStoredNumber(LAST_SYNCED_KEY),
   )
   const [lastSyncedHash, setLastSyncedHash] = useState<string | null>(() =>
-    localStorage.getItem(LAST_SYNCED_HASH_KEY),
+    safeLocalStorageGet(LAST_SYNCED_HASH_KEY),
   )
   const [failedHash, setFailedHash] = useState<string | null>(null)
 
@@ -179,7 +188,7 @@ export function useAutoSync({
       setSyncError(null)
       setFailedHash(null)
       setLastSyncedAt(readStoredNumber(LAST_SYNCED_KEY))
-      setLastSyncedHash(localStorage.getItem(LAST_SYNCED_HASH_KEY))
+      setLastSyncedHash(safeLocalStorageGet(LAST_SYNCED_HASH_KEY))
 
       if (nextProvider === null) {
         clearDebounceTimer()
@@ -191,7 +200,7 @@ export function useAutoSync({
         }
         prevProviderRef.current = nextProvider
         setLastSyncedHash(null)
-        localStorage.removeItem(LAST_SYNCED_HASH_KEY)
+        safeLocalStorageRemove(LAST_SYNCED_HASH_KEY)
       }
     })
   }, [clearDebounceTimer])
@@ -222,11 +231,17 @@ export function useAutoSync({
           const result = await runSyncWithAdapter(activeAdapter)
           setLastSyncedAt(result.syncedAt)
           setLastSyncedHash(result.syncedHash)
-          localStorage.setItem(LAST_SYNCED_KEY, String(result.syncedAt))
-          localStorage.setItem(LAST_SYNCED_HASH_KEY, result.syncedHash)
+          safeLocalStorageSet(LAST_SYNCED_KEY, String(result.syncedAt))
+          safeLocalStorageSet(LAST_SYNCED_HASH_KEY, result.syncedHash)
           return result
         } catch (err) {
-          setSyncError(err instanceof Error ? err.message : 'Sync failed.')
+          if (isQuotaExceededError(err)) {
+            const quotaMsg = formatQuotaExceededMessage('sync')
+            setSyncError(quotaMsg)
+            reportStorageError(quotaMsg, 'quota')
+          } else {
+            setSyncError(err instanceof Error ? err.message : 'Sync failed.')
+          }
           setFailedHash(currentHashRef.current)
           return undefined
         } finally {
@@ -302,6 +317,13 @@ export function useAutoSync({
     return clearDebounceTimer
   }, [canAutoSync, currentHash, effectiveDebounceMs, clearDebounceTimer, runSync])
 
+  useEffect(() => {
+    setSyncUnloadGuard(syncing || canAutoSync)
+    return () => {
+      setSyncUnloadGuard(false)
+    }
+  }, [syncing, canAutoSync])
+
   // Track online/offline state and flush pending changes on reconnect
   useEffect(() => {
     const handleOnline = () => {
@@ -321,15 +343,19 @@ export function useAutoSync({
     }
   }, [])
 
-  // Flush queued debounce timer when hiding the tab; perform a lightweight
+  // Flush queued debounce timer on pagehide / hiding the tab; perform a lightweight
   // 304-cached pull when returning to an idle GitHub-synced tab.
   useEffect(() => {
+    const flushPendingDebounce = () => {
+      if (debounceTimerRef.current !== null && canAutoSync) {
+        clearDebounceTimer()
+        void runSync()
+      }
+    }
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        if (debounceTimerRef.current !== null && canAutoSync) {
-          clearDebounceTimer()
-          void runSync()
-        }
+        flushPendingDebounce()
         return
       }
 
@@ -348,8 +374,10 @@ export function useAutoSync({
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('pagehide', flushPendingDebounce)
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('pagehide', flushPendingDebounce)
     }
   }, [
     canAutoSync,

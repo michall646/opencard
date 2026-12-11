@@ -393,7 +393,7 @@ function PortalPreviewTree({
                 key={child.id}
                 className="text-xs italic text-muted-foreground py-0.5"
               >
-                Nested portal cycle hidden
+                Nested embed cycle hidden
               </div>
             )
           }
@@ -441,7 +441,7 @@ export function PortalBlockView(props: NodeViewProps) {
     return (
       <NodeViewWrapper contentEditable={false} className="my-1.5 select-none">
         <div className="rounded-lg border border-dashed px-3 py-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>Portal target deleted</span>
+          <span>Embedded note deleted</span>
           <button
             type="button"
             onClick={() => remId && host.onRemovePortal(remId)}
@@ -465,13 +465,13 @@ export function PortalBlockView(props: NodeViewProps) {
           >
             <Link2 className="size-3.5 shrink-0" />
             <span className="truncate">
-              Portal · {target.content || 'Untitled'}
+              Embed · {target.content || 'Untitled'}
             </span>
             <ArrowUpRight className="size-3 shrink-0" />
           </button>
           <button
             type="button"
-            title="Remove portal"
+            title="Remove embed"
             onClick={() => remId && host.onRemovePortal(remId)}
             className="p-1.5 sm:p-1 rounded text-muted-foreground hover:text-destructive cursor-pointer"
           >

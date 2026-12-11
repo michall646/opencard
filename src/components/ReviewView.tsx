@@ -84,7 +84,7 @@ import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
 import {
   getRemColorConfig,
   resolveNoteColorFromTrail,
-  resolveRemNoteColor,
+  resolveNoteColor,
 } from '@/lib/remAppearance'
 import type { AppSettings, ReviewOrder } from '@/lib/settingsStore'
 import {
@@ -658,7 +658,7 @@ export const ReviewView = memo(function ReviewView({
   )
 
   const scopeNoteColor = useMemo(
-    () => resolveRemNoteColor(allRems, scopeRemId),
+    () => resolveNoteColor(allRems, scopeRemId),
     [allRems, scopeRemId],
   )
 
