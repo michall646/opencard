@@ -3,7 +3,9 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewView } from '@/components/ReviewView'
+import * as cardRepository from '@/db/cardRepository'
 import { BURIED_CARDS_STORAGE_KEY } from '@/lib/buriedCards'
+import { createInitialCardSchedule, scheduleCardReview } from '@/lib/fsrsEngine'
 import { DEFAULT_SETTINGS, type AppSettings } from '@/lib/settingsStore'
 import type { Card, Rem } from '@/types/domain'
 
@@ -90,6 +92,8 @@ describe('ReviewView UX fixes', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
     container.remove()
     vi.unstubAllGlobals()
   })
@@ -325,7 +329,7 @@ describe('ReviewView UX fixes', () => {
     expect(raw).not.toBeNull()
     expect(JSON.parse(raw!).cardIds).toEqual(['c-1'])
 
-    // Session Complete screen shows Undo toast, hidden pill, and Unhide button
+    // Session complete screen shows Undo toast, hidden pill, and Unhide button
     expect(container.textContent).toContain('Card hidden until tomorrow')
     expect(container.textContent).toContain('Undo')
     const hiddenPill = container.querySelector(
@@ -351,6 +355,330 @@ describe('ReviewView UX fixes', () => {
       container.querySelector('[data-testid="review-hidden-count"]'),
     ).toBeNull()
 
+    act(() => {
+      root.unmount()
+    })
+  })
+
+  it('respects dueAt, goes to Session complete instead of auto-learning-ahead, and lets user Study waiting explicitly', async () => {
+    const baseNow = new Date(2026, 6, 1, 12, 0, 0).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(baseNow)
+
+    const rems: Rem[] = [makeRem({ id: 'doc-1', type: 'document', content: 'Deck' })]
+    let cards: Card[] = []
+    for (let i = 0; i < 6; i++) {
+      const remId = `b-${i}`
+      rems.push(
+        makeRem({
+          id: remId,
+          parentId: 'doc-1',
+          orderKey: `a${i}`,
+          content: `Prompt-${i} >> Answer-${i}`,
+        }),
+      )
+      cards.push({
+        id: `c-${i}`,
+        remId,
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: `Prompt-${i}`,
+        answer: `Answer-${i}`,
+        ...createInitialCardSchedule(baseNow),
+        suspended: false,
+        updatedHlc: '000000001-t',
+        deletedAt: null,
+      })
+    }
+
+    const root = createRoot(container)
+    const renderView = () => {
+      root.render(
+        <ReviewView
+          allRems={rems}
+          allCards={cards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId="doc-1"
+          onExit={vi.fn()}
+        />,
+      )
+    }
+
+    const recordSpy = vi
+      .spyOn(cardRepository, 'recordCardReview')
+      .mockImplementation(async (card, rating, _elapsedMs, examConstraint, prefs) => {
+        const now = Date.now()
+        const { updatedFields } = scheduleCardReview(
+          card,
+          rating,
+          now,
+          examConstraint,
+          prefs,
+        )
+        const updatedCard: Card = { ...card, ...updatedFields }
+        cards = cards.map((c) => (c.id === card.id ? updatedCard : c))
+        return {
+          updatedCard,
+          reviewLogId: `log-${card.id}-${now}`,
+          becameLeech: false,
+        }
+      })
+
+    act(() => {
+      renderView()
+    })
+
+    const getVisiblePrompt = (): string => {
+      const match = container.textContent?.match(/Prompt-(\d+)/)
+      if (!match) {
+        throw new Error(`Expected visible Prompt-N in: ${container.textContent}`)
+      }
+      return `Prompt-${match[1]}`
+    }
+
+    const rateCurrentCard = async (label: 'Forgot' | 'Hard' | 'Good' | 'Easy') => {
+      const showBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Show Answer'),
+      )
+      expect(showBtn).toBeDefined()
+      act(() => {
+        showBtn!.click()
+      })
+
+      const rateBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(label),
+      )
+      expect(rateBtn).toBeDefined()
+      await act(async () => {
+        rateBtn!.click()
+        await Promise.resolve()
+      })
+      act(() => {
+        renderView()
+      })
+    }
+
+    // 1. Card 1 rated Good (10m) in Random queue
+    const firstCard = getVisiblePrompt()
+    await rateCurrentCard('Good')
+
+    // 2. Card 2 rated Forgot (1m) at +4s
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    const secondCard = getVisiblePrompt()
+    expect(secondCard).not.toBe(firstCard)
+    await rateCurrentCard('Forgot')
+
+    // 3. Card 3 rated Good (10m) at +8s: neither Card 1 (10m) nor Card 2 (1m) is due yet
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    const thirdCard = getVisiblePrompt()
+    expect([firstCard, secondCard]).not.toContain(thirdCard)
+    await rateCurrentCard('Good')
+
+    // 4. Card 4 rated Good (10m) at +12s: Card 1 still must NOT return after 3 other cards!
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    const fourthCard = getVisiblePrompt()
+    expect([firstCard, secondCard, thirdCard]).not.toContain(fourthCard)
+    await rateCurrentCard('Good')
+
+    // 5. Card 5 rated Good (10m) at +16s: Card 1 STILL must NOT return; Card 6 (last unseen) appears
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    const fifthCard = getVisiblePrompt()
+    expect([firstCard, secondCard, thirdCard, fourthCard]).not.toContain(fifthCard)
+    await rateCurrentCard('Good')
+
+    const sixthCard = getVisiblePrompt()
+    expect([firstCard, secondCard, thirdCard, fourthCard, fifthCard]).not.toContain(
+      sixthCard,
+    )
+
+    // 6. Advance past 1 minute (while 10m Good cards are still waiting) and rate Card 6 Good.
+    //    Card 2 (Forgot 1m) is now due and must appear ahead of the waiting 10m cards.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000)
+    })
+    await rateCurrentCard('Good')
+
+    expect(getVisiblePrompt()).toBe(secondCard)
+    expect(container.textContent).toContain('Learning')
+    expect(container.textContent).not.toContain('Re-learning')
+
+    // 7. Rate Card 2 Good (10m) -> now main queue is empty and all 6 cards are still waiting.
+    //    ReviewView must go to Session complete (NO automatic learn-ahead) and offer "Study waiting (6)".
+    await rateCurrentCard('Good')
+    expect(container.textContent).toContain('Session complete')
+    const waitingNotice = container.querySelector(
+      '[data-testid="review-waiting-notice"]',
+    )
+    expect(waitingNotice?.textContent).toContain('6 learning cards')
+    expect(waitingNotice?.textContent).toContain('next ready in')
+
+    const studyWaitingBtn = container.querySelector(
+      '[data-testid="review-study-waiting-btn"]',
+    ) as HTMLButtonElement
+    expect(studyWaitingBtn).not.toBeNull()
+    expect(studyWaitingBtn.textContent).toContain('Study waiting (6)')
+
+    // Clicking "Study waiting" opens the earliest waiting card (firstCard) with Learning badge
+    act(() => {
+      studyWaitingBtn.click()
+    })
+    expect(getVisiblePrompt()).toBe(firstCard)
+    expect(container.textContent).toContain('Learning')
+    expect(container.textContent).not.toContain('Re-learning')
+
+    recordSpy.mockRestore()
+    act(() => {
+      root.unmount()
+    })
+  })
+
+  it('on a 1-card document, goes to Session complete with countdown after Good (10m), wakes up when due, and supports Study waiting', async () => {
+    const baseNow = new Date(2026, 6, 1, 12, 0, 0).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(baseNow)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc-1', type: 'document', content: 'Single' }),
+      makeRem({ id: 'b-1', parentId: 'doc-1', orderKey: 'a0', content: 'SoloQ >> SoloA' }),
+    ]
+    let cards: Card[] = [
+      {
+        id: 'c-1',
+        remId: 'b-1',
+        cardType: 'basic',
+        direction: 'forward',
+        clozeIndex: null,
+        prompt: 'SoloQ',
+        answer: 'SoloA',
+        ...createInitialCardSchedule(baseNow),
+        suspended: false,
+        updatedHlc: '000000001-t',
+        deletedAt: null,
+      },
+    ]
+
+    const root = createRoot(container)
+    const renderView = () => {
+      root.render(
+        <ReviewView
+          allRems={rems}
+          allCards={cards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId="doc-1"
+          onExit={vi.fn()}
+        />,
+      )
+    }
+
+    const recordSpy = vi
+      .spyOn(cardRepository, 'recordCardReview')
+      .mockImplementation(async (card, rating, _elapsedMs, examConstraint, prefs) => {
+        const now = Date.now()
+        const { updatedFields } = scheduleCardReview(
+          card,
+          rating,
+          now,
+          examConstraint,
+          prefs,
+        )
+        const updatedCard: Card = { ...card, ...updatedFields }
+        cards = cards.map((c) => (c.id === card.id ? updatedCard : c))
+        return {
+          updatedCard,
+          reviewLogId: `log-${card.id}-${now}`,
+          becameLeech: false,
+        }
+      })
+
+    act(() => {
+      renderView()
+    })
+    expect(container.textContent).toContain('SoloQ')
+
+    const rateSolo = async (label: 'Forgot' | 'Hard' | 'Good' | 'Easy') => {
+      const showBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Show Answer'),
+      )
+      act(() => {
+        showBtn!.click()
+      })
+      const rateBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(label),
+      )
+      await act(async () => {
+        rateBtn!.click()
+        await Promise.resolve()
+      })
+      act(() => {
+        renderView()
+      })
+    }
+
+    // Rate Good (10m): goes to Session complete with 0 left · 1 done and countdown notice
+    await rateSolo('Good')
+    expect(container.textContent).toContain('Session complete')
+    expect(container.textContent).toContain('0 left · 1 done')
+    expect(
+      container.querySelector('[data-testid="review-waiting-notice"]')?.textContent,
+    ).toContain('1 learning card ready in 10m')
+    expect(
+      container.querySelector('[data-testid="review-study-waiting-btn"]')?.textContent,
+    ).toContain('Study waiting (1)')
+
+    // Staying on Session complete until 10m elapses automatically wakes up the card
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 100)
+    })
+    expect(container.textContent).toContain('SoloQ')
+    expect(container.textContent).not.toContain('Session complete')
+
+    // Rate Forgot (1m) -> returns to Session complete with 1m wait, then Study waiting pulls it early and Good graduates it
+    await rateSolo('Forgot')
+    expect(container.textContent).toContain('Session complete')
+    const studyWaitingBtn = container.querySelector(
+      '[data-testid="review-study-waiting-btn"]',
+    ) as HTMLButtonElement
+    expect(studyWaitingBtn.textContent).toContain('Study waiting (1)')
+
+    act(() => {
+      studyWaitingBtn.click()
+    })
+    expect(container.textContent).toContain('SoloQ')
+    await rateSolo('Good')
+
+    // Second Good graduates card -> wait 10m? Wait: Forgot reset learningSteps to 0, so Good schedules 10m again;
+    // clicking Study waiting + Good once more graduates to multi-day review (no waiting notice left!)
+    const btn2 = container.querySelector(
+      '[data-testid="review-study-waiting-btn"]',
+    ) as HTMLButtonElement
+    expect(btn2).not.toBeNull()
+    act(() => {
+      btn2.click()
+    })
+    await rateSolo('Good')
+
+    expect(container.textContent).toContain('Session complete')
+    expect(
+      container.querySelector('[data-testid="review-waiting-notice"]'),
+    ).toBeNull()
+    expect(
+      container.querySelector('[data-testid="review-study-waiting-btn"]'),
+    ).toBeNull()
+
+    recordSpy.mockRestore()
     act(() => {
       root.unmount()
     })

@@ -233,9 +233,9 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
     id: 'advanced-scheduler',
     tab: 'scheduler',
     expandAdvanced: true,
-    title: 'Max Interval, Day Start Hour & Session Limit',
-    description: 'Configure maximum interval days, day rollover hour, and in-session timer.',
-    keywords: ['maximum interval', 'day start', 'rollover', 'session limit'],
+    title: 'Max Interval & Day Start Hour',
+    description: 'Configure maximum interval days and day rollover hour.',
+    keywords: ['maximum interval', 'day start', 'rollover'],
   },
   {
     id: 'leech-settings',

@@ -1109,4 +1109,51 @@ describe('exam scope enforcement, per-scope pacing, and deferral status', () => 
     // Per-card suspended flags remain untouched
     expect(cards.every((c) => c.suspended === false)).toBe(true)
   })
+
+  it('excludes waiting intra-day learning cards (dueAt > now) from exam study queues until due', () => {
+    const waitingCard: Card = {
+      ...makeCard('cb-learn', 'b-b1', now),
+      fsrsState: 'learning',
+      reps: 1,
+      lastReviewedAt: now,
+      dueAt: now + 10 * 60_000,
+    }
+    const readyCard: Card = {
+      ...makeCard('cb-ready', 'b-b2', now),
+      fsrsState: 'learning',
+      reps: 1,
+      lastReviewedAt: now - 15 * 60_000,
+      dueAt: now - 1000,
+    }
+
+    // Focused exam plan skips waiting intra-day card, includes ready card
+    const focusedBefore = getScopeQueueStatus({
+      allRems: rems,
+      allCards: [waitingCard, readyCard],
+      focusedExamPlan: folderPlan,
+      now,
+    })
+    expect(focusedBefore.queue.map((c) => c.id)).toEqual(['cb-ready'])
+    expect(focusedBefore.deferredByExamCount).toBe(0)
+
+    // Scoped document under active exam plan also skips waiting intra-day card
+    const scopedBefore = getScopeQueueStatus({
+      allRems: rems,
+      allCards: [waitingCard],
+      scopeRemId: 'doc-b',
+      activeExamPlans: [folderPlan],
+      now,
+    })
+    expect(scopedBefore.queue).toEqual([])
+    expect(scopedBefore.deferredByExamCount).toBe(0)
+
+    // Once 10m elapses (now >= dueAt), waitingCard enters the queue
+    const focusedAfter = getScopeQueueStatus({
+      allRems: rems,
+      allCards: [waitingCard],
+      focusedExamPlan: folderPlan,
+      now: now + 10 * 60_000,
+    })
+    expect(focusedAfter.queue.map((c) => c.id)).toEqual(['cb-learn'])
+  })
 })

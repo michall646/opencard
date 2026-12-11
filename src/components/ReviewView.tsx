@@ -46,6 +46,7 @@ import {
   buildStudyQueue,
   findSoonestExamForRem,
   getExamPlanCards,
+  getLogicalDayStartMs,
   getRemIdsForTag,
   recordCardReview,
   undoCardReview,
@@ -79,6 +80,16 @@ import { isTypeInAnswerCorrect } from '@/lib/examEngine'
 import { useBuriedCardIds } from '@/lib/buriedCards'
 import { extractCardDelimiter, parseClozeCards } from '@/lib/cardParser'
 import { previewCardRatings, type RatingValue } from '@/lib/fsrsEngine'
+import {
+  collectWaitingLearningEntries,
+  countDueRequeueCards,
+  findNextDueRequeueCard,
+  findNextUnlockedWaitingCard,
+  formatWaitingCountdown,
+  shouldTrackInSession,
+  upsertSessionRequeue,
+  type RequeueEntry,
+} from '@/lib/sessionRequeue'
 import { t } from '@/lib/i18n'
 import { parseBulletBlock, stripBlockPrefix } from '@/lib/markdownParser'
 import {
@@ -308,12 +319,8 @@ interface HistoryEntry {
   action: 'rated' | 'buried'
   rating?: RatingValue
   reviewLogId?: string
-  prevRequeue: Array<{ cardId: string; readyAfterStep: number }>
-}
-
-interface RequeueEntry {
-  cardId: string
-  readyAfterStep: number
+  prevRequeue: RequeueEntry[]
+  prevStudyWaitingIds: string[]
 }
 
 export const ReviewView = memo(function ReviewView({
@@ -345,7 +352,9 @@ export const ReviewView = memo(function ReviewView({
   )
   const [cramDoneIds, setCramDoneIds] = useState<Set<string>>(() => new Set())
   const [sessionRequeue, setSessionRequeue] = useState<RequeueEntry[]>([])
-  const [stepCount, setStepCount] = useState(0)
+  const [studyWaitingIds, setStudyWaitingIds] = useState<Set<string>>(
+    () => new Set(),
+  )
   const [revealed, setRevealed] = useState(false)
   const [orderedRevealCount, setOrderedRevealCount] = useState(0)
   const [multilineRevealCount, setMultilineRevealCount] = useState(0)
@@ -477,9 +486,6 @@ export const ReviewView = memo(function ReviewView({
     return () => window.clearTimeout(timer)
   }, [feedbackToast])
 
-  const inSessionStepMs =
-    Math.max(1, settings.scheduler.inSessionLimitMinutes) * 60_000
-
   const requeueIdSet = useMemo(
     () => new Set(sessionRequeue.map((r) => r.cardId)),
     [sessionRequeue],
@@ -490,16 +496,13 @@ export const ReviewView = memo(function ReviewView({
     [allRems],
   )
 
-  const buriedInScopeIds = useMemo(() => {
-    if (buriedIds.size === 0) return []
+  const inScopeActiveCards = useMemo(() => {
     if (focusedExamPlan) {
       return getExamPlanCards(
         allRems,
         allCards,
         focusedExamPlan.scopeRemIds,
       )
-        .filter((c) => buriedIds.has(c.id))
-        .map((c) => c.id)
     }
 
     let allowedRemIds: Set<string> | null = null
@@ -517,17 +520,21 @@ export const ReviewView = memo(function ReviewView({
       }
     }
 
-    return allCards
-      .filter(
-        (c) =>
-          c.deletedAt === null &&
-          !c.suspended &&
-          !disabledRemIds.has(c.remId) &&
-          (!allowedRemIds || allowedRemIds.has(c.remId)) &&
-          buriedIds.has(c.id),
-      )
+    return allCards.filter(
+      (c) =>
+        c.deletedAt === null &&
+        !c.suspended &&
+        !disabledRemIds.has(c.remId) &&
+        (!allowedRemIds || allowedRemIds.has(c.remId)),
+    )
+  }, [focusedExamPlan, allRems, allCards, scopeRemId, scopeTag, disabledRemIds])
+
+  const buriedInScopeIds = useMemo(() => {
+    if (buriedIds.size === 0) return []
+    return inScopeActiveCards
+      .filter((c) => buriedIds.has(c.id))
       .map((c) => c.id)
-  }, [buriedIds, focusedExamPlan, allRems, allCards, scopeRemId, scopeTag, disabledRemIds])
+  }, [buriedIds, inScopeActiveCards])
 
   const queue = useMemo(() => {
     const base = buildStudyQueue({
@@ -549,6 +556,7 @@ export const ReviewView = memo(function ReviewView({
       buriedCardIds: buriedIds,
       excludeCardIds: requeueIdSet,
       shuffleSeed: sessionSeed,
+      now: renderNow,
     })
     return cramMode ? base.filter((c) => !cramDoneIds.has(c.id)) : base
   }, [
@@ -571,12 +579,62 @@ export const ReviewView = memo(function ReviewView({
     buriedIds,
     requeueIdSet,
     cramDoneIds,
+    renderNow,
   ])
 
   const cardById = useMemo(
     () => new Map(allCards.map((c) => [c.id, c])),
     [allCards],
   )
+
+  const sameDayEndMs =
+    getLogicalDayStartMs(renderNow, settings.scheduler.dayStartHour) + 86_400_000
+
+  const waitingLearningEntries = useMemo(() => {
+    if (cramMode) return []
+    return collectWaitingLearningEntries({
+      sessionRequeue,
+      scopeCards: inScopeActiveCards,
+      buriedIds,
+      disabledRemIds,
+      cardById,
+      now: renderNow,
+      sameDayEndMs,
+    })
+  }, [
+    cramMode,
+    sessionRequeue,
+    inScopeActiveCards,
+    buriedIds,
+    disabledRemIds,
+    cardById,
+    renderNow,
+    sameDayEndMs,
+  ])
+
+  useEffect(() => {
+    let earliestFutureDueAt: number | null = null
+    for (const entry of sessionRequeue) {
+      if (
+        entry.dueAt > renderNow &&
+        (earliestFutureDueAt === null || entry.dueAt < earliestFutureDueAt)
+      ) {
+        earliestFutureDueAt = entry.dueAt
+      }
+    }
+    for (const entry of waitingLearningEntries) {
+      if (
+        entry.dueAt > renderNow &&
+        (earliestFutureDueAt === null || entry.dueAt < earliestFutureDueAt)
+      ) {
+        earliestFutureDueAt = entry.dueAt
+      }
+    }
+    if (earliestFutureDueAt === null) return
+    const delayMs = Math.max(0, earliestFutureDueAt - Date.now()) + 50
+    const id = window.setTimeout(() => setRenderNow(Date.now()), delayMs)
+    return () => window.clearTimeout(id)
+  }, [sessionRequeue, waitingLearningEntries, renderNow])
 
   const currentCard = useMemo(() => {
     if (pinnedCard) {
@@ -586,7 +644,8 @@ export const ReviewView = memo(function ReviewView({
     if (lockedCardId) {
       const stillInSession =
         queue.some((c) => c.id === lockedCardId) ||
-        sessionRequeue.some((r) => r.cardId === lockedCardId)
+        sessionRequeue.some((r) => r.cardId === lockedCardId) ||
+        studyWaitingIds.has(lockedCardId)
       if (stillInSession) {
         const locked = cardById.get(lockedCardId)
         if (
@@ -600,37 +659,37 @@ export const ReviewView = memo(function ReviewView({
       }
     }
 
-    const readyRequeue = sessionRequeue.find(
-      (entry) => entry.readyAfterStep <= stepCount,
-    )
-    if (readyRequeue) {
-      const found = cardById.get(readyRequeue.cardId)
-      if (
-        found &&
-        found.deletedAt === null &&
-        !found.suspended &&
-        !disabledRemIds.has(found.remId)
-      ) {
-        return found
-      }
-    }
+    const dueRequeueCard = findNextDueRequeueCard({
+      entries: sessionRequeue,
+      cardById,
+      disabledRemIds,
+      now: renderNow,
+    })
+    if (dueRequeueCard) return dueRequeueCard
 
     if (queue[0]) return queue[0]
 
-    if (sessionRequeue[0]) {
-      const fallback = cardById.get(sessionRequeue[0].cardId)
-      if (
-        fallback &&
-        fallback.deletedAt === null &&
-        !fallback.suspended &&
-        !disabledRemIds.has(fallback.remId)
-      ) {
-        return fallback
-      }
+    if (studyWaitingIds.size > 0) {
+      return findNextUnlockedWaitingCard({
+        entries: waitingLearningEntries,
+        unlockedIds: studyWaitingIds,
+        cardById,
+        disabledRemIds,
+      })
     }
 
     return null
-  }, [pinnedCard, lockedCardId, cardById, sessionRequeue, stepCount, queue, disabledRemIds])
+  }, [
+    pinnedCard,
+    lockedCardId,
+    cardById,
+    sessionRequeue,
+    studyWaitingIds,
+    waitingLearningEntries,
+    renderNow,
+    queue,
+    disabledRemIds,
+  ])
 
   const nextLockedCardId = pinnedCard ? lockedCardId : (currentCard?.id ?? null)
   if (nextLockedCardId !== lockedCardId) {
@@ -798,6 +857,7 @@ export const ReviewView = memo(function ReviewView({
     judgeAbortRef.current = null
     setPinnedCard(null)
     setLockedCardId(null)
+    setRenderNow(Date.now())
     setRevealed(false)
     setOrderedRevealCount(0)
     setMultilineRevealCount(0)
@@ -862,6 +922,7 @@ export const ReviewView = memo(function ReviewView({
             buriedCardIds: buriedIds,
             excludeCardIds: requeueIdSet,
             shuffleSeed: candidate,
+            now: Date.now(),
           })
           const nextQueue = cramMode
             ? base.filter((c) => !cramDoneIds.has(c.id))
@@ -882,6 +943,7 @@ export const ReviewView = memo(function ReviewView({
     }
     setPinnedCard(null)
     setLockedCardId(null)
+    setRenderNow(Date.now())
     setRevealed(false)
     setOrderedRevealCount(0)
     setMultilineRevealCount(0)
@@ -1066,9 +1128,6 @@ export const ReviewView = memo(function ReviewView({
 
       if (!mountedRef.current) return
 
-      const nextStep = stepCount + 1
-      setStepCount(nextStep)
-
       setHistory((prev) => [
         ...prev,
         {
@@ -1077,21 +1136,32 @@ export const ReviewView = memo(function ReviewView({
           rating,
           reviewLogId,
           prevRequeue: sessionRequeue,
+          prevStudyWaitingIds: Array.from(studyWaitingIds),
         },
       ])
 
-      const staysInSession =
-        !cramMode &&
-        !updatedCard.suspended &&
-        (rating === 1 || updatedCard.dueAt <= now + inSessionStepMs)
-
-      setSessionRequeue((prev) => {
-        const filtered = prev.filter((item) => item.cardId !== currentCard.id)
-        if (staysInSession) {
-          return [...filtered, { cardId: currentCard.id, readyAfterStep: nextStep + 3 }]
-        }
-        return filtered
+      setStudyWaitingIds((prev) => {
+        if (!prev.has(currentCard.id)) return prev
+        const next = new Set(prev)
+        next.delete(currentCard.id)
+        return next
       })
+
+      const rateDayEndMs =
+        getLogicalDayStartMs(now, settings.scheduler.dayStartHour) + 86_400_000
+      const staysInSession = shouldTrackInSession({
+        updatedCard,
+        cramMode,
+        sameDayEndMs: rateDayEndMs,
+      })
+
+      setSessionRequeue((prev) =>
+        upsertSessionRequeue(
+          prev,
+          currentCard.id,
+          staysInSession ? updatedCard.dueAt : null,
+        ),
+      )
 
       if (cramMode) {
         setCramDoneIds((prev) => new Set(prev).add(currentCard.id))
@@ -1121,9 +1191,8 @@ export const ReviewView = memo(function ReviewView({
       settings.stats.trackingEnabled,
       settings.stats.trackResponseTime,
       settings.language,
-      inSessionStepMs,
-      stepCount,
       sessionRequeue,
+      studyWaitingIds,
       cramMode,
       ratingOptions,
       advance,
@@ -1145,19 +1214,26 @@ export const ReviewView = memo(function ReviewView({
     setSessionRequeue((prev) =>
       prev.filter((item) => item.cardId !== currentCard.id),
     )
+    setStudyWaitingIds((prev) => {
+      if (!prev.has(currentCard.id)) return prev
+      const next = new Set(prev)
+      next.delete(currentCard.id)
+      return next
+    })
     setHistory((prev) => [
       ...prev,
       {
         card: currentCard,
         action: 'buried',
         prevRequeue: sessionRequeue,
+        prevStudyWaitingIds: Array.from(studyWaitingIds),
       },
     ])
     advance()
     setCardExiting(false)
     cardTransitionRef.current = false
     showToast('Card hidden until tomorrow', true)
-  }, [currentCard, sessionRequeue, advance, showToast, waitExitDelay, buryCard])
+  }, [currentCard, sessionRequeue, studyWaitingIds, advance, showToast, waitExitDelay, buryCard])
 
   const handleGoBack = useCallback(async () => {
     if (
@@ -1186,6 +1262,7 @@ export const ReviewView = memo(function ReviewView({
 
     setHistory((prev) => prev.slice(0, -1))
     setSessionRequeue(last.prevRequeue)
+    setStudyWaitingIds(new Set(last.prevStudyWaitingIds))
 
     if (last.action === 'rated') {
       if (cramMode) {
@@ -1203,6 +1280,7 @@ export const ReviewView = memo(function ReviewView({
     judgeAbortRef.current = null
     setPinnedCard(last.card)
     setLockedCardId(null)
+    setRenderNow(Date.now())
     setRevealed(false)
     setOrderedRevealCount(0)
     setMultilineRevealCount(0)
@@ -1237,6 +1315,24 @@ export const ReviewView = memo(function ReviewView({
     }
     showToast(`Restored ${count} hidden ${count === 1 ? 'card' : 'cards'}`)
   }, [buriedInScopeIds, currentCard, unburyCards, showToast])
+
+  const handleStudyWaiting = useCallback(() => {
+    if (waitingLearningEntries.length === 0) return
+    setStudyWaitingIds(new Set(waitingLearningEntries.map((e) => e.cardId)))
+    setPinnedCard(null)
+    setLockedCardId(null)
+    setRenderNow(Date.now())
+    setRevealed(false)
+    setOrderedRevealCount(0)
+    setMultilineRevealCount(0)
+    setPeekAllMasks(false)
+    setEditing(false)
+    setTypedAnswer('')
+    setSubmittedAnswer(null)
+    setJudgingAnswer(false)
+    setJudgeResult(null)
+    setCardStepKey((k) => k + 1)
+  }, [waitingLearningEntries])
 
   const handleOpenHint = useCallback(() => {
     if (!aiConfigured || !currentCard) return
@@ -1521,7 +1617,23 @@ export const ReviewView = memo(function ReviewView({
     return (rem ? stripBlockPrefix(rem.content) : '') || 'Selected Scope'
   }, [focusedExamPlan, scopeTag, allRems, scopeRemId])
 
-  const remainingTotal = queue.length + sessionRequeue.length
+  const dueRequeueCount = useMemo(
+    () =>
+      countDueRequeueCards({
+        entries: sessionRequeue,
+        cardById,
+        disabledRemIds,
+        now: renderNow,
+      }),
+    [sessionRequeue, cardById, disabledRemIds, renderNow],
+  )
+  const unlockedWaitingCount = useMemo(
+    () =>
+      waitingLearningEntries.filter((e) => studyWaitingIds.has(e.cardId))
+        .length,
+    [waitingLearningEntries, studyWaitingIds],
+  )
+  const remainingTotal = queue.length + dueRequeueCount + unlockedWaitingCount
   const reviewedCount = history.filter((h) => h.action === 'rated').length
   const forgotCount = history.filter(
     (h) => h.action === 'rated' && h.rating === 1,
@@ -1720,8 +1832,31 @@ export const ReviewView = memo(function ReviewView({
                     ` · ${buriedInScopeIds.length} hidden until tomorrow`}
                   .
                 </p>
+                {!cramMode && waitingLearningEntries.length > 0 && (
+                  <p
+                    data-testid="review-waiting-notice"
+                    className="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {waitingLearningEntries.length === 1
+                      ? `1 learning card ready in ${formatWaitingCountdown(waitingLearningEntries[0].dueAt - renderNow)}`
+                      : `${waitingLearningEntries.length} learning cards · next ready in ${formatWaitingCountdown(waitingLearningEntries[0].dueAt - renderNow)}`}
+                  </p>
+                )}
               </div>
               <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2">
+                {!cramMode && waitingLearningEntries.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="review-study-waiting-btn"
+                    className="gap-1.5 min-h-10 sm:min-h-8"
+                    onClick={handleStudyWaiting}
+                  >
+                    <Clock className="size-3.5" />
+                    <span>Study waiting ({waitingLearningEntries.length})</span>
+                  </Button>
+                )}
                 {buriedInScopeIds.length > 0 && (
                   <Button
                     type="button"
@@ -1755,6 +1890,7 @@ export const ReviewView = memo(function ReviewView({
                     setCramDoneIds(new Set())
                     unburyCards(buriedInScopeIds)
                     setSessionRequeue([])
+                    setStudyWaitingIds(new Set())
                     setSessionSeed(newId())
                     setLockedCardId(null)
                     setCramMode(true)
@@ -1862,9 +1998,12 @@ export const ReviewView = memo(function ReviewView({
                         <CalendarClock className="size-3.5" />
                       </span>
                     )}
-                    {requeueIdSet.has(currentCard.id) && (
+                    {(requeueIdSet.has(currentCard.id) ||
+                      studyWaitingIds.has(currentCard.id)) && (
                       <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300 shrink-0">
-                        Re-learning
+                        {currentCard.fsrsState === 'relearning'
+                          ? 'Re-learning'
+                          : 'Learning'}
                       </span>
                     )}
                     {settings.scheduler.leechThreshold > 0 &&
