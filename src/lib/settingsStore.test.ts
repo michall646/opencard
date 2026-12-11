@@ -43,6 +43,9 @@ describe('settings, i18n & precision scheduler', () => {
     expect(inspectCustomWeights('1,2').valid).toBe(false)
     expect(formatStepsSummary('1m, 10m', false)).toContain('disabled')
     expect(formatStepsSummary('1m, 10m', true)).toContain('1m → 10m')
+    const singleStepSummary = formatStepsSummary('10m', true)
+    expect(singleStepSummary).toContain('Forgot repeats in 10m')
+    expect(singleStepSummary).toContain('first Good graduates')
   })
 
   it('computes logical day rollover boundary across midnight', () => {

@@ -353,7 +353,7 @@ export function SchedulerSettingsTab({
             <div
               data-setting-id="advanced-scheduler"
               className={cn(
-                'p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 transition-colors',
+                'p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 transition-colors',
                 highlightedSettingId === 'advanced-scheduler' &&
                   'bg-primary/8 ring-2 ring-inset ring-primary/50',
               )}
@@ -388,21 +388,6 @@ export function SchedulerSettingsTab({
                     </option>
                   ))}
                 </SettingsSelect>
-              </label>
-
-              <label className="space-y-1">
-                <span className="block text-[11px] font-medium text-muted-foreground">
-                  In-session limit (min)
-                </span>
-                <BufferedNumberInput
-                  min={5}
-                  max={240}
-                  value={scheduler.inSessionLimitMinutes}
-                  onCommit={(v) =>
-                    update({ inSessionLimitMinutes: Math.round(v) })
-                  }
-                  className="text-xs"
-                />
               </label>
             </div>
 

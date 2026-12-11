@@ -9,6 +9,7 @@ import {
   type RatingValue,
   type SchedulerPrefs,
 } from '@/lib/fsrsEngine'
+import { isIntraDayLearningCard } from '@/lib/sessionRequeue'
 import type {
   LeechAction,
   NewReviewMix,
@@ -680,12 +681,16 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       newStudiedToday,
     })
 
-    const selectedRaw = scopedCards.filter(
-      (c) =>
+    const selectedRaw = scopedCards.filter((c) => {
+      if (isIntraDayLearningCard(c) && c.dueAt > now) {
+        return false
+      }
+      return (
         allocation.dueReviewIds.has(c.id) ||
         allocation.finalReviewIds.has(c.id) ||
-        allocation.newQuotaIds.has(c.id),
-    )
+        allocation.newQuotaIds.has(c.id)
+      )
+    })
 
     let selected: Card[]
     if (reviewOrder === 'document_order') {
@@ -847,10 +852,13 @@ export function getScopeQueueStatus(params: StudyQueueParams): ScopeQueueStatus 
       activeChildrenMap,
     )
     if (coveringExam) {
-      if (examAllowedCardIds.has(card.id)) {
-        candidates.push(card)
-      } else if (card.reps === 0 || card.dueAt <= now) {
-        deferredByExamCount += 1
+      const isWaitingIntraDay = isIntraDayLearningCard(card) && card.dueAt > now
+      if (!isWaitingIntraDay) {
+        if (examAllowedCardIds.has(card.id)) {
+          candidates.push(card)
+        } else if (card.reps === 0 || card.dueAt <= now) {
+          deferredByExamCount += 1
+        }
       }
       continue
     }

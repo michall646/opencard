@@ -115,7 +115,6 @@ export interface SchedulerSettings {
   dayStartHour: number
   leechThreshold: number
   leechAction: LeechAction
-  inSessionLimitMinutes: number
   customWeights: string
 }
 
@@ -207,7 +206,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dayStartHour: 4,
     leechThreshold: 8,
     leechAction: 'suspend',
-    inSessionLimitMinutes: 30,
     customWeights: '',
   },
   stats: {
@@ -314,9 +312,9 @@ export function formatStepsSummary(raw: string, enabled: boolean): string {
     return 'Enter valid durations like 1m, 10m (m = min, h = hours, d = days).'
   }
   if (steps.length === 1) {
-    return `Good checks once at ${steps[0]}, then graduates to multi-day FSRS. Easy skips straight to FSRS.`
+    return `Forgot repeats in ${steps[0]}; first Good graduates straight to multi-day FSRS.`
   }
-  return `Good steps ${steps.join(' → ')}, then graduates to multi-day FSRS. Easy skips straight to FSRS.`
+  return `Steps ${steps.join(' → ')}: Forgot uses ${steps[0]}, Good advances through ${steps.slice(1).join(' → ')} before graduating to multi-day FSRS.`
 }
 
 export function parseCustomWeights(raw: string): number[] | null {
