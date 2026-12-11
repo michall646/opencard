@@ -1,3 +1,5 @@
+import type { Card, Rem } from '@/types/domain'
+
 export const MEDIA_URL_PREFIX = 'media:'
 
 const MEDIA_ID_PATTERN = /^media:([a-zA-Z0-9_-]+)$/
@@ -35,6 +37,58 @@ export function extractMediaAssetIds(text: string): string[] {
     if (match[1]) ids.add(match[1])
   }
   return [...ids]
+}
+
+export function collectReferencedMediaIds(
+  rems: Rem[],
+  cards: Card[] = [],
+): Set<string> {
+  const ids = new Set<string>()
+
+  for (const rem of rems) {
+    if (rem.purgedAt != null) continue
+    for (const id of extractMediaAssetIds(rem.content ?? '')) {
+      ids.add(id)
+    }
+    if (rem.table) {
+      for (const row of rem.table.rows) {
+        if (row.label) {
+          for (const id of extractMediaAssetIds(row.label)) {
+            ids.add(id)
+          }
+        }
+        for (const col of rem.table.columns) {
+          const val = row.cells[col.id]?.value ?? ''
+          if (!val) continue
+          for (const id of extractMediaAssetIds(val)) {
+            ids.add(id)
+          }
+        }
+      }
+    }
+    const occlusionSrc = rem.occlusion?.imageSrc
+    if (occlusionSrc) {
+      const parsed = parseMediaAssetId(occlusionSrc)
+      if (parsed) ids.add(parsed)
+    }
+  }
+
+  for (const card of cards) {
+    if (card.purgedAt != null) continue
+    for (const id of extractMediaAssetIds(card.prompt ?? '')) {
+      ids.add(id)
+    }
+    for (const id of extractMediaAssetIds(card.answer ?? '')) {
+      ids.add(id)
+    }
+    const occlusionSrc = card.occlusion?.imageSrc
+    if (occlusionSrc) {
+      const parsed = parseMediaAssetId(occlusionSrc)
+      if (parsed) ids.add(parsed)
+    }
+  }
+
+  return ids
 }
 
 export function clampImageWidth(width: number | null | undefined): number | null {

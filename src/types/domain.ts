@@ -182,6 +182,7 @@ export interface Rem {
   createdAt: number
   updatedHlc: string
   deletedAt: number | null
+  purgedAt?: number | null
 }
 
 export interface RemReference {
@@ -216,6 +217,7 @@ export interface Card {
   suspended: boolean
   updatedHlc: string
   deletedAt: number | null
+  purgedAt?: number | null
 }
 
 export interface ReviewLog {

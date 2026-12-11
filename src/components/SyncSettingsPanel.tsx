@@ -89,7 +89,10 @@ export function SyncSettingsPanel({
   const [ghConfig, setGhConfig] = useState<GitHubSyncConfig>(loadGitHubConfig)
   const [testResult, setTestResult] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
-  const [localMsg, setLocalMsg] = useState<string | null>(null)
+  const [localFeedback, setLocalFeedback] = useState<{
+    kind: 'success' | 'error'
+    text: string
+  } | null>(null)
   const [linkedFile, setLinkedFile] = useState(getLinkedFileStatus)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -111,7 +114,7 @@ export function SyncSettingsPanel({
   async function handleTestGitHub() {
     setTesting(true)
     setTestResult(null)
-    setLocalMsg(null)
+    setLocalFeedback(null)
     onClearError?.()
     try {
       const info = await testGitHubConnection(ghConfig)
@@ -119,7 +122,10 @@ export function SyncSettingsPanel({
         `Connected to ${info.fullName} (${info.isPrivate ? 'Private' : 'Public'})`,
       )
     } catch (err) {
-      setLocalMsg(err instanceof Error ? err.message : 'Connection failed.')
+      setLocalFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Connection failed.',
+      })
     } finally {
       setTesting(false)
     }
@@ -127,7 +133,7 @@ export function SyncSettingsPanel({
 
   async function handleSaveAndSyncGitHub(e: React.FormEvent) {
     e.preventDefault()
-    setLocalMsg(null)
+    setLocalFeedback(null)
     onClearError?.()
     saveGitHubConfig(ghConfig)
     setSavedGhConfig(ghConfig)
@@ -138,18 +144,36 @@ export function SyncSettingsPanel({
   function handleDiscardGitHub() {
     setGhConfig(savedGhConfig)
     setTestResult(null)
-    setLocalMsg(null)
+    setLocalFeedback(null)
   }
 
   async function handleExportSnapshot() {
-    const snapshot = await exportLocalSnapshot()
-    triggerFileDownload(
-      'opencard-sync.json',
-      JSON.stringify(snapshot, null, 2),
-      'application/json;charset=utf-8',
-    )
-    onClearError?.()
-    setLocalMsg('Exported opencard-sync.json')
+    setLocalFeedback(null)
+    try {
+      const snapshot = await exportLocalSnapshot({ includeMedia: true })
+      triggerFileDownload(
+        'opencard-sync.json',
+        JSON.stringify(snapshot, null, 2),
+        'application/json;charset=utf-8',
+      )
+      onClearError?.()
+      const mediaCount = snapshot.mediaAssets?.length ?? 0
+      setLocalFeedback({
+        kind: 'success',
+        text:
+          mediaCount > 0
+            ? `Exported opencard-sync.json (${mediaCount} ${mediaCount === 1 ? 'image' : 'images'}).`
+            : 'Exported opencard-sync.json',
+      })
+    } catch (err) {
+      setLocalFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to export sync snapshot.',
+      })
+    }
   }
 
   async function handleImportMergeFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -159,11 +183,15 @@ export function SyncSettingsPanel({
       const text = await file.text()
       const res = await mergeIncomingSnapshotJson(text)
       onClearError?.()
-      setLocalMsg(
-        `Merged successfully (${res.mergedCounts.rems} rems, ${res.mergedCounts.cards} cards).`,
-      )
+      setLocalFeedback({
+        kind: 'success',
+        text: `Merged successfully (${res.mergedCounts.rems} rems, ${res.mergedCounts.cards} cards).`,
+      })
     } catch (err) {
-      setLocalMsg(err instanceof Error ? err.message : 'Failed to merge file.')
+      setLocalFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to merge file.',
+      })
     } finally {
       e.target.value = ''
     }
@@ -219,12 +247,23 @@ export function SyncSettingsPanel({
           size="sm"
           className="min-h-10 sm:min-h-8"
           onClick={async () => {
-            const ok = await linkExistingSyncFile()
-            if (ok) {
-              setLinkedFile(true)
-              setActiveSyncProviderId('local-file')
-              onClearError?.()
-              await onRunSync()
+            setLocalFeedback(null)
+            try {
+              const ok = await linkExistingSyncFile()
+              if (ok) {
+                setLinkedFile(true)
+                setActiveSyncProviderId('local-file')
+                onClearError?.()
+                await onRunSync()
+              }
+            } catch (err) {
+              setLocalFeedback({
+                kind: 'error',
+                text:
+                  err instanceof Error
+                    ? err.message
+                    : 'Failed to link sync file.',
+              })
             }
           }}
         >
@@ -236,12 +275,23 @@ export function SyncSettingsPanel({
           size="sm"
           className="min-h-10 sm:min-h-8"
           onClick={async () => {
-            const ok = await createAndLinkSyncFile()
-            if (ok) {
-              setLinkedFile(true)
-              setActiveSyncProviderId('local-file')
-              onClearError?.()
-              await onRunSync()
+            setLocalFeedback(null)
+            try {
+              const ok = await createAndLinkSyncFile()
+              if (ok) {
+                setLinkedFile(true)
+                setActiveSyncProviderId('local-file')
+                onClearError?.()
+                await onRunSync()
+              }
+            } catch (err) {
+              setLocalFeedback({
+                kind: 'error',
+                text:
+                  err instanceof Error
+                    ? err.message
+                    : 'Failed to create sync file.',
+              })
             }
           }}
         >
@@ -579,7 +629,10 @@ export function SyncSettingsPanel({
                   onClick={() => {
                     setActiveSyncProviderId(null)
                     onClearError?.()
-                    setLocalMsg('Switched to Local Only')
+                    setLocalFeedback({
+                      kind: 'success',
+                      text: 'Switched to Local Only',
+                    })
                   }}
                 >
                   Disconnect
@@ -653,15 +706,21 @@ export function SyncSettingsPanel({
         </div>
       )}
 
-      {(localMsg ||
+      {(localFeedback ||
         lastError ||
         syncStatus === 'pending' ||
         syncStatus === 'offline' ||
         syncStatus === 'unlinked') && (
         <div className="border-t pt-3 space-y-1 text-xs">
-          {(localMsg || lastError) && (
-            <p className={cn(lastError ? 'text-destructive' : 'text-success')}>
-              {lastError || localMsg}
+          {(localFeedback || lastError) && (
+            <p
+              className={cn(
+                lastError || localFeedback?.kind === 'error'
+                  ? 'text-destructive'
+                  : 'text-success',
+              )}
+            >
+              {lastError || localFeedback?.text}
             </p>
           )}
           {!lastError && syncStatus === 'unlinked' && (

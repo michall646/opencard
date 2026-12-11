@@ -114,4 +114,33 @@ describe('getTopLevelTrashedRems', () => {
     expect(trashed[0].childItemCount).toBe(3)
     expect(trashed[1].childItemCount).toBe(0)
   })
+
+  it('excludes purged rems and promotes soft-deleted children whose parent was purged', () => {
+    const rems = [
+      makeRem({
+        id: 'purged-folder',
+        type: 'folder',
+        parentId: null,
+        deletedAt: 2000,
+        purgedAt: 3000,
+      }),
+      makeRem({
+        id: 'child-doc',
+        type: 'document',
+        parentId: 'purged-folder',
+        deletedAt: 2500,
+      }),
+      makeRem({
+        id: 'purged-doc',
+        type: 'document',
+        parentId: null,
+        deletedAt: 1000,
+        purgedAt: 3000,
+      }),
+    ]
+
+    const trashed = getTopLevelTrashedRems(rems)
+    expect(trashed.map((t) => t.rem.id)).toEqual(['child-doc'])
+    expect(trashed[0].childItemCount).toBe(0)
+  })
 })

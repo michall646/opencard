@@ -17,9 +17,14 @@ import type { SyncResult, SyncStatusKind } from '@/lib/sync/types'
 import type { CssSnippetRecord, CustomThemeRecord } from '@/lib/theme/types'
 import type { Card, ExamPlan, PomodoroLog, Rem, ReviewLog } from '@/types/domain'
 
-const LAST_SYNCED_KEY = 'opencard-last-synced'
-const LAST_SYNCED_HASH_KEY = 'opencard-last-synced-hash'
+export const LAST_SYNCED_KEY = 'opencard-last-synced'
+export const LAST_SYNCED_HASH_KEY = 'opencard-last-synced-hash'
 const FOCUS_PULL_COOLDOWN_MS = 15_000
+
+export function clearStoredSyncMetadata(): void {
+  localStorage.removeItem(LAST_SYNCED_KEY)
+  localStorage.removeItem(LAST_SYNCED_HASH_KEY)
+}
 
 export interface UseAutoSyncParams {
   workspaceReady: boolean
@@ -173,6 +178,12 @@ export function useAutoSync({
       setConfigVersion((v) => v + 1)
       setSyncError(null)
       setFailedHash(null)
+      setLastSyncedAt(readStoredNumber(LAST_SYNCED_KEY))
+      setLastSyncedHash(localStorage.getItem(LAST_SYNCED_HASH_KEY))
+
+      if (nextProvider === null) {
+        clearDebounceTimer()
+      }
 
       if (nextProvider !== prevProviderRef.current) {
         if (prevProviderRef.current === 'github') {
@@ -183,7 +194,7 @@ export function useAutoSync({
         localStorage.removeItem(LAST_SYNCED_HASH_KEY)
       }
     })
-  }, [])
+  }, [clearDebounceTimer])
 
   const runSync = useCallback(
     async (options?: { manual?: boolean }): Promise<SyncResult | undefined> => {

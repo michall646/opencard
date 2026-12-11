@@ -102,4 +102,48 @@ describe('mediaRepository', () => {
     expect(mediaStore.has(a2.id)).toBe(false)
     expect(mediaStore.has(a1.id)).toBe(true)
   })
+
+  it('treats purged rem and card tombstones as unreferenced so GC reclaims their media', async () => {
+    const b1 = new Blob([new Uint8Array([4, 4, 4])], { type: 'image/png' })
+    const b2 = new Blob([new Uint8Array([5, 5, 5])], { type: 'image/png' })
+    const a1 = await saveImageFile(b1, { compress: false })
+    const a2 = await saveImageFile(b2, { compress: false })
+
+    remStore.set('r1', {
+      ...makeRem('r1', `![Purged](media:${a1.id})`, 1000),
+      purgedAt: 2000,
+    })
+    cardStore.set('c1', {
+      id: 'c1',
+      remId: 'r1',
+      cardType: 'basic',
+      direction: 'forward',
+      clozeIndex: null,
+      prompt: `Q ![CardImg](media:${a2.id})`,
+      answer: 'A',
+      fsrsState: 'new',
+      stability: 0,
+      difficulty: 0,
+      elapsedDays: 0,
+      scheduledDays: 0,
+      reps: 0,
+      lapses: 0,
+      dueAt: 0,
+      lastReviewedAt: null,
+      suspended: false,
+      updatedHlc: '1',
+      deletedAt: 1000,
+      purgedAt: 2000,
+    })
+
+    const refs = collectReferencedMediaIds(
+      [...remStore.values()],
+      [...cardStore.values()],
+    )
+    expect(refs.size).toBe(0)
+
+    const removed = await garbageCollectOrphanedMedia()
+    expect(removed).toBe(2)
+    expect(mediaStore.size).toBe(0)
+  })
 })

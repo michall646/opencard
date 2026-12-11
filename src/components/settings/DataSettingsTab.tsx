@@ -23,6 +23,10 @@ import {
 } from '@/lib/importWorkspace'
 import type { SupportedLocale } from '@/lib/settingsStore'
 import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
+import { unlinkSyncFile } from '@/lib/sync/adapters/localFileAdapter'
+import { flushPendingOutboxWrites } from '@/lib/sync/outbox'
+import { setActiveSyncProviderId } from '@/lib/sync/registry'
+import { clearStoredSyncMetadata } from '@/lib/sync/useAutoSync'
 import {
   loadActiveCssSnippets,
   loadActiveCustomThemes,
@@ -95,6 +99,11 @@ export function DataSettingsTab({
     shortcutsExpanded || highlightedSettingId === 'shortcuts'
 
   async function handleResetWorkspace() {
+    unlinkSyncFile()
+    clearGitHubDeltaState()
+    clearStoredSyncMetadata()
+    setActiveSyncProviderId(null)
+    await flushPendingOutboxWrites()
     await db.transaction(
       'rw',
       [
@@ -124,7 +133,6 @@ export function DataSettingsTab({
         ])
       },
     )
-    clearGitHubDeltaState()
     const defaultId = await ensureWorkspaceSeed({ locale: language })
     setConfirmReset(false)
     onResetComplete(defaultId)
@@ -501,7 +509,9 @@ export function DataSettingsTab({
         <div className="p-3.5 space-y-3">
           <p className="text-xs text-muted-foreground leading-relaxed">
             Clear all local IndexedDB notes, cards, media, and exam schedules on
-            this device and reset to the starter document.
+            this device, disconnect active sync, and reset to the starter
+            document. Remote files in your GitHub repository or cloud folder are
+            not deleted.
           </p>
           {!confirmReset ? (
             <Button

@@ -2,10 +2,9 @@ import { db } from '@/db/database'
 import {
   base64ToBlob,
   blobToBase64,
+  collectReferencedMediaIds,
   compressImageFile,
   computeContentHashId,
-  extractMediaAssetIds,
-  parseMediaAssetId,
 } from '@/lib/media'
 import type {
   Card,
@@ -90,59 +89,7 @@ export function revokeMediaObjectUrl(id: string): void {
   objectUrlCache.delete(id)
 }
 
-export function collectReferencedMediaIds(
-  rems: Rem[],
-  cards: Card[] = [],
-): Set<string> {
-  const ids = new Set<string>()
-
-  for (const rem of rems) {
-    for (const id of extractMediaAssetIds(rem.content ?? '')) {
-      ids.add(id)
-    }
-    if (rem.table) {
-      for (const row of rem.table.rows) {
-        if (row.label) {
-          for (const id of extractMediaAssetIds(row.label)) {
-            ids.add(id)
-          }
-        }
-        for (const col of rem.table.columns) {
-          const val = row.cells[col.id]?.value ?? ''
-          if (!val) continue
-          for (const id of extractMediaAssetIds(val)) {
-            ids.add(id)
-          }
-        }
-      }
-    }
-    const occlusionSrc = (
-      rem as Rem & { occlusion?: { imageSrc?: string } | null }
-    ).occlusion?.imageSrc
-    if (occlusionSrc) {
-      const parsed = parseMediaAssetId(occlusionSrc)
-      if (parsed) ids.add(parsed)
-    }
-  }
-
-  for (const card of cards) {
-    for (const id of extractMediaAssetIds(card.prompt ?? '')) {
-      ids.add(id)
-    }
-    for (const id of extractMediaAssetIds(card.answer ?? '')) {
-      ids.add(id)
-    }
-    const occlusionSrc = (
-      card as Card & { occlusion?: { imageSrc?: string } | null }
-    ).occlusion?.imageSrc
-    if (occlusionSrc) {
-      const parsed = parseMediaAssetId(occlusionSrc)
-      if (parsed) ids.add(parsed)
-    }
-  }
-
-  return ids
-}
+export { collectReferencedMediaIds } from '@/lib/media'
 
 export async function serializeMediaAssetsByIds(
   ids: Iterable<string>,

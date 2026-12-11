@@ -5,10 +5,27 @@ export function newId(): string {
   return crypto.randomUUID()
 }
 
+let lastHlcMs = 0
+let lastHlcCounter = 0
+const HLC_COUNTER_RADIX = 36
+const HLC_COUNTER_MAX = HLC_COUNTER_RADIX * HLC_COUNTER_RADIX
+
 export function nextHlc(): string {
-  const ts = Date.now().toString(36).padStart(9, '0')
-  const rand = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
-  return `${ts}-${rand}`
+  const now = Date.now()
+  if (now > lastHlcMs) {
+    lastHlcMs = now
+    lastHlcCounter = 0
+  } else {
+    lastHlcCounter += 1
+    if (lastHlcCounter >= HLC_COUNTER_MAX) {
+      lastHlcMs += 1
+      lastHlcCounter = 0
+    }
+  }
+  const ts = lastHlcMs.toString(36).padStart(9, '0')
+  const seq = lastHlcCounter.toString(36).padStart(2, '0')
+  const rand = Math.random().toString(36).slice(2, 4).padEnd(2, '0')
+  return `${ts}-${seq}${rand}`
 }
 
 export function todayIsoDate(date = new Date()): string {

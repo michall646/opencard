@@ -381,10 +381,9 @@ export async function syncCardsForRem(remId: string): Promise<void> {
   }
 
   const specs = rem.deletedAt === null ? parseRemToCards(rem, children) : []
-  const existingCards = await db.cards
-    .where('remId')
-    .equals(remId)
-    .toArray()
+  const existingCards = (
+    await db.cards.where('remId').equals(remId).toArray()
+  ).filter((c) => c.purgedAt == null)
 
   const existingByKey = new Map<string, Card>()
   for (const card of existingCards) {
