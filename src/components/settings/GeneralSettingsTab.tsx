@@ -1,4 +1,12 @@
-import { ArrowRight, Check, Compass, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  Check,
+  Compass,
+  Copy,
+  RotateCcw,
+  Smartphone,
+} from 'lucide-react'
 import {
   DailyCardGoalControl,
   SettingRow,
@@ -11,6 +19,9 @@ import { getOnboardingCopy } from '@/lib/onboarding/onboardingI18n'
 import type { AppSettings, SupportedLocale } from '@/lib/settingsStore'
 import type { SettingsTabId } from '@/lib/settingsSearchIndex'
 import { cn } from '@/lib/utils'
+
+const ANDROID_EDGE_TO_EDGE_FLAG =
+  'chrome://flags/#web-app-short-edges-cutout-mode'
 
 const ACCENT_COLORS: Array<{ color: string; label: string }> = [
   { color: '#10b981', label: 'Emerald' },
@@ -48,6 +59,38 @@ export function GeneralSettingsTab({
   onReplaySetup,
 }: GeneralSettingsTabProps) {
   const onboardingCopy = getOnboardingCopy(settings.language)
+  const [copiedFlag, setCopiedFlag] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone ===
+        true)
+
+  async function handleCopyFlag() {
+    try {
+      await navigator.clipboard?.writeText(ANDROID_EDGE_TO_EDGE_FLAG)
+      setCopiedFlag(true)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedFlag(false)
+        copyTimerRef.current = null
+      }, 2000)
+    } catch {
+      // Clipboard API may be unavailable or denied; fail gracefully.
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -254,6 +297,111 @@ export function GeneralSettingsTab({
             ))}
           </SettingsSelect>
         </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title="Install App (PWA)"
+        description="Use openCard offline from your home screen or desktop."
+        settingId="pwa-install"
+        highlighted={highlightedSettingId === 'pwa-install'}
+      >
+        <div
+          data-testid="pwa-install-tips"
+          className="p-3.5 space-y-3 text-xs text-muted-foreground leading-relaxed"
+        >
+          <div className="flex items-start gap-2.5">
+            <Smartphone className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+            <p>
+              {isStandalonePwa ? (
+                <>
+                  <strong className="text-foreground">Installed:</strong>{' '}
+                  openCard is running as a standalone app.
+                </>
+              ) : (
+                <>
+                  Install from your browser menu (
+                  <strong className="text-foreground">Install app</strong> /{' '}
+                  <strong className="text-foreground">Add to Home screen</strong>{' '}
+                  on Android Chrome, or{' '}
+                  <strong className="text-foreground">
+                    Share → Add to Home Screen
+                  </strong>{' '}
+                  on iOS Safari) for offline access and a dedicated app window.
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="rounded-lg border bg-muted/35 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-foreground">
+                Chrome on Android — Edge-to-Edge Tip
+              </strong>
+              <span className="rounded-full border border-border/70 bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                Experimental
+              </span>
+            </div>
+            <p>
+              Chrome on Android currently keeps installed standalone PWAs out of
+              edge-to-edge mode by default, which shows a solid bar under the
+              navigation area. For the best edge-to-edge experience:
+            </p>
+            <ol className="list-decimal pl-4 space-y-1">
+              <li>
+                Copy and open{' '}
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px] font-mono text-foreground">
+                  {ANDROID_EDGE_TO_EDGE_FLAG}
+                </code>{' '}
+                in Chrome (or search{' '}
+                <strong className="text-foreground">
+                  Web App Short Edges Cutout Mode
+                </strong>{' '}
+                in{' '}
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px] font-mono text-foreground">
+                  chrome://flags
+                </code>
+                ).
+              </li>
+              <li>
+                Set it to{' '}
+                <strong className="text-foreground">
+                  Enabled (Standalone also enabled)
+                </strong>{' '}
+                (or <strong className="text-foreground">Enabled</strong> if only
+                one option is shown).
+              </li>
+              <li>
+                Tap <strong className="text-foreground">Relaunch</strong>, then
+                reopen openCard from your home screen.
+              </li>
+            </ol>
+            <div className="flex items-center justify-between gap-2 rounded-md border bg-background/80 px-2.5 py-1.5">
+              <code className="text-[11px] font-mono text-foreground truncate select-all">
+                {ANDROID_EDGE_TO_EDGE_FLAG}
+              </code>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="copy-pwa-edge-flag-btn"
+                className="h-7 px-2 gap-1 text-[11px] shrink-0"
+                onClick={() => void handleCopyFlag()}
+              >
+                {copiedFlag ? (
+                  <>
+                    <Check className="size-3" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
       </SettingsGroup>
 
       {(onReplayTour || onReplaySetup) && (

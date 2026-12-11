@@ -1468,7 +1468,7 @@ export function App() {
         )}
         <header
           className={cn(
-            'min-h-12 border-b px-2 sm:px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 shrink-0',
+            'min-h-[calc(3rem+env(safe-area-inset-top))] border-b px-2 sm:px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 shrink-0',
             isStudyMode && 'hidden',
           )}
         >
