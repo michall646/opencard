@@ -209,6 +209,9 @@
   ::-webkit-scrollbar-corner {
     background: transparent;
   }
+  html {
+    @apply bg-background;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-ui, ui-sans-serif, system-ui, sans-serif);
