@@ -53,7 +53,6 @@ import {
   setRemDeckDisabled,
   toggleRemPinned,
   updateRemAppearance,
-  updateRemContent,
   type GeneratedCardInsertSpec,
 } from '@/db/remRepository'
 import { useLiveQuery } from '@/db/useLiveQuery'
@@ -91,6 +90,7 @@ import {
   getDeckDisabledState,
   sortRems,
 } from '@/lib/tree'
+import { useDebouncedRemTitle } from '@/lib/useDebouncedRemTitle'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type {
@@ -131,20 +131,11 @@ function DocumentTitleInput({
   remId: string
   content: string
 }) {
-  const [draft, setDraft] = useState(content)
-  const latestRef = useRef(content)
-  const lastCommittedRef = useRef(content)
-  const focusedRef = useRef(false)
-  const timerRef = useRef<number | null>(null)
+  const { draft, onFocus, onBlur, scheduleChange } = useDebouncedRemTitle({
+    remId,
+    content,
+  })
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-
-  useEffect(() => {
-    if (!focusedRef.current && content !== lastCommittedRef.current) {
-      latestRef.current = content
-      lastCommittedRef.current = content
-      setDraft(content)
-    }
-  }, [content])
 
   useEffect(() => {
     const el = textareaRef.current
@@ -165,20 +156,8 @@ function DocumentTitleInput({
       ref={textareaRef}
       rows={1}
       value={draft}
-      onFocus={() => {
-        focusedRef.current = true
-      }}
-      onBlur={() => {
-        focusedRef.current = false
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current)
-          timerRef.current = null
-        }
-        if (latestRef.current !== lastCommittedRef.current) {
-          lastCommittedRef.current = latestRef.current
-          void updateRemContent(remId, latestRef.current)
-        }
-      }}
+      onFocus={onFocus}
+      onBlur={onBlur}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault()
@@ -186,19 +165,7 @@ function DocumentTitleInput({
         }
       }}
       onChange={(e) => {
-        const next = e.target.value.replace(/\r?\n/g, ' ')
-        latestRef.current = next
-        setDraft(next)
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current)
-        }
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null
-          if (latestRef.current !== lastCommittedRef.current) {
-            lastCommittedRef.current = latestRef.current
-            void updateRemContent(remId, latestRef.current)
-          }
-        }, 160)
+        scheduleChange(e.target.value.replace(/\r?\n/g, ' '))
       }}
       placeholder="Untitled Document"
       className="flex-1 min-w-0 bg-transparent text-xl min-[360px]:text-2xl sm:text-3xl font-semibold tracking-tight leading-snug outline-none placeholder:text-muted-foreground/40 resize-none overflow-hidden py-0.5 break-words"

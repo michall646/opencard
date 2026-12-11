@@ -1,3 +1,8 @@
+import {
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from '@/lib/storageHealth'
 import { notifySyncConfigChange } from '@/lib/sync/syncEvents'
 import {
   applyDeltaToSnapshot,
@@ -61,7 +66,7 @@ export const GITHUB_COMPACT_DELTA_THRESHOLD = 30
 
 export function loadGitHubConfig(): GitHubSyncConfig {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = safeLocalStorageGet(STORAGE_KEY)
     if (!raw) {
       return {
         owner: '',
@@ -102,7 +107,10 @@ export function loadGitHubConfig(): GitHubSyncConfig {
 }
 
 export function saveGitHubConfig(config: GitHubSyncConfig): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(config))
+  safeLocalStorageSet(STORAGE_KEY, JSON.stringify(config), {
+    reportQuota: true,
+    context: 'sync',
+  })
   notifySyncConfigChange()
 }
 
@@ -157,7 +165,7 @@ function createEmptyDeltaState(repoKey: string): GitHubDeltaState {
 
 function loadGitHubDeltaState(repoKey: string): GitHubDeltaState {
   try {
-    const raw = localStorage.getItem(DELTA_STATE_KEY)
+    const raw = safeLocalStorageGet(DELTA_STATE_KEY)
     if (!raw) return createEmptyDeltaState(repoKey)
     const parsed = JSON.parse(raw) as Partial<GitHubDeltaState>
     if (parsed.repoKey !== repoKey) {
@@ -181,11 +189,14 @@ function loadGitHubDeltaState(repoKey: string): GitHubDeltaState {
 }
 
 function saveGitHubDeltaState(state: GitHubDeltaState): void {
-  localStorage.setItem(DELTA_STATE_KEY, JSON.stringify(state))
+  safeLocalStorageSet(DELTA_STATE_KEY, JSON.stringify(state), {
+    reportQuota: true,
+    context: 'sync',
+  })
 }
 
 export function clearGitHubDeltaState(): void {
-  localStorage.removeItem(DELTA_STATE_KEY)
+  safeLocalStorageRemove(DELTA_STATE_KEY)
 }
 
 function encodeUtf8Base64(text: string): string {

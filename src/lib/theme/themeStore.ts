@@ -1,3 +1,8 @@
+import {
+  formatQuotaExceededMessage,
+  isQuotaExceededError,
+  reportStorageError,
+} from '@/lib/storageHealth'
 import { enqueueOutboxChange } from '@/lib/sync/outbox'
 import type {
   CssSnippetRecord,
@@ -122,7 +127,13 @@ export function loadActiveCustomThemes(): CustomThemeRecord[] {
 export function writeCustomThemeRecordsRaw(records: CustomThemeRecord[]): void {
   const storage = getStorage()
   if (!storage) return
-  storage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(records))
+  try {
+    storage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(records))
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      reportStorageError(formatQuotaExceededMessage('storage'), 'quota')
+    }
+  }
 }
 
 export function upsertCustomTheme(
@@ -210,7 +221,13 @@ export function loadActiveCssSnippets(): CssSnippetRecord[] {
 export function writeCssSnippetRecordsRaw(records: CssSnippetRecord[]): void {
   const storage = getStorage()
   if (!storage) return
-  storage.setItem(CSS_SNIPPETS_KEY, JSON.stringify(records))
+  try {
+    storage.setItem(CSS_SNIPPETS_KEY, JSON.stringify(records))
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      reportStorageError(formatQuotaExceededMessage('storage'), 'quota')
+    }
+  }
 }
 
 export function upsertCssSnippet(snippet: CssSnippetRecord): CssSnippetRecord {

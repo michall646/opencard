@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { safeLocalStorageRemove } from '@/lib/storageHealth'
 import {
   enqueueOutboxChange,
   registerOutboxWriter,
@@ -79,3 +80,33 @@ class OpenCardDatabase extends Dexie {
 }
 
 export const db = new OpenCardDatabase()
+
+export async function ensureDatabaseOpen(): Promise<void> {
+  if (typeof db.isOpen === 'function' && db.isOpen()) {
+    return
+  }
+  if (typeof indexedDB === 'undefined') {
+    const err = new Error(
+      'IndexedDB is not available in this browser environment.',
+    )
+    err.name = 'SecurityError'
+    throw err
+  }
+  if (typeof db.open === 'function') {
+    await db.open()
+  }
+}
+
+export async function resetLocalDatabase(): Promise<void> {
+  if (typeof db.close === 'function') {
+    db.close()
+  }
+  if (typeof db.delete === 'function') {
+    await db.delete()
+  }
+  if (typeof db.open === 'function') {
+    await db.open()
+  }
+  safeLocalStorageRemove('opencard-github-delta-state-v1')
+  safeLocalStorageRemove('opencard-last-synced-hash')
+}

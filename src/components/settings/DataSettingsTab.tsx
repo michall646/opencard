@@ -1,5 +1,13 @@
-import { useRef, useState } from 'react'
-import { ChevronDown, Download, Keyboard, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ChevronDown,
+  Download,
+  HardDrive,
+  Keyboard,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { AnkiImportModal } from '@/components/AnkiImportModal'
 import {
   SettingRow,
@@ -7,6 +15,7 @@ import {
 } from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/button'
 import { db } from '@/db/database'
+import { garbageCollectOrphanedMedia } from '@/db/mediaRepository'
 import { ensureWorkspaceSeed } from '@/db/remRepository'
 import {
   exportCardsToAnkiDelimited,
@@ -22,6 +31,12 @@ import {
   type ParsedAnkiImport,
 } from '@/lib/importWorkspace'
 import type { SupportedLocale } from '@/lib/settingsStore'
+import {
+  formatBytes,
+  getStorageStatus,
+  requestPersistentStorage,
+  type StorageStatusSnapshot,
+} from '@/lib/storageHealth'
 import { clearGitHubDeltaState } from '@/lib/sync/adapters/githubAdapter'
 import {
   loadActiveCssSnippets,
@@ -80,6 +95,11 @@ export function DataSettingsTab({
   } | null>(null)
   const [ankiPreview, setAnkiPreview] = useState<ParsedAnkiImport | null>(null)
   const [ankiImportError, setAnkiImportError] = useState<string | null>(null)
+  const [storageStatus, setStorageStatus] =
+    useState<StorageStatusSnapshot | null>(null)
+  const [requestingPersistence, setRequestingPersistence] = useState(false)
+  const [cleaningMedia, setCleaningMedia] = useState(false)
+  const [persistenceHint, setPersistenceHint] = useState<string | null>(null)
   const [shortcutsExpanded, setShortcutsExpanded] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
       return window.matchMedia('(min-width: 768px)').matches
@@ -93,6 +113,62 @@ export function DataSettingsTab({
 
   const shortcutsOpen =
     shortcutsExpanded || highlightedSettingId === 'shortcuts'
+
+  const refreshStorageStatus = useCallback(async () => {
+    const next = await getStorageStatus({ includeMediaBreakdown: true })
+    setStorageStatus(next)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void getStorageStatus({ includeMediaBreakdown: true }).then((next) => {
+      if (!cancelled) {
+        setStorageStatus(next)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleRequestPersistence() {
+    setRequestingPersistence(true)
+    setPersistenceHint(null)
+    try {
+      const granted = await requestPersistentStorage()
+      await refreshStorageStatus()
+      if (granted === false) {
+        setPersistenceHint(
+          'Browser kept storage as best-effort. Keep periodic JSON backups or sync enabled.',
+        )
+      }
+    } finally {
+      setRequestingPersistence(false)
+    }
+  }
+
+  async function handleCleanupOrphanedMedia() {
+    setCleaningMedia(true)
+    try {
+      const removed = await garbageCollectOrphanedMedia()
+      await refreshStorageStatus()
+      setImportFeedback({
+        kind: 'success',
+        message:
+          removed > 0
+            ? `Removed ${removed} unused ${removed === 1 ? 'image' : 'images'} from local storage.`
+            : 'No unused images found.',
+      })
+    } catch (err) {
+      setImportFeedback({
+        kind: 'error',
+        message:
+          err instanceof Error ? err.message : 'Failed to clean up media.',
+      })
+    } finally {
+      setCleaningMedia(false)
+    }
+  }
 
   async function handleResetWorkspace() {
     await db.transaction(
@@ -126,6 +202,7 @@ export function DataSettingsTab({
     )
     clearGitHubDeltaState()
     const defaultId = await ensureWorkspaceSeed({ locale: language })
+    await refreshStorageStatus()
     setConfirmReset(false)
     onResetComplete(defaultId)
     onClose()
@@ -162,11 +239,16 @@ export function DataSettingsTab({
     }
   }
 
+  const usagePct =
+    storageStatus?.usageRatio !== null && storageStatus?.usageRatio !== undefined
+      ? Math.round(storageStatus.usageRatio * 100)
+      : null
+
   return (
     <div className="space-y-6">
       {importFeedback && (
         <div
-          role="status"
+          role={importFeedback.kind === 'error' ? 'alert' : 'status'}
           className={cn(
             'flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs',
             importFeedback.kind === 'error'
@@ -189,6 +271,155 @@ export function DataSettingsTab({
           )}
         </div>
       )}
+
+      {/* Local Storage */}
+      <SettingsGroup
+        title="Local Storage"
+        description="Browser IndexedDB usage and eviction protection on this device."
+        settingId="local-storage"
+        highlighted={highlightedSettingId === 'local-storage'}
+      >
+        <SettingRow
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              <HardDrive className="size-3.5 text-muted-foreground" />
+              <span>Storage Usage</span>
+            </span>
+          }
+          description={
+            <div className="space-y-1.5">
+              {storageStatus === null ? (
+                <span>Checking browser storage estimate...</span>
+              ) : storageStatus.usageBytes !== null &&
+                storageStatus.quotaBytes !== null ? (
+                <span>
+                  {formatBytes(storageStatus.usageBytes)} used of{' '}
+                  {formatBytes(storageStatus.quotaBytes)}
+                  {usagePct !== null ? ` (${usagePct}%)` : ''}
+                </span>
+              ) : storageStatus.usageBytes !== null ? (
+                <span>{formatBytes(storageStatus.usageBytes)} used</span>
+              ) : (
+                <span>Usage estimate unavailable in this browser.</span>
+              )}
+
+              {storageStatus?.usageRatio !== null &&
+                storageStatus?.usageRatio !== undefined && (
+                  <div className="h-1.5 w-full max-w-xs rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all',
+                        storageStatus.usageRatio >= 0.92
+                          ? 'bg-destructive'
+                          : storageStatus.usageRatio >= 0.8
+                            ? 'bg-warning'
+                            : 'bg-primary',
+                      )}
+                      style={{
+                        width: `${Math.max(2, Math.round(storageStatus.usageRatio * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+
+              {storageStatus?.mediaCount !== null &&
+                storageStatus?.mediaCount !== undefined &&
+                storageStatus.mediaCount > 0 && (
+                  <div className="text-[11px] text-muted-foreground">
+                    Includes {storageStatus.mediaCount} embedded{' '}
+                    {storageStatus.mediaCount === 1 ? 'image' : 'images'} (
+                    {formatBytes(storageStatus.mediaBytes ?? 0)})
+                  </div>
+                )}
+            </div>
+          }
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cleaningMedia}
+            className="gap-1.5 min-h-10 sm:min-h-8 w-full sm:w-auto"
+            onClick={() => void handleCleanupOrphanedMedia()}
+          >
+            <Trash2 className="size-3.5" />
+            <span>
+              {cleaningMedia ? 'Cleaning...' : 'Clean Up Unused Media'}
+            </span>
+          </Button>
+        </SettingRow>
+
+        <SettingRow
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="size-3.5 text-muted-foreground" />
+              <span>Persistent Storage</span>
+            </span>
+          }
+          badge={
+            storageStatus && (
+              <span
+                data-testid="storage-persistence-status"
+                className={cn(
+                  'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium',
+                  storageStatus.persisted === true
+                    ? 'bg-success/15 text-success'
+                    : storageStatus.persisted === false
+                      ? 'bg-warning/15 text-warning'
+                      : 'bg-muted text-muted-foreground',
+                )}
+              >
+                {storageStatus.persisted === true
+                  ? 'Protected'
+                  : storageStatus.persisted === false
+                    ? 'Best-effort'
+                    : 'Unsupported'}
+              </span>
+            )
+          }
+          description={
+            <div className="space-y-1">
+              {storageStatus === null ? (
+                <span>Checking storage persistence status...</span>
+              ) : storageStatus.persisted === true ? (
+                <span>
+                  Browser granted persistent storage to reduce automatic eviction
+                  under disk pressure.
+                </span>
+              ) : storageStatus.persisted === false ? (
+                <span>
+                  Browser may evict local data if device storage runs low.
+                  Request persistent storage or keep regular backups.
+                </span>
+              ) : (
+                <span>
+                  Persistent Storage API is unavailable in this browser; keep
+                  periodic JSON backups or enable sync.
+                </span>
+              )}
+              {persistenceHint && (
+                <div className="text-[11px] text-warning">{persistenceHint}</div>
+              )}
+            </div>
+          }
+        >
+          {storageStatus?.persisted === false &&
+          storageStatus.persistSupported ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={requestingPersistence}
+              className="min-h-10 sm:min-h-8 w-full sm:w-auto"
+              onClick={() => void handleRequestPersistence()}
+            >
+              {requestingPersistence
+                ? 'Requesting...'
+                : 'Request Persistence'}
+            </Button>
+          ) : null}
+        </SettingRow>
+      </SettingsGroup>
 
       {/* Export */}
       <SettingsGroup
@@ -346,6 +577,7 @@ export function DataSettingsTab({
           try {
             const text = await file.text()
             const res = await importJsonBackup(text, 'merge')
+            await refreshStorageStatus()
             const extras: string[] = []
             if (res.mediaAssets > 0) extras.push(`${res.mediaAssets} images`)
             if (res.customThemes > 0) extras.push(`${res.customThemes} themes`)
@@ -392,6 +624,7 @@ export function DataSettingsTab({
               lastDocId = res.docId
               totalBullets += res.bulletCount
             }
+            await refreshStorageStatus()
             setImportFeedback({
               kind: 'success',
               message:
@@ -551,6 +784,7 @@ export function DataSettingsTab({
           setAnkiImportError(null)
           try {
             const summary = await commitAnkiImport(ankiPreview, options)
+            await refreshStorageStatus()
             setAnkiPreview(null)
             const parts = [
               `Imported ${summary.notesImported} notes (${summary.cardsCreated} cards) across ${summary.documentsCreated} deck document${summary.documentsCreated === 1 ? '' : 's'}`,

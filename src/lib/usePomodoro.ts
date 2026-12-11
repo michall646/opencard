@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { recordPomodoroSession } from '@/db/pomoRepository'
+import { safeLocalStorageGet, safeLocalStorageSet } from '@/lib/storageHealth'
 import type { PomodoroLog, ReviewLog } from '@/types/domain'
 
 export type TimerPhase = 'focus' | 'short_break' | 'long_break'
@@ -29,7 +30,7 @@ const DEFAULT_CONFIG: PomodoroConfig = {
 
 function loadPrefs(): PomodoroConfig {
   try {
-    const raw = localStorage.getItem(PREFS_KEY)
+    const raw = safeLocalStorageGet(PREFS_KEY)
     if (!raw) return DEFAULT_CONFIG
     const parsed = JSON.parse(raw) as Partial<PomodoroConfig>
     return {
@@ -151,7 +152,7 @@ export function usePomodoro(params: {
   }, [])
 
   useEffect(() => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(config))
+    safeLocalStorageSet(PREFS_KEY, JSON.stringify(config))
   }, [config])
 
   const durationForPhase = useCallback(

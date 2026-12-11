@@ -4,6 +4,10 @@ import { importSerializedMediaAssets } from '@/db/mediaRepository'
 import { createRem, syncRefsForRem } from '@/db/remRepository'
 import type { ParsedOutlineLine } from '@/lib/pasteParser'
 import {
+  isQuotaExceededError,
+  toUserFriendlyStorageError,
+} from '@/lib/storageHealth'
+import {
   collectTableTags,
   getTableContentSummary,
   parseMarkdownTable,
@@ -145,123 +149,130 @@ export async function importJsonBackup(
     deletedAt: c.deletedAt === undefined ? null : c.deletedAt,
   }))
 
-  if (mode === 'replace') {
-    await db.transaction(
-      'rw',
-      [
-        db.rems,
-        db.remRefs,
-        db.cards,
-        db.reviewLogs,
-        db.examPlans,
-        db.pomoLogs,
-        db.syncOutbox,
-        db.mediaAssets,
-      ],
-      async () => {
-        await Promise.all([
-          db.rems.clear(),
-          db.remRefs.clear(),
-          db.cards.clear(),
-          db.reviewLogs.clear(),
-          db.examPlans.clear(),
-          db.pomoLogs.clear(),
-          db.syncOutbox.clear(),
-          db.mediaAssets.clear(),
-        ])
-        if (normalizedRems.length > 0) await db.rems.bulkPut(normalizedRems)
-        if (normalizedCards.length > 0) await db.cards.bulkPut(normalizedCards)
-        if (payload.reviewLogs.length > 0) {
-          await db.reviewLogs.bulkPut(payload.reviewLogs)
-        }
-        if (payload.examPlans.length > 0) {
-          await db.examPlans.bulkPut(payload.examPlans)
-        }
-        if (payload.pomoLogs.length > 0) {
-          await db.pomoLogs.bulkPut(payload.pomoLogs)
-        }
-      },
-    )
-  } else {
-    const [localRems, localCards, localReviews, localPlans, localPomos] =
-      await Promise.all([
-        db.rems.toArray(),
-        db.cards.toArray(),
-        db.reviewLogs.toArray(),
-        db.examPlans.toArray(),
-        db.pomoLogs.toArray(),
-      ])
-
-    const mergedRems = mergeHlcLists(localRems, normalizedRems)
-    const mergedCards = mergeHlcLists(localCards, normalizedCards)
-    const mergedReviews = unionById(localReviews, payload.reviewLogs)
-    const mergedPlans = unionById(localPlans, payload.examPlans)
-    const mergedPomos = unionById(localPomos, payload.pomoLogs)
-
-    await db.transaction(
-      'rw',
-      [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
-      async () => {
-        if (mergedRems.length > 0) await db.rems.bulkPut(mergedRems)
-        if (mergedCards.length > 0) await db.cards.bulkPut(mergedCards)
-        if (mergedReviews.length > 0) await db.reviewLogs.bulkPut(mergedReviews)
-        if (mergedPlans.length > 0) await db.examPlans.bulkPut(mergedPlans)
-        if (mergedPomos.length > 0) await db.pomoLogs.bulkPut(mergedPomos)
-      },
-    )
-  }
-
-  const importedMedia = await importSerializedMediaAssets(payload.mediaAssets)
-
-  if (mode === 'replace') {
-    writeCustomThemeRecordsRaw(payload.customThemes)
-    writeCssSnippetRecordsRaw(payload.cssSnippets)
-    for (const theme of payload.customThemes) {
-      enqueueOutboxChange('custom_themes', theme.id, 'upsert')
-    }
-    for (const snippet of payload.cssSnippets) {
-      enqueueOutboxChange('css_snippets', snippet.id, 'upsert')
-    }
-    notifyThemeStoreChange()
-  } else if (payload.customThemes.length > 0 || payload.cssSnippets.length > 0) {
-    if (payload.customThemes.length > 0) {
-      const mergedThemes = mergeHlcLists(
-        loadAllCustomThemeRecords(),
-        payload.customThemes,
+  try {
+    if (mode === 'replace') {
+      await db.transaction(
+        'rw',
+        [
+          db.rems,
+          db.remRefs,
+          db.cards,
+          db.reviewLogs,
+          db.examPlans,
+          db.pomoLogs,
+          db.syncOutbox,
+          db.mediaAssets,
+        ],
+        async () => {
+          await Promise.all([
+            db.rems.clear(),
+            db.remRefs.clear(),
+            db.cards.clear(),
+            db.reviewLogs.clear(),
+            db.examPlans.clear(),
+            db.pomoLogs.clear(),
+            db.syncOutbox.clear(),
+            db.mediaAssets.clear(),
+          ])
+          if (normalizedRems.length > 0) await db.rems.bulkPut(normalizedRems)
+          if (normalizedCards.length > 0) await db.cards.bulkPut(normalizedCards)
+          if (payload.reviewLogs.length > 0) {
+            await db.reviewLogs.bulkPut(payload.reviewLogs)
+          }
+          if (payload.examPlans.length > 0) {
+            await db.examPlans.bulkPut(payload.examPlans)
+          }
+          if (payload.pomoLogs.length > 0) {
+            await db.pomoLogs.bulkPut(payload.pomoLogs)
+          }
+        },
       )
-      writeCustomThemeRecordsRaw(mergedThemes)
+    } else {
+      const [localRems, localCards, localReviews, localPlans, localPomos] =
+        await Promise.all([
+          db.rems.toArray(),
+          db.cards.toArray(),
+          db.reviewLogs.toArray(),
+          db.examPlans.toArray(),
+          db.pomoLogs.toArray(),
+        ])
+
+      const mergedRems = mergeHlcLists(localRems, normalizedRems)
+      const mergedCards = mergeHlcLists(localCards, normalizedCards)
+      const mergedReviews = unionById(localReviews, payload.reviewLogs)
+      const mergedPlans = unionById(localPlans, payload.examPlans)
+      const mergedPomos = unionById(localPomos, payload.pomoLogs)
+
+      await db.transaction(
+        'rw',
+        [db.rems, db.cards, db.reviewLogs, db.examPlans, db.pomoLogs],
+        async () => {
+          if (mergedRems.length > 0) await db.rems.bulkPut(mergedRems)
+          if (mergedCards.length > 0) await db.cards.bulkPut(mergedCards)
+          if (mergedReviews.length > 0) await db.reviewLogs.bulkPut(mergedReviews)
+          if (mergedPlans.length > 0) await db.examPlans.bulkPut(mergedPlans)
+          if (mergedPomos.length > 0) await db.pomoLogs.bulkPut(mergedPomos)
+        },
+      )
+    }
+
+    const importedMedia = await importSerializedMediaAssets(payload.mediaAssets)
+
+    if (mode === 'replace') {
+      writeCustomThemeRecordsRaw(payload.customThemes)
+      writeCssSnippetRecordsRaw(payload.cssSnippets)
       for (const theme of payload.customThemes) {
         enqueueOutboxChange('custom_themes', theme.id, 'upsert')
       }
-    }
-    if (payload.cssSnippets.length > 0) {
-      const mergedSnippets = mergeHlcLists(
-        loadAllCssSnippetRecords(),
-        payload.cssSnippets,
-      )
-      writeCssSnippetRecordsRaw(mergedSnippets)
       for (const snippet of payload.cssSnippets) {
         enqueueOutboxChange('css_snippets', snippet.id, 'upsert')
       }
+      notifyThemeStoreChange()
+    } else if (payload.customThemes.length > 0 || payload.cssSnippets.length > 0) {
+      if (payload.customThemes.length > 0) {
+        const mergedThemes = mergeHlcLists(
+          loadAllCustomThemeRecords(),
+          payload.customThemes,
+        )
+        writeCustomThemeRecordsRaw(mergedThemes)
+        for (const theme of payload.customThemes) {
+          enqueueOutboxChange('custom_themes', theme.id, 'upsert')
+        }
+      }
+      if (payload.cssSnippets.length > 0) {
+        const mergedSnippets = mergeHlcLists(
+          loadAllCssSnippetRecords(),
+          payload.cssSnippets,
+        )
+        writeCssSnippetRecordsRaw(mergedSnippets)
+        for (const snippet of payload.cssSnippets) {
+          enqueueOutboxChange('css_snippets', snippet.id, 'upsert')
+        }
+      }
+      notifyThemeStoreChange()
     }
-    notifyThemeStoreChange()
-  }
 
-  for (const rem of normalizedRems) {
-    if (rem.deletedAt === null && rem.type === 'bullet') {
-      await syncRefsForRem(rem.id)
+    for (const rem of normalizedRems) {
+      if (rem.deletedAt === null && rem.type === 'bullet') {
+        await syncRefsForRem(rem.id)
+      }
     }
-  }
 
-  return {
-    rems: normalizedRems.length,
-    cards: normalizedCards.length,
-    reviewLogs: payload.reviewLogs.length,
-    examPlans: payload.examPlans.length,
-    pomoLogs: payload.pomoLogs.length,
-    mediaAssets: importedMedia,
-    customThemes: payload.customThemes.length,
-    cssSnippets: payload.cssSnippets.length,
+    return {
+      rems: normalizedRems.length,
+      cards: normalizedCards.length,
+      reviewLogs: payload.reviewLogs.length,
+      examPlans: payload.examPlans.length,
+      pomoLogs: payload.pomoLogs.length,
+      mediaAssets: importedMedia,
+      customThemes: payload.customThemes.length,
+      cssSnippets: payload.cssSnippets.length,
+    }
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw toUserFriendlyStorageError(err, 'import')
+    }
+    throw err
   }
 }
 
@@ -448,71 +459,78 @@ export async function importMarkdownFile(
   parentId: string | null = null,
 ): Promise<{ docId: string; title: string; bulletCount: number }> {
   const parsed = parseMarkdownToDocument(filename, rawMarkdown)
-  const doc = await createRem({
-    parentId,
-    type: 'document',
-    content: parsed.title,
-  })
-
-  if (parsed.lines.length === 0) {
-    await createRem({
-      parentId: doc.id,
-      type: 'bullet',
-      content: '',
-    })
-    return { docId: doc.id, title: parsed.title, bulletCount: 0 }
-  }
-
-  const now = Date.now()
-  const hlc = nextHlc()
-  const toAdd: Rem[] = []
-  const lastKeyByParent = new Map<string, string>()
-  const parentStack: string[] = []
-
-  for (const line of parsed.lines) {
-    const depth = Math.max(0, Math.min(line.depth, parentStack.length))
-    const targetParentId = depth === 0 ? doc.id : parentStack[depth - 1] ?? doc.id
-    const prevKey = lastKeyByParent.get(targetParentId) ?? null
-    const orderKey = computeKeyBetween(prevKey, null)
-    lastKeyByParent.set(targetParentId, orderKey)
-
-    const id = newId()
-    toAdd.push({
-      id,
-      parentId: targetParentId,
-      orderKey,
-      type: 'bullet',
-      content: line.content,
-      portalTargetId: null,
-      isPinned: false,
-      collapsed: false,
-      tags: [
-        ...new Set([
-          ...extractTags(line.content),
-          ...collectTableTags(line.table),
-        ]),
-      ],
-      ...(line.table ? { table: line.table } : {}),
-      createdAt: now,
-      updatedHlc: hlc,
-      deletedAt: null,
+  try {
+    const doc = await createRem({
+      parentId,
+      type: 'document',
+      content: parsed.title,
     })
 
-    parentStack[depth] = id
-    parentStack.length = depth + 1
-  }
+    if (parsed.lines.length === 0) {
+      await createRem({
+        parentId: doc.id,
+        type: 'bullet',
+        content: '',
+      })
+      return { docId: doc.id, title: parsed.title, bulletCount: 0 }
+    }
 
-  await db.rems.bulkAdd(toAdd)
+    const now = Date.now()
+    const hlc = nextHlc()
+    const toAdd: Rem[] = []
+    const lastKeyByParent = new Map<string, string>()
+    const parentStack: string[] = []
 
-  for (const rem of toAdd) {
-    await syncCardsForRem(rem.id)
-    await syncRefsForRem(rem.id)
-  }
+    for (const line of parsed.lines) {
+      const depth = Math.max(0, Math.min(line.depth, parentStack.length))
+      const targetParentId = depth === 0 ? doc.id : parentStack[depth - 1] ?? doc.id
+      const prevKey = lastKeyByParent.get(targetParentId) ?? null
+      const orderKey = computeKeyBetween(prevKey, null)
+      lastKeyByParent.set(targetParentId, orderKey)
 
-  return {
-    docId: doc.id,
-    title: parsed.title,
-    bulletCount: toAdd.length,
+      const id = newId()
+      toAdd.push({
+        id,
+        parentId: targetParentId,
+        orderKey,
+        type: 'bullet',
+        content: line.content,
+        portalTargetId: null,
+        isPinned: false,
+        collapsed: false,
+        tags: [
+          ...new Set([
+            ...extractTags(line.content),
+            ...collectTableTags(line.table),
+          ]),
+        ],
+        ...(line.table ? { table: line.table } : {}),
+        createdAt: now,
+        updatedHlc: hlc,
+        deletedAt: null,
+      })
+
+      parentStack[depth] = id
+      parentStack.length = depth + 1
+    }
+
+    await db.rems.bulkAdd(toAdd)
+
+    for (const rem of toAdd) {
+      await syncCardsForRem(rem.id)
+      await syncRefsForRem(rem.id)
+    }
+
+    return {
+      docId: doc.id,
+      title: parsed.title,
+      bulletCount: toAdd.length,
+    }
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw toUserFriendlyStorageError(err, 'import')
+    }
+    throw err
   }
 }
 

@@ -35,7 +35,6 @@ import {
   setRemDeckDisabled,
   toggleRemPinned,
   updateRemAppearance,
-  updateRemContent,
 } from '@/db/remRepository'
 import { getUpcomingExamsForRem } from '@/lib/docContext'
 import { useBuriedCardIds } from '@/lib/buriedCards'
@@ -59,6 +58,7 @@ import {
   getDeckDisabledState,
   getDisabledDeckRemIds,
 } from '@/lib/tree'
+import { useDebouncedRemTitle } from '@/lib/useDebouncedRemTitle'
 import { useFloatingPosition } from '@/lib/useFloatingPosition'
 import { cn } from '@/lib/utils'
 import type { Card, ExamPlan, Rem, ReviewLog } from '@/types/domain'
@@ -84,51 +84,18 @@ function FolderTitleInput({
   remId: string
   content: string
 }) {
-  const [draft, setDraft] = useState(content)
-  const latestRef = useRef(content)
-  const lastCommittedRef = useRef(content)
-  const focusedRef = useRef(false)
-  const timerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (!focusedRef.current && content !== lastCommittedRef.current) {
-      latestRef.current = content
-      lastCommittedRef.current = content
-      setDraft(content)
-    }
-  }, [content])
+  const { draft, onFocus, onBlur, scheduleChange } = useDebouncedRemTitle({
+    remId,
+    content,
+  })
 
   return (
     <input
       value={draft}
-      onFocus={() => {
-        focusedRef.current = true
-      }}
-      onBlur={() => {
-        focusedRef.current = false
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current)
-          timerRef.current = null
-        }
-        if (latestRef.current !== lastCommittedRef.current) {
-          lastCommittedRef.current = latestRef.current
-          void updateRemContent(remId, latestRef.current)
-        }
-      }}
+      onFocus={onFocus}
+      onBlur={onBlur}
       onChange={(e) => {
-        const next = e.target.value
-        latestRef.current = next
-        setDraft(next)
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current)
-        }
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null
-          if (latestRef.current !== lastCommittedRef.current) {
-            lastCommittedRef.current = latestRef.current
-            void updateRemContent(remId, latestRef.current)
-          }
-        }, 160)
+        scheduleChange(e.target.value)
       }}
       placeholder="Untitled Folder"
       className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40"

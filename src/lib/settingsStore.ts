@@ -1,3 +1,7 @@
+import {
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+} from '@/lib/storageHealth'
 import { isValidCssColor } from '@/lib/theme/colorUtils'
 import { legacyEditorFontToFontId } from '@/lib/theme/fonts'
 import {
@@ -495,7 +499,7 @@ export function applyOutlinerIndentCssVars(
 
 export function loadAppSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY)
+    const raw = safeLocalStorageGet(SETTINGS_KEY)
     if (!raw) return DEFAULT_SETTINGS
     const parsed = JSON.parse(raw) as Partial<AppSettings> & {
       _version?: unknown
@@ -574,9 +578,10 @@ export function loadAppSettings(): AppSettings {
 }
 
 export function saveAppSettings(settings: AppSettings): void {
-  localStorage.setItem(
+  safeLocalStorageSet(
     SETTINGS_KEY,
     JSON.stringify({ ...settings, _version: SETTINGS_SCHEMA_VERSION }),
+    { context: 'storage' },
   )
 }
 
