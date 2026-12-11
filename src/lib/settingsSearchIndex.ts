@@ -347,6 +347,13 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
 
   // Data & More
   {
+    id: 'local-storage',
+    tab: 'data',
+    title: 'Local Storage & Persistence',
+    description: 'View browser storage usage, quota, and persistent storage protection status.',
+    keywords: ['storage', 'quota', 'persistent', 'indexeddb', 'disk', 'usage', 'images', 'space', 'eviction'],
+  },
+  {
     id: 'export',
     tab: 'data',
     title: 'Export Workspace (JSON, Markdown, Anki)',

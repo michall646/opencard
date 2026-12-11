@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { DocumentEditor } from '@/components/DocumentEditor'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ExamView } from '@/components/ExamView'
 import {
   FlashcardsHome,
@@ -40,12 +41,17 @@ import { PomodoroWidget } from '@/components/PomodoroWidget'
 import { ReviewView } from '@/components/ReviewView'
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
 import { Sidebar } from '@/components/Sidebar'
+import { StartupErrorScreen } from '@/components/StartupErrorScreen'
 import { SyncStatusPopover } from '@/components/SyncStatusPopover'
 import { TeachBackModal } from '@/components/TeachBackModal'
 import { TrashModal } from '@/components/TrashModal'
 import { Button } from '@/components/ui/button'
 import { buildStudyQueue } from '@/db/cardRepository'
-import { db } from '@/db/database'
+import {
+  db,
+  ensureDatabaseOpen,
+  resetLocalDatabase,
+} from '@/db/database'
 import {
   createRem,
   ensureWorkspaceSeed,
@@ -75,6 +81,19 @@ import {
   type ReviewOrder,
 } from '@/lib/settingsStore'
 import { getTopLevelTrashedRems } from '@/lib/sidebarTree'
+import {
+  classifyIndexedDbError,
+  formatQuotaExceededMessage,
+  isQuotaExceededError,
+  reportStorageError,
+  requestPersistentStorage,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+  subscribeStorageErrors,
+  type StartupErrorInfo,
+  type StorageErrorEvent,
+} from '@/lib/storageHealth'
 import { useAutoSync } from '@/lib/sync/useAutoSync'
 import { BUILTIN_THEMES } from '@/lib/theme/presets'
 import {
@@ -240,15 +259,21 @@ export function App() {
     tab: SettingsTab
   }>({ open: false, tab: 'general' })
   const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [startupError, setStartupError] = useState<StartupErrorInfo | null>(null)
+  const [retryingBootstrap, setRetryingBootstrap] = useState(false)
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
+  const [storageErrorBanner, setStorageErrorBanner] =
+    useState<StorageErrorEvent | null>(null)
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null)
   const [replaySetupOpen, setReplaySetupOpen] = useState(false)
   const [mobileChecklistOpen, setMobileChecklistOpen] = useState(false)
   const initialLanguageRef = useRef(settings.language)
+  const workspaceReadyRef = useRef(workspaceReady)
   const [activeRemId, setActiveRemId] = useState<string | null>(() => {
     const initial =
       typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : null
     if (initial?.kind === 'rem') return initial.remId
-    return localStorage.getItem(ACTIVE_REM_KEY)
+    return safeLocalStorageGet(ACTIVE_REM_KEY)
   })
   const [view, setView] = useState<ActiveView>(() => {
     const initial =
@@ -264,33 +289,56 @@ export function App() {
   const suppressNextHashWriteRef = useRef(false)
   const studySessionIdRef = useRef(0)
 
+  useEffect(() => {
+    workspaceReadyRef.current = workspaceReady
+  }, [workspaceReady])
+
+  const handleLiveQueryError = useCallback((err: unknown) => {
+    if (!workspaceReadyRef.current) {
+      setStartupError((prev) => prev ?? classifyIndexedDbError(err))
+    }
+  }, [])
+
   const [allRems, remsLoaded] = useLiveQueryWithStatus<Rem[]>(
     () => db.rems.toArray(),
+    [bootstrapAttempt],
     [],
-    [],
+    { onError: handleLiveQueryError },
   )
   const [allCards, cardsLoaded] = useLiveQueryWithStatus<Card[]>(
     () => db.cards.toArray(),
+    [bootstrapAttempt],
     [],
-    [],
+    { onError: handleLiveQueryError },
   )
   const [examPlans, examPlansLoaded] = useLiveQueryWithStatus<ExamPlan[]>(
     () => db.examPlans.toArray(),
+    [bootstrapAttempt],
     [],
-    [],
+    { onError: handleLiveQueryError },
   )
   const [reviewLogs, reviewLogsLoaded] = useLiveQueryWithStatus<ReviewLog[]>(
     () => db.reviewLogs.toArray(),
+    [bootstrapAttempt],
     [],
-    [],
+    { onError: handleLiveQueryError },
   )
   const [pomoLogs, pomoLogsLoaded] = useLiveQueryWithStatus<PomodoroLog[]>(
     () => db.pomoLogs.toArray(),
+    [bootstrapAttempt],
     [],
+    { onError: handleLiveQueryError },
+  )
+  const exams = useLiveQuery<Exam[]>(
+    () => db.exams.toArray(),
+    [bootstrapAttempt],
     [],
   )
-  const exams = useLiveQuery<Exam[]>(() => db.exams.toArray(), [], [])
-  const pendingOutboxCount = useLiveQuery<number>(() => db.syncOutbox.count(), [], 0)
+  const pendingOutboxCount = useLiveQuery<number>(
+    () => db.syncOutbox.count(),
+    [bootstrapAttempt],
+    0,
+  )
 
   const syncStats = useMemo(
     () => ({
@@ -476,39 +524,86 @@ export function App() {
     [runSync],
   )
 
+  const handleRetryBootstrap = useCallback(() => {
+    setBootstrapAttempt((n) => n + 1)
+  }, [])
+
+  const handleResetLocalDatabase = useCallback(async () => {
+    try {
+      await resetLocalDatabase()
+      setBootstrapAttempt((n) => n + 1)
+    } catch (err) {
+      setStartupError(classifyIndexedDbError(err))
+    }
+  }, [])
+
+  useEffect(() => {
+    const unsubscribe = subscribeStorageErrors((event) => {
+      setStorageErrorBanner(event)
+    })
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isQuotaExceededError(event.reason)) {
+        event.preventDefault()
+        reportStorageError(formatQuotaExceededMessage('storage'), 'quota')
+      }
+    }
+    window.addEventListener('unhandledrejection', handleUnhandledRejection)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection)
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     async function bootstrapWorkspace() {
-      const [activeRemCount, reviewLogCount] = await Promise.all([
-        db.rems.filter((r) => r.deletedAt === null).count(),
-        db.reviewLogs.count(),
-      ])
-      if (cancelled) return
+      setRetryingBootstrap(true)
+      try {
+        await ensureDatabaseOpen()
+        const [activeRemCount, reviewLogCount] = await Promise.all([
+          db.rems.filter((r) => r.deletedAt === null).count(),
+          db.reviewLogs.count(),
+        ])
+        if (cancelled) return
 
-      const initialOnboarding = resolveInitialOnboardingState({
-        activeRemCount,
-        reviewLogCount,
-      })
+        const initialOnboarding = resolveInitialOnboardingState({
+          activeRemCount,
+          reviewLogCount,
+        })
 
-      if (initialOnboarding.phase === 'setup' && activeRemCount === 0) {
+        if (initialOnboarding.phase === 'setup' && activeRemCount === 0) {
+          setStartupError(null)
+          setOnboarding(initialOnboarding)
+          setWorkspaceReady(true)
+          void requestPersistentStorage()
+          return
+        }
+
+        const defaultId = await ensureWorkspaceSeed({
+          locale: initialLanguageRef.current,
+        })
+        if (cancelled) return
+        setStartupError(null)
+        setActiveRemId((current) => current ?? defaultId)
         setOnboarding(initialOnboarding)
         setWorkspaceReady(true)
-        return
+        void requestPersistentStorage()
+      } catch (err) {
+        if (cancelled) return
+        console.error('Failed to initialize workspace:', err)
+        setWorkspaceReady(false)
+        setStartupError(classifyIndexedDbError(err))
+      } finally {
+        if (!cancelled) {
+          setRetryingBootstrap(false)
+        }
       }
-
-      const defaultId = await ensureWorkspaceSeed({
-        locale: initialLanguageRef.current,
-      })
-      if (cancelled) return
-      setActiveRemId((current) => current ?? defaultId)
-      setOnboarding(initialOnboarding)
-      setWorkspaceReady(true)
     }
     void bootstrapWorkspace()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [bootstrapAttempt])
 
   useEffect(() => {
     if (onboarding) {
@@ -574,11 +669,12 @@ export function App() {
 
   const handleSelectRem = useCallback((id: string) => {
     setActiveRemId(id)
-    localStorage.setItem(ACTIVE_REM_KEY, id)
+    safeLocalStorageSet(ACTIVE_REM_KEY, id)
     setView({ kind: 'editor' })
   }, [])
 
   async function handleCompleteOnboardingSetup(result: OnboardingWizardResult) {
+    void requestPersistentStorage()
     if (result.path === 'replay') {
       setReplaySetupOpen(false)
       if (result.addStarterDoc) {
@@ -700,6 +796,7 @@ export function App() {
   }
 
   async function handleSkipOnboardingSetup() {
+    void requestPersistentStorage()
     if (replaySetupOpen) {
       setReplaySetupOpen(false)
       return
@@ -821,7 +918,7 @@ export function App() {
       suppressNextHashWriteRef.current = true
       if (parsed.kind === 'rem') {
         setActiveRemId(parsed.remId)
-        localStorage.setItem(ACTIVE_REM_KEY, parsed.remId)
+        safeLocalStorageSet(ACTIVE_REM_KEY, parsed.remId)
         setView({ kind: 'editor' })
       } else if (parsed.kind === 'flashcards') {
         setView({ kind: 'flashcards', tab: parsed.tab })
@@ -895,7 +992,7 @@ export function App() {
         handleSelectRem(nextDoc.id)
       } else {
         setActiveRemId(null)
-        localStorage.removeItem(ACTIVE_REM_KEY)
+        safeLocalStorageRemove(ACTIVE_REM_KEY)
       }
     },
     [handleSelectRem],
@@ -1231,6 +1328,17 @@ export function App() {
           ? activeEditorRem?.content || 'openCard'
           : 'openCard'
 
+  if (startupError) {
+    return (
+      <StartupErrorScreen
+        error={startupError}
+        retrying={retryingBootstrap}
+        onRetry={handleRetryBootstrap}
+        onResetDatabase={handleResetLocalDatabase}
+      />
+    )
+  }
+
   return (
     <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
@@ -1308,6 +1416,41 @@ export function App() {
                 className="rounded border border-warning/40 px-2 py-0.5 font-medium hover:bg-warning/20 cursor-pointer"
               >
                 Exit Safe Mode
+              </button>
+            </div>
+          </div>
+        )}
+        {storageErrorBanner && (
+          <div
+            role="alert"
+            data-testid="storage-error-banner"
+            className="bg-destructive/12 border-b border-destructive/30 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 text-destructive"
+          >
+            <span className="font-medium leading-relaxed">
+              {storageErrorBanner.message}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSettingsState({ open: true, tab: 'data' })}
+                className="underline underline-offset-2 font-medium cursor-pointer"
+              >
+                Storage &amp; Backups
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrashOpen(true)}
+                className="underline underline-offset-2 font-medium cursor-pointer"
+              >
+                Open Trash
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss storage error"
+                onClick={() => setStorageErrorBanner(null)}
+                className="rounded p-1 hover:bg-destructive/15 cursor-pointer"
+              >
+                <X className="size-3.5" />
               </button>
             </div>
           </div>
@@ -1445,60 +1588,84 @@ export function App() {
           )}
 
         {view.kind === 'study' ? (
-          <ReviewView
-            key={view.sessionId}
-            allRems={allRems}
-            allCards={allCards}
-            reviewLogs={reviewLogs}
-            activeExamPlans={activeExamPlans}
-            settings={settings}
-            scopeRemId={view.scopeRemId}
-            scopeTag={view.scopeTag ?? null}
-            focusedExamPlan={view.examPlan ?? null}
-            initialCram={view.initialCram ?? false}
-            initialOrder={view.initialOrder}
-            onOpenRem={handleSelectRem}
-            pomodoro={reviewPomodoroProp}
-            onExit={handleReviewExit}
-          />
+          <ErrorBoundary
+            variant="panel"
+            panelName="Review Session"
+            resetKey={`study-${view.sessionId}`}
+            exitLabel="Back to Notes"
+            onExitPanel={handleReviewExit}
+          >
+            <ReviewView
+              key={view.sessionId}
+              allRems={allRems}
+              allCards={allCards}
+              reviewLogs={reviewLogs}
+              activeExamPlans={activeExamPlans}
+              settings={settings}
+              scopeRemId={view.scopeRemId}
+              scopeTag={view.scopeTag ?? null}
+              focusedExamPlan={view.examPlan ?? null}
+              initialCram={view.initialCram ?? false}
+              initialOrder={view.initialOrder}
+              onOpenRem={handleSelectRem}
+              pomodoro={reviewPomodoroProp}
+              onExit={handleReviewExit}
+            />
+          </ErrorBoundary>
         ) : view.kind === 'flashcards' ? (
-          <FlashcardsHome
-            allRems={allRems}
-            allCards={allCards}
-            reviewLogs={reviewLogs}
-            pomoLogs={pomoLogs}
-            exams={exams}
-            examPlans={examPlans}
-            activeExamPlans={activeExamPlans}
-            settings={settings}
-            activeTab={view.tab}
-            onTabChange={handleFlashcardsTabChange}
-            onStartStudy={handleFlashcardsStartStudy}
-            onStudyExamPlan={handleFlashcardsStudyExamPlan}
-            onOpenQuizForScope={handleOpenQuizForScope}
-            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
-            onOpenRem={handleSelectRem}
-            onOpenSchedulerSettings={handleOpenSchedulerSettings}
-            onOpenStatsSettings={handleOpenStatsSettings}
-          />
+          <ErrorBoundary
+            variant="panel"
+            panelName="Flashcards"
+            resetKey={`flashcards-${view.tab}`}
+            exitLabel="Back to Notes"
+            onExitPanel={handleExitToEditor}
+          >
+            <FlashcardsHome
+              allRems={allRems}
+              allCards={allCards}
+              reviewLogs={reviewLogs}
+              pomoLogs={pomoLogs}
+              exams={exams}
+              examPlans={examPlans}
+              activeExamPlans={activeExamPlans}
+              settings={settings}
+              activeTab={view.tab}
+              onTabChange={handleFlashcardsTabChange}
+              onStartStudy={handleFlashcardsStartStudy}
+              onStudyExamPlan={handleFlashcardsStudyExamPlan}
+              onOpenQuizForScope={handleOpenQuizForScope}
+              onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
+              onOpenRem={handleSelectRem}
+              onOpenSchedulerSettings={handleOpenSchedulerSettings}
+              onOpenStatsSettings={handleOpenStatsSettings}
+            />
+          </ErrorBoundary>
         ) : view.kind === 'exam' ? (
-          <ExamView
-            key={`exam-${(view.scopeRemIds ?? []).join(',')}`}
-            allRems={allRems}
-            allCards={allCards}
-            examPlans={examPlans}
-            trackingEnabled={
-              settings.stats.trackingEnabled &&
-              settings.stats.trackPomodoroAndExams
-            }
-            appLanguage={settings.language}
-            activeTab={view.tab}
-            onTabChange={handleExamTabChange}
-            initialQuizScopeIds={view.scopeRemIds}
-            onStudyExamPlan={handleStudyExamPlan}
-            onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
-            onExit={handleExitToEditor}
-          />
+          <ErrorBoundary
+            variant="panel"
+            panelName="Exam Mode"
+            resetKey={`exam-${view.tab}-${(view.scopeRemIds ?? []).join(',')}`}
+            exitLabel="Back to Notes"
+            onExitPanel={handleExitToEditor}
+          >
+            <ExamView
+              key={`exam-${(view.scopeRemIds ?? []).join(',')}`}
+              allRems={allRems}
+              allCards={allCards}
+              examPlans={examPlans}
+              trackingEnabled={
+                settings.stats.trackingEnabled &&
+                settings.stats.trackPomodoroAndExams
+              }
+              appLanguage={settings.language}
+              activeTab={view.tab}
+              onTabChange={handleExamTabChange}
+              initialQuizScopeIds={view.scopeRemIds}
+              onStudyExamPlan={handleStudyExamPlan}
+              onStartTeachBack={aiConfigured ? handleOpenTeachBack : undefined}
+              onExit={handleExitToEditor}
+            />
+          </ErrorBoundary>
         ) : activeEditorRem?.type === 'folder' ? (
           <FolderView
             folder={activeEditorRem}
@@ -1560,36 +1727,45 @@ export function App() {
         onReplaySetup={handleReplaySetupStable}
       />
 
-      {settingsState.open && (
-        <SettingsModal
-          open={settingsState.open}
-          initialTab={settingsState.tab}
-          onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
-          settings={settings}
-          onUpdateSettings={setSettings}
-          allRems={allRems}
-          allCards={allCards}
-          examPlans={examPlans}
-          reviewLogs={reviewLogs}
-          pomoLogs={pomoLogs}
-          syncing={syncing}
-          syncStatus={syncStatus}
-          hasPendingChanges={hasPendingChanges}
-          lastSyncedAt={lastSyncedAt}
-          syncError={syncError}
-          onClearSyncError={clearSyncError}
-          onRunSync={handleRunSync}
-          onResetComplete={(newDocId) => handleSelectRem(newDocId)}
-          onSelectRem={(id) => handleSelectRem(id)}
-          customThemes={activeCustomThemes}
-          cssSnippets={activeCssSnippets}
-          systemPrefersDark={systemPrefersDark}
-          urlSafeMode={urlSafeMode}
-          onExitUrlSafeMode={handleExitUrlSafeMode}
-          onReplayTour={() => void handleReplayTour()}
-          onReplaySetup={handleReplaySetup}
-        />
-      )}
+      <ErrorBoundary
+        variant="panel"
+        panelName="Settings"
+        modal
+        resetKey={`settings-${settingsState.tab}-${settingsState.open}`}
+        exitLabel="Close Settings"
+        onExitPanel={() => setSettingsState((s) => ({ ...s, open: false }))}
+      >
+        {settingsState.open && (
+          <SettingsModal
+            open={settingsState.open}
+            initialTab={settingsState.tab}
+            onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
+            settings={settings}
+            onUpdateSettings={setSettings}
+            allRems={allRems}
+            allCards={allCards}
+            examPlans={examPlans}
+            reviewLogs={reviewLogs}
+            pomoLogs={pomoLogs}
+            syncing={syncing}
+            syncStatus={syncStatus}
+            hasPendingChanges={hasPendingChanges}
+            lastSyncedAt={lastSyncedAt}
+            syncError={syncError}
+            onClearSyncError={clearSyncError}
+            onRunSync={handleRunSync}
+            onResetComplete={(newDocId) => handleSelectRem(newDocId)}
+            onSelectRem={(id) => handleSelectRem(id)}
+            customThemes={activeCustomThemes}
+            cssSnippets={activeCssSnippets}
+            systemPrefersDark={systemPrefersDark}
+            urlSafeMode={urlSafeMode}
+            onExitUrlSafeMode={handleExitUrlSafeMode}
+            onReplayTour={() => void handleReplayTour()}
+            onReplaySetup={handleReplaySetup}
+          />
+        )}
+      </ErrorBoundary>
 
       {trashOpen && (
         <TrashModal

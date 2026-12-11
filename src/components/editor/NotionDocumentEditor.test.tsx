@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/db/remRepository', () => ({
   syncDocumentTreeFromEditor: vi.fn().mockResolvedValue(undefined),
 }))
+
+vi.mock('@/db/mediaRepository', () => ({
+  saveImageFile: vi.fn(),
+}))
+
+import { saveImageFile } from '@/db/mediaRepository'
+import { syncDocumentTreeFromEditor } from '@/db/remRepository'
+import { resetUnsavedChangesRegistryForTests } from '@/lib/unsavedChangesRegistry'
 
 import { Editor } from '@tiptap/core'
 import { FloatingBubbleMenu } from '@/components/editor/FloatingBubbleMenu'
@@ -1377,4 +1385,210 @@ describe('NotionDocumentEditor React integration', () => {
     container.remove()
   })
 })
+
+describe('NotionDocumentEditor unload flush and quota handling', () => {
+  afterEach(() => {
+    resetUnsavedChangesRegistryForTests()
+    vi.useRealTimers()
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    })
+    vi.mocked(syncDocumentTreeFromEditor).mockReset()
+    vi.mocked(syncDocumentTreeFromEditor).mockResolvedValue(undefined)
+    vi.mocked(saveImageFile).mockReset()
+  })
+
+  it('flushes pending debounced edits on pagehide and visibilitychange and maintains beforeunload guard until saved', async () => {
+    vi.useFakeTimers()
+    const syncMock = vi.mocked(syncDocumentTreeFromEditor)
+    let resolveFirstSave!: () => void
+    syncMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstSave = resolve
+        }),
+    )
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Initial paragraph' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const initialCleanEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(initialCleanEv)
+    expect(initialCleanEv.defaultPrevented).toBe(false)
+
+    const pm = container.querySelector('.ProseMirror') as HTMLElement
+    const firstP = container.querySelector('.ProseMirror p')!
+    const range = document.createRange()
+    range.selectNodeContents(firstP)
+    range.collapse(false)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+
+    // Edit triggers debounced write (160ms) -> pending, not saved yet
+    await act(async () => {
+      pm.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    })
+
+    expect(syncMock).not.toHaveBeenCalled()
+    const pendingEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(pendingEv)
+    expect(pendingEv.defaultPrevented).toBe(true)
+
+    // pagehide flushes immediately without waiting 160ms
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(syncMock).toHaveBeenCalledTimes(1)
+
+    // In-flight write keeps beforeunload active
+    const inFlightEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(inFlightEv)
+    expect(inFlightEv.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      resolveFirstSave()
+      await Promise.resolve()
+    })
+
+    const settledEv = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(settledEv)
+    expect(settledEv.defaultPrevented).toBe(false)
+
+    // Second edit flushed immediately via visibilitychange -> hidden
+    const blocks = container.querySelectorAll('.ProseMirror p')
+    const secondP = blocks[blocks.length - 1]!
+    const range2 = document.createRange()
+    range2.selectNodeContents(secondP)
+    range2.collapse(false)
+    sel.removeAllRanges()
+    sel.addRange(range2)
+
+    await act(async () => {
+      pm.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    })
+    expect(syncMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      Object.defineProperty(document, 'visibilityState', {
+        value: 'hidden',
+        configurable: true,
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await Promise.resolve()
+    })
+    expect(syncMock).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('displays dismissible storage alert when image insert hits QuotaExceededError', async () => {
+    vi.mocked(saveImageFile).mockRejectedValueOnce(
+      new DOMException('Quota exceeded', 'QuotaExceededError'),
+    )
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc1', parentId: null, type: 'document', content: 'Doc' }),
+      makeRem({ id: 'b1', orderKey: 'a0', content: 'Notes' }),
+    ]
+
+    await act(async () => {
+      root.render(
+        <NotionDocumentEditor
+          rootRemId="doc1"
+          allRems={rems}
+          cardsByRem={new Map()}
+          onZoomRem={vi.fn()}
+          onOpenReference={vi.fn()}
+          onOpenCardConfig={vi.fn()}
+          onOpenPortalPicker={vi.fn()}
+        />,
+      )
+    })
+
+    const fileInput = container.querySelector(
+      'input[type="file"][accept="image/*"]',
+    ) as HTMLInputElement | null
+    expect(fileInput).not.toBeNull()
+
+    const imageFile = new File(['image-bytes'], 'diagram.png', {
+      type: 'image/png',
+    })
+    Object.defineProperty(fileInput!, 'files', {
+      value: [imageFile],
+      configurable: true,
+    })
+
+    await act(async () => {
+      fileInput!.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const alertEl = container.querySelector(
+      '[data-testid="editor-storage-error"]',
+    )
+    expect(alertEl).not.toBeNull()
+    expect(alertEl?.getAttribute('role')).toBe('alert')
+    expect(alertEl?.textContent).toContain(
+      'Could not save image because browser storage is full',
+    )
+
+    const dismissBtn = alertEl?.querySelector(
+      'button[aria-label="Dismiss error"]',
+    ) as HTMLButtonElement | null
+    await act(async () => {
+      dismissBtn?.click()
+    })
+    expect(
+      container.querySelector('[data-testid="editor-storage-error"]'),
+    ).toBeNull()
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+})
+
 

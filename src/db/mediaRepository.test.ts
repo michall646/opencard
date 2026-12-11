@@ -102,4 +102,26 @@ describe('mediaRepository', () => {
     expect(mediaStore.has(a2.id)).toBe(false)
     expect(mediaStore.has(a1.id)).toBe(true)
   })
+
+  it('wraps QuotaExceededError from db.mediaAssets.put into a user-friendly image quota error', async () => {
+    const { db } = await import('@/db/database')
+    const putSpy = vi
+      .spyOn(db.mediaAssets, 'put')
+      .mockRejectedValueOnce(
+        new DOMException('Quota exceeded', 'QuotaExceededError'),
+      )
+    try {
+      const blob = new Blob(['quota-failure-bytes'], { type: 'image/png' })
+      await expect(
+        saveImageFile(blob, { compress: false }),
+      ).rejects.toMatchObject({
+        name: 'QuotaExceededError',
+        message: expect.stringContaining(
+          'Could not save image because browser storage is full',
+        ),
+      })
+    } finally {
+      putSpy.mockRestore()
+    }
+  })
 })

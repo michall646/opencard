@@ -132,6 +132,42 @@ describe('parseJsonBackup', () => {
     const savedRems = remsPut.mock.calls[0][0] as Rem[]
     expect(savedRems[0].deckDisabled).toBe(true)
   })
+
+  it('throws a user-friendly QuotaExceededError when JSON backup import hits storage quota', async () => {
+    remsPut.mockClear()
+    remsPut.mockRejectedValueOnce(
+      new DOMException('Quota exceeded', 'QuotaExceededError'),
+    )
+
+    const payload = JSON.stringify({
+      app: 'openCard',
+      version: 1,
+      rems: [
+        {
+          id: 'doc-quota',
+          parentId: null,
+          orderKey: 'a0',
+          type: 'document',
+          content: 'Quota Test',
+          portalTargetId: null,
+          isPinned: false,
+          collapsed: false,
+          tags: [],
+          createdAt: 1,
+          updatedHlc: '0',
+          deletedAt: null,
+        },
+      ],
+      cards: [],
+    })
+
+    await expect(importJsonBackup(payload, 'replace')).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+      message: expect.stringContaining(
+        'Import stopped because browser storage is full',
+      ),
+    })
+  })
 })
 
 describe('parseMarkdownToDocument', () => {

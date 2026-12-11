@@ -1,7 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { FileText, Hash } from 'lucide-react'
+import { FileText, Hash, X } from 'lucide-react'
 import { FloatingPortal } from '@/components/FloatingPortal'
 import { BlockActionsMenu } from '@/components/editor/BlockActionsMenu'
 import { EditorHostProvider } from '@/components/editor/EditorHostContext'
@@ -43,6 +51,11 @@ import { makeMediaUrl } from '@/lib/media'
 import { parseOutlinePaste } from '@/lib/pasteParser'
 import type { BulletDotsMode, InsertToolbarMode } from '@/lib/settingsStore'
 import {
+  formatQuotaExceededMessage,
+  isQuotaExceededError,
+  reportStorageError,
+} from '@/lib/storageHealth'
+import {
   createDefaultTable,
   parseDelimitedTable,
   parseMarkdownTable,
@@ -59,6 +72,10 @@ import {
   serializeBlockNode,
 } from '@/lib/tiptapCodec'
 import { newId, todayIsoDate } from '@/lib/tree'
+import {
+  registerLocalWriteSource,
+  setLocalWritePending,
+} from '@/lib/unsavedChangesRegistry'
 import { cn } from '@/lib/utils'
 import type { Card, HighlightColor, Rem } from '@/types/domain'
 
@@ -190,7 +207,21 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
   const syncTimerRef = useRef<number | null>(null)
   const rootRemIdRef = useRef(rootRemId)
   const pendingFlushRef = useRef<(() => Promise<void>) | null>(null)
+  const inFlightSyncCountRef = useRef(0)
+  const writeSourceId = `editor:${useId()}`
 
+  const flushPendingSync = useCallback(async () => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current)
+      syncTimerRef.current = null
+    }
+    const flush = pendingFlushRef.current
+    if (flush) {
+      await flush()
+    }
+  }, [])
+
+  const [editorError, setEditorError] = useState<string | null>(null)
   const [popup, setPopup] = useState<ActivePopupState | null>(null)
   const [popupIndex, setPopupIndex] = useState(0)
   const [dismissedSlashPos, setDismissedSlashPos] = useState<number | null>(null)
@@ -370,22 +401,39 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
           syncTimerRef.current = null
           pendingFlushRef.current = null
           lastSyncedOutSigRef.current = sig
-          await syncDocumentTreeFromEditor(currentRoot, flat)
+          inFlightSyncCountRef.current += 1
+          setLocalWritePending(writeSourceId, true)
+          try {
+            await syncDocumentTreeFromEditor(currentRoot, flat)
+          } catch (err) {
+            if (isQuotaExceededError(err)) {
+              const msg = formatQuotaExceededMessage('storage')
+              setEditorError(msg)
+              reportStorageError(msg, 'quota')
+            } else {
+              console.error('Failed to save document edits:', err)
+            }
+          } finally {
+            inFlightSyncCountRef.current = Math.max(
+              0,
+              inFlightSyncCountRef.current - 1,
+            )
+            setLocalWritePending(
+              writeSourceId,
+              syncTimerRef.current !== null ||
+                pendingFlushRef.current !== null ||
+                inFlightSyncCountRef.current > 0,
+            )
+          }
         }
         pendingFlushRef.current = runSync
+        setLocalWritePending(writeSourceId, true)
         syncTimerRef.current = window.setTimeout(() => {
           void runSync()
         }, 160)
       },
       onBlur: () => {
-        if (syncTimerRef.current !== null) {
-          window.clearTimeout(syncTimerRef.current)
-          syncTimerRef.current = null
-        }
-        const flush = pendingFlushRef.current
-        if (flush) {
-          void flush()
-        }
+        void flushPendingSync()
       },
     },
     [rootRemId],
@@ -401,12 +449,30 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
       const imageFiles = files.filter((f) => f.type.startsWith('image/'))
       if (imageFiles.length === 0) return
 
-      const savedAssets = await Promise.all(
-        imageFiles.map(async (file) => ({
-          asset: await saveImageFile(file),
-          alt: file.name ? file.name.replace(/\.[^.]+$/, '') : '',
-        })),
-      )
+      setEditorError(null)
+      let savedAssets: Array<{
+        asset: Awaited<ReturnType<typeof saveImageFile>>
+        alt: string
+      }>
+      try {
+        savedAssets = await Promise.all(
+          imageFiles.map(async (file) => ({
+            asset: await saveImageFile(file),
+            alt: file.name ? file.name.replace(/\.[^.]+$/, '') : '',
+          })),
+        )
+      } catch (err) {
+        const msg = isQuotaExceededError(err)
+          ? formatQuotaExceededMessage('image')
+          : err instanceof Error
+            ? err.message
+            : 'Failed to insert image.'
+        setEditorError(msg)
+        if (isQuotaExceededError(err)) {
+          reportStorageError(msg, 'quota')
+        }
+        return
+      }
 
       for (let i = 0; i < savedAssets.length; i++) {
         const { asset, alt } = savedAssets[i]
@@ -483,18 +549,40 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
   }, [insertImageFiles])
 
   useEffect(() => {
-    rootRemIdRef.current = rootRemId
-    return () => {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current)
-        syncTimerRef.current = null
-      }
-      const flush = pendingFlushRef.current
-      if (flush) {
-        void flush()
+    const unregister = registerLocalWriteSource(writeSourceId, () => {
+      void flushPendingSync()
+    })
+    const handlePageHide = () => {
+      void flushPendingSync()
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingSync()
       }
     }
-  }, [rootRemId])
+
+    window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      unregister()
+      if (
+        syncTimerRef.current === null &&
+        pendingFlushRef.current === null &&
+        inFlightSyncCountRef.current === 0
+      ) {
+        setLocalWritePending(writeSourceId, false)
+      }
+    }
+  }, [writeSourceId, flushPendingSync])
+
+  useEffect(() => {
+    rootRemIdRef.current = rootRemId
+    return () => {
+      void flushPendingSync()
+    }
+  }, [rootRemId, flushPendingSync])
 
   // Sync external Dexie changes (e.g. CardConfigPopover, embed added, remote sync)
   useEffect(() => {
@@ -719,17 +807,6 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
     if (!popup || popup.kind !== 'slash') return []
     return filterSlashCommands(popup.query, { aiConfigured }).slice(0, 10)
   }, [popup, aiConfigured])
-
-  const flushPendingSync = useCallback(async () => {
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current)
-      syncTimerRef.current = null
-    }
-    const flush = pendingFlushRef.current
-    if (flush) {
-      await flush()
-    }
-  }, [])
 
   const executeWikiPick = useCallback(
     (title: string) => {
@@ -1229,6 +1306,23 @@ export const NotionDocumentEditor = memo(function NotionDocumentEditor({
       className="notion-tiptap relative"
       data-bullet-dots={bulletDots}
     >
+      {editorError && (
+        <div
+          role="alert"
+          data-testid="editor-storage-error"
+          className="mb-3 flex items-start justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <span className="leading-relaxed">{editorError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setEditorError(null)}
+            className="rounded p-0.5 hover:bg-destructive/15 shrink-0 cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
       <EditorHostProvider blockValue={blockHostApi} dataValue={dataHostApi}>
         <EditorContent editor={editor} />
       </EditorHostProvider>

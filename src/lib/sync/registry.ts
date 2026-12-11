@@ -1,3 +1,8 @@
+import {
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+} from '@/lib/storageHealth'
 import { createGitHubSyncAdapter } from '@/lib/sync/adapters/githubAdapter'
 import { createLocalFileSyncAdapter } from '@/lib/sync/adapters/localFileAdapter'
 import { notifySyncConfigChange } from '@/lib/sync/syncEvents'
@@ -17,16 +22,16 @@ export function getSyncAdapterById(id: string | null): SyncAdapter | null {
 }
 
 export function getActiveSyncProviderId(): SyncProviderId | null {
-  const val = localStorage.getItem(ACTIVE_PROVIDER_KEY)
+  const val = safeLocalStorageGet(ACTIVE_PROVIDER_KEY)
   if (val === 'github' || val === 'local-file') return val
   return null
 }
 
 export function setActiveSyncProviderId(id: SyncProviderId | null): void {
   if (id) {
-    localStorage.setItem(ACTIVE_PROVIDER_KEY, id)
+    safeLocalStorageSet(ACTIVE_PROVIDER_KEY, id)
   } else {
-    localStorage.removeItem(ACTIVE_PROVIDER_KEY)
+    safeLocalStorageRemove(ACTIVE_PROVIDER_KEY)
   }
   notifySyncConfigChange()
 }
