@@ -4,6 +4,10 @@ Open-source, local-first bullet outliner, FSRS v5 spaced repetition engine, 3-ph
 
 No central database, no forced accounts, and zero configuration needed to start.
 
+## Live App
+
+Try openCard directly on GitHub Pages: **[https://michall646.github.io/opencard/](https://michall646.github.io/opencard/)** — zero setup required, stored offline in your browser's IndexedDB, and installable as a PWA.
+
 ## Quick Start (Zero Config)
 
 ```bash

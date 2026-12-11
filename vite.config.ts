@@ -1,8 +1,34 @@
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type ProxyOptions } from 'vite'
+import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+function normalizeBasePath(raw?: string): string {
+  const trimmed = (raw ?? '').trim().replace(/^\/+|\/+$/g, '')
+  return trimmed ? `/${trimmed}/` : '/'
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const base = normalizeBasePath(process.env.VITE_BASE_PATH)
+const siteUrl = (process.env.VITE_SITE_URL ?? '').trim().replace(/\/+$/, '')
+
+const rewriteStaticHtmlMeta: Plugin = {
+  name: 'rewrite-static-html-meta',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html: string): string {
+      if (!siteUrl) return html
+      const target = `content="${siteUrl}/pwa-512x512.png"`
+      return html
+        .replaceAll(`content="${base}pwa-512x512.png"`, target)
+        .replaceAll('content="/pwa-512x512.png"', target)
+    },
+  },
+}
 
 const opencodeProxy: Record<string, ProxyOptions> = {
   '/api/opencode': {
@@ -19,25 +45,32 @@ const opencodeProxy: Record<string, ProxyOptions> = {
 }
 
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
+    rewriteStaticHtmlMeta,
     VitePWA({
+      base,
+      scope: base,
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,wasm}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist:
+          base === '/'
+            ? [/^\/api\//]
+            : [/^\/api\//, new RegExp(`^${escapeRegExp(base)}api/`)],
       },
       manifest: {
-        id: '/',
+        id: base,
         name: 'openCard',
         short_name: 'openCard',
         description:
           'Open-source local-first bullet outliner, FSRS spaced repetition, exam & Pomodoro PWA',
-        start_url: '/',
-        scope: '/',
+        start_url: base,
+        scope: base,
         theme_color: '#18181b',
         background_color: '#18181b',
         display: 'standalone',
