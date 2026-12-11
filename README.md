@@ -23,6 +23,17 @@ docker compose up -d --build
 
 Then open `http://localhost:8080` (can also be installed as a desktop/mobile PWA).
 
+## Install as a PWA (Mobile & Desktop)
+
+- **Android (Chrome / Edge):** Open the browser menu and tap **Install app** (or **Add to Home screen**) to run openCard offline in its own app window.
+- **iOS / iPadOS (Safari):** Tap **Share → Add to Home Screen**.
+- **Desktop (Chrome / Edge):** Click the install icon in the address bar.
+
+> **Android Chrome edge-to-edge tip:** Chrome on Android currently keeps installed standalone PWAs out of edge-to-edge mode by default, which shows a solid bar beneath the navigation area. For the best edge-to-edge experience on Android Chrome:
+> 1. Open `chrome://flags/#web-app-short-edges-cutout-mode` (or search **Web App Short Edges Cutout Mode** in `chrome://flags`).
+> 2. Set it to **Enabled (Standalone also enabled)** (or **Enabled** if only one option is shown).
+> 3. Tap **Relaunch**, then reopen openCard from your home screen.
+
 ## BYOS Multi-Device Sync (Bring Your Own Storage)
 
 Click **Local / Synced** in the top bar to connect your own storage with zero backend setup:

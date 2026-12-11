@@ -118,7 +118,7 @@ const NAV_GROUPS: NavGroup[] = [
 ]
 
 const TAB_DESCRIPTIONS: Record<SettingsTabId, string> = {
-  general: 'Profile, interface language, and onboarding guides.',
+  general: 'Profile, language, PWA install tips, and onboarding guides.',
   appearance: 'Color mode, themes, token customization, and CSS snippets.',
   editor: 'Fonts, typography scale, density, and outliner controls.',
   scheduler: 'FSRS retention targets, daily limits, queue order, and steps.',

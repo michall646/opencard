@@ -392,6 +392,76 @@ describe('SettingsModal', () => {
       root.unmount()
     })
   })
+
+  it('searches for edge-to-edge tip, opens General, and copies Android Chrome flag URL', async () => {
+    const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard',
+    )
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const { root } = renderModal({ initialTab: 'appearance' })
+    try {
+      const searchInput = container.querySelector(
+        'input[aria-label="Search settings"]',
+      ) as HTMLInputElement
+      expect(searchInput).not.toBeNull()
+
+      act(() => {
+        setNativeInputValue(searchInput, 'edge-to-edge')
+      })
+
+      const resultBtn = container.querySelector(
+        '[data-search-result="pwa-install"]',
+      ) as HTMLButtonElement
+      expect(resultBtn).not.toBeNull()
+
+      act(() => {
+        resultBtn.click()
+      })
+
+      const dialog = container.querySelector('[role="dialog"]') as HTMLElement
+      expect(dialog.querySelector('h2')?.textContent).toBe('General')
+
+      const pwaTips = container.querySelector(
+        '[data-testid="pwa-install-tips"]',
+      ) as HTMLElement
+      expect(pwaTips).not.toBeNull()
+      expect(pwaTips.textContent).toContain(
+        'chrome://flags/#web-app-short-edges-cutout-mode',
+      )
+      expect(pwaTips.textContent).toContain('Web App Short Edges Cutout Mode')
+      expect(pwaTips.textContent).toContain('Enabled (Standalone also enabled)')
+
+      const copyBtn = container.querySelector(
+        '[data-testid="copy-pwa-edge-flag-btn"]',
+      ) as HTMLButtonElement
+      expect(copyBtn).not.toBeNull()
+
+      await act(async () => {
+        copyBtn.click()
+        await Promise.resolve()
+      })
+
+      expect(writeText).toHaveBeenCalledWith(
+        'chrome://flags/#web-app-short-edges-cutout-mode',
+      )
+      expect(copyBtn.textContent).toContain('Copied')
+    } finally {
+      act(() => {
+        root.unmount()
+      })
+      if (originalClipboardDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboardDescriptor)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard
+      }
+    }
+  })
 })
 
 describe('EditorSettingsTab', () => {

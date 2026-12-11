@@ -78,6 +78,27 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
     keywords: ['locale', 'translation', 'english', 'polish', 'german', 'spanish', 'french', 'i18n'],
   },
   {
+    id: 'pwa-install',
+    tab: 'general',
+    title: 'Install App (PWA) & Android Edge-to-Edge Tip',
+    description:
+      'Install openCard to your home screen and enable Chrome Android edge-to-edge display.',
+    keywords: [
+      'pwa',
+      'install',
+      'app',
+      'android',
+      'chrome',
+      'flags',
+      'edge to edge',
+      'edge-to-edge',
+      'home screen',
+      'standalone',
+      'navigation bar',
+      'experimental',
+    ],
+  },
+  {
     id: 'onboarding-replay',
     tab: 'general',
     title: 'Replay Tour & Setup Wizard',

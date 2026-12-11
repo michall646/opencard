@@ -38,6 +38,7 @@ import {
   type OnboardingWizardResult,
 } from '@/components/onboarding/OnboardingWizard'
 import { PomodoroWidget } from '@/components/PomodoroWidget'
+import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
 import { ReviewView } from '@/components/ReviewView'
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal'
 import { Sidebar } from '@/components/Sidebar'
@@ -73,6 +74,7 @@ import {
   type ChecklistEvaluation,
   type OnboardingState,
 } from '@/lib/onboarding/onboardingStore'
+import { usePwaUpdate } from '@/lib/pwaUpdate'
 import {
   applyOutlinerIndentCssVars,
   loadAppSettings,
@@ -206,6 +208,7 @@ type ActiveView =
 
 export function App() {
   const aiConfigured = useIsAiConfigured()
+  const pwaUpdate = usePwaUpdate()
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
   const { buriedIds } = useBuriedCardIds(settings.scheduler.dayStartHour)
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
@@ -1330,17 +1333,25 @@ export function App() {
 
   if (startupError) {
     return (
-      <StartupErrorScreen
-        error={startupError}
-        retrying={retryingBootstrap}
-        onRetry={handleRetryBootstrap}
-        onResetDatabase={handleResetLocalDatabase}
-      />
+      <>
+        <StartupErrorScreen
+          error={startupError}
+          retrying={retryingBootstrap}
+          onRetry={handleRetryBootstrap}
+          onResetDatabase={handleResetLocalDatabase}
+        />
+        <PwaUpdatePrompt
+          visible={pwaUpdate.needRefresh}
+          updating={pwaUpdate.updating}
+          onReload={() => void pwaUpdate.applyUpdate()}
+          onDismiss={pwaUpdate.dismissUpdate}
+        />
+      </>
     )
   }
 
   return (
-    <div className="h-dvh w-full bg-background text-foreground flex overflow-hidden">
+    <div className="fixed inset-0 bg-background text-foreground flex overflow-hidden">
       {/* Desktop sidebar */}
       {isDesktop && !isStudyMode && (
         <DesktopSidebarContainer open={sidebarOpen}>
@@ -1394,7 +1405,7 @@ export function App() {
       </MobileSidebarView>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {urlSafeMode && (
           <div className="bg-warning/15 border-b border-warning/30 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span className="font-medium">
@@ -1457,7 +1468,7 @@ export function App() {
         )}
         <header
           className={cn(
-            'min-h-12 border-b px-2 sm:px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 shrink-0',
+            'min-h-[calc(3rem+env(safe-area-inset-top))] border-b px-2 sm:px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 shrink-0',
             isStudyMode && 'hidden',
           )}
         >
@@ -1831,7 +1842,7 @@ export function App() {
             language={settings.language}
             evaluation={checklistEvaluation}
             collapsed={onboarding.checklistCollapsed}
-            hasToastAbove={Boolean(undoDeleteToast)}
+            hasToastAbove={Boolean(undoDeleteToast || pwaUpdate.needRefresh)}
             onToggleCollapsed={() =>
               setOnboarding((prev) =>
                 prev
@@ -1891,6 +1902,14 @@ export function App() {
         syncedNoteCount={syncStats.notes}
         onComplete={handleCompleteOnboardingSetup}
         onSkip={handleSkipOnboardingSetup}
+      />
+
+      <PwaUpdatePrompt
+        visible={pwaUpdate.needRefresh}
+        updating={pwaUpdate.updating}
+        hasToastBelow={Boolean(undoDeleteToast)}
+        onReload={() => void pwaUpdate.applyUpdate()}
+        onDismiss={pwaUpdate.dismissUpdate}
       />
     </div>
   )
