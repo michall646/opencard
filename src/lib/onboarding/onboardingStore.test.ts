@@ -202,6 +202,7 @@ describe('onboardingStore', () => {
       expect(extractCardDelimiter(copy.starterDoc.bullets.forwardCard)?.operator).toBe('::')
       expect(parseClozeCards(copy.starterDoc.bullets.clozeCard).length).toBe(1)
       expect(extractCardDelimiter(copy.starterDoc.bullets.bidiCard)?.operator).toBe('<>')
+      expect(extractCardDelimiter(copy.starterDoc.bullets.tryYourOwn)).toBeNull()
     }
   })
 })

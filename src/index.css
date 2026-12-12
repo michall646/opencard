@@ -582,11 +582,9 @@
 @keyframes study-view-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -597,7 +595,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -608,12 +606,12 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .study-view-enter {
-  animation: study-view-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: study-view-in 170ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .study-view-exit {
@@ -625,7 +623,7 @@
 }
 
 .study-card-enter {
-  animation: study-card-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: study-card-in 170ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .study-card-exit {
@@ -637,7 +635,7 @@
 }
 
 .study-reveal-enter {
-  animation: study-reveal-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: study-reveal-in 150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes study-cloze-pop {
@@ -647,12 +645,12 @@
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: none;
   }
 }
 
 .study-cloze-reveal {
-  animation: study-cloze-pop 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: study-cloze-pop 170ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 /* Bottom editor insert toolbar motion */

@@ -683,4 +683,192 @@ describe('ReviewView UX fixes', () => {
       root.unmount()
     })
   })
+
+  it('pins the exiting card during the exit animation even when allCards updates mid-transition', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockReturnValue({
+        matches: false,
+        media: '(prefers-reduced-motion: reduce)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    )
+
+    const rems: Rem[] = [
+      makeRem({ id: 'doc-1', type: 'document', content: 'Deck' }),
+      makeRem({ id: 'b-1', parentId: 'doc-1', orderKey: 'a0', content: 'Q1 :: A1' }),
+      makeRem({ id: 'b-2', parentId: 'doc-1', orderKey: 'a1', content: 'Q2 :: A2' }),
+    ]
+    let cards: Card[] = [
+      makeBasicCard('c-1', 'b-1', 'Question One', 'Answer One', {
+        ...createInitialCardSchedule(0),
+        dueAt: 0,
+      }),
+      makeBasicCard('c-2', 'b-2', 'Question Two', 'Answer Two', {
+        ...createInitialCardSchedule(0),
+        dueAt: 0,
+      }),
+    ]
+
+    const root = createRoot(container)
+    const renderView = () => {
+      root.render(
+        <ReviewView
+          allRems={rems}
+          allCards={cards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={{
+            ...DEFAULT_SETTINGS,
+            scheduler: { ...DEFAULT_SETTINGS.scheduler, reviewOrder: 'document_order' },
+          }}
+          scopeRemId="doc-1"
+          onExit={vi.fn()}
+        />,
+      )
+    }
+
+    const recordSpy = vi
+      .spyOn(cardRepository, 'recordCardReview')
+      .mockImplementation(async (card, rating, _elapsedMs, examConstraint, prefs) => {
+        const now = Date.now()
+        const { updatedFields } = scheduleCardReview(
+          card,
+          rating,
+          now,
+          examConstraint,
+          prefs,
+        )
+        const updatedCard: Card = { ...card, ...updatedFields }
+        cards = cards.map((c) => (c.id === card.id ? updatedCard : c))
+        // Simulate Dexie liveQuery re-rendering parent immediately before the 110ms exit delay finishes
+        renderView()
+        return {
+          updatedCard,
+          reviewLogId: `log-${card.id}`,
+          becameLeech: false,
+        }
+      })
+
+    act(() => {
+      renderView()
+    })
+
+    // Initial mount (cardStepKey === 0) must not nest .study-card-enter inside .study-view-enter
+    expect(container.textContent).toContain('Question One')
+    expect(container.querySelector('.study-card-enter')).toBeNull()
+
+    const showBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Show Answer'),
+    )
+    act(() => {
+      showBtn!.click()
+    })
+
+    const easyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Easy'),
+    )
+    act(() => {
+      easyBtn!.click()
+    })
+
+    // Flush recordCardReview microtask (liveQuery updates cards) while 110ms exit timer is still pending
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Exiting card stays pinned with study-card-exit; Question Two must NOT mount prematurely with study-card-exit
+    expect(container.textContent).toContain('Question One')
+    expect(container.textContent).not.toContain('Question Two')
+    expect(container.querySelector('.study-card-exit')).not.toBeNull()
+
+    // Complete the 110ms exit delay
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(110)
+    })
+
+    expect(container.textContent).toContain('Question Two')
+    expect(container.querySelector('.study-card-exit')).toBeNull()
+    expect(container.querySelector('.study-card-enter')).not.toBeNull()
+
+    recordSpy.mockRestore()
+    act(() => {
+      root.unmount()
+    })
+  })
+
+  it('recovers cleanly from a failed recordCardReview without leaving the card stuck exiting', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rems: Rem[] = [
+      makeRem({ id: 'doc-1', type: 'document', content: 'Deck' }),
+      makeRem({ id: 'b-1', parentId: 'doc-1', orderKey: 'a0', content: 'Q1 :: A1' }),
+    ]
+    const cards: Card[] = [
+      makeBasicCard('c-1', 'b-1', 'Resilient Question', 'Resilient Answer', {
+        ...createInitialCardSchedule(0),
+        dueAt: 0,
+      }),
+    ]
+
+    const recordSpy = vi
+      .spyOn(cardRepository, 'recordCardReview')
+      .mockRejectedValueOnce(new Error('IndexedDB write failed'))
+      .mockResolvedValueOnce({
+        updatedCard: { ...cards[0], reps: 1, fsrsState: 'review', dueAt: Date.now() + 86_400_000 },
+        reviewLogId: 'log-ok',
+        becameLeech: false,
+      })
+
+    const root = createRoot(container)
+    act(() => {
+      root.render(
+        <ReviewView
+          allRems={rems}
+          allCards={cards}
+          reviewLogs={[]}
+          activeExamPlans={[]}
+          settings={DEFAULT_SETTINGS}
+          scopeRemId="doc-1"
+          onExit={vi.fn()}
+        />,
+      )
+    })
+
+    const showBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Show Answer'),
+    )
+    act(() => {
+      showBtn!.click()
+    })
+
+    const goodBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Good'),
+    )
+    await act(async () => {
+      goodBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Card must not be stuck in exiting state and must show recovery toast
+    expect(container.querySelector('.study-card-exit')).toBeNull()
+    expect(container.textContent).toContain('Resilient Question')
+    expect(container.textContent).toContain('Could not save review')
+
+    // Subsequent rating attempt still works
+    await act(async () => {
+      goodBtn!.click()
+      await Promise.resolve()
+    })
+    expect(recordSpy).toHaveBeenCalledTimes(2)
+
+    consoleErrorSpy.mockRestore()
+    recordSpy.mockRestore()
+    act(() => {
+      root.unmount()
+    })
+  })
 })

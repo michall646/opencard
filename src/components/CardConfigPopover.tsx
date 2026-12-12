@@ -444,7 +444,7 @@ export function CardConfigPopover({
               variant="default"
               size="sm"
               className="flex-1 h-9 sm:h-8 gap-1.5 text-xs"
-              disabled={allSuspended}
+              disabled={cards.length === 0 || allSuspended}
               onClick={() => {
                 onClose()
                 onStudyThisRem(rem.id)

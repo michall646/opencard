@@ -385,7 +385,7 @@ const EN_COPY: OnboardingCopy = {
       bidiCard:
         'Front and back both tested <> Bidirectional flashcard syntax',
       tryYourOwn:
-        'Try creating your own card below: Question :: Answer (then tap Study above!)',
+        'Try creating your own card below: `Question :: Answer` (then tap Study above!)',
     },
   },
 }
@@ -619,7 +619,7 @@ const PL_COPY: OnboardingCopy = {
       bidiCard:
         'Pytanie i odpowiedź testowane w obie strony <> Składnia fiszki dwustronnej',
       tryYourOwn:
-        'Utwórz własną fiszkę poniżej: Pytanie :: Odpowiedź (a potem kliknij Ucz się powyżej!)',
+        'Utwórz własną fiszkę poniżej: `Pytanie :: Odpowiedź` (a potem kliknij Ucz się powyżej!)',
     },
   },
 }
@@ -853,7 +853,7 @@ const DE_COPY: OnboardingCopy = {
       bidiCard:
         'Vorder- und Rückseite werden beide abgefragt <> Beidseitige Lernkarte',
       tryYourOwn:
-        'Erstelle unten deine eigene Karte: Frage :: Antwort (und klicke oben auf Lernen!)',
+        'Erstelle unten deine eigene Karte: `Frage :: Antwort` (und klicke oben auf Lernen!)',
     },
   },
 }
@@ -1087,7 +1087,7 @@ const ES_COPY: OnboardingCopy = {
       bidiCard:
         'Pregunta y respuesta evaluadas en ambos sentidos <> Tarjeta bidireccional',
       tryYourOwn:
-        'Crea tu propia tarjeta abajo: Pregunta :: Respuesta (y luego toca Estudiar arriba)',
+        'Crea tu propia tarjeta abajo: `Pregunta :: Respuesta` (y luego toca Estudiar arriba)',
     },
   },
 }
@@ -1321,7 +1321,7 @@ const FR_COPY: OnboardingCopy = {
       bidiCard:
         'Question et réponse testées dans les deux sens <> Carte bidirectionnelle',
       tryYourOwn:
-        'Créez votre propre carte ci-dessous : Question :: Réponse (puis touchez Étudier ci-dessus !)',
+        'Créez votre propre carte ci-dessous : `Question :: Réponse` (puis touchez Étudier ci-dessus !)',
     },
   },
 }

@@ -47,7 +47,7 @@ import { SyncStatusPopover } from '@/components/SyncStatusPopover'
 import { TeachBackModal } from '@/components/TeachBackModal'
 import { TrashModal } from '@/components/TrashModal'
 import { Button } from '@/components/ui/button'
-import { buildStudyQueue } from '@/db/cardRepository'
+import { buildStudyQueue, getScopeQueueStatus } from '@/db/cardRepository'
 import {
   db,
   ensureDatabaseOpen,
@@ -1061,6 +1061,35 @@ export function App() {
     [handleOpenStudy],
   )
 
+  const handleChecklistStartStudy = useCallback(() => {
+    const currentSettings = settingsRef.current
+    const commonParams = {
+      allRems: allRemsRef.current,
+      allCards: allCardsRef.current,
+      activeExamPlans: activeExamPlansRef.current,
+      burySiblings: currentSettings.scheduler.burySiblings,
+      dailyNewLimit: currentSettings.scheduler.dailyNewLimit,
+      dailyReviewLimit: currentSettings.scheduler.dailyReviewLimit,
+      reviewOrder: currentSettings.scheduler.reviewOrder,
+      newReviewMix: currentSettings.scheduler.newReviewMix,
+      dayStartHour: currentSettings.scheduler.dayStartHour,
+      todayReviewLogs: reviewLogsRef.current,
+      buriedCardIds: buriedIdsRef.current,
+    }
+    if (activeRemId) {
+      const status = getScopeQueueStatus({
+        ...commonParams,
+        scopeRemId: activeRemId,
+      })
+      if (status.totalActiveCards > 0) {
+        handleOpenStudy(activeRemId, status.dueCount === 0, 'editor')
+        return
+      }
+    }
+    const wsStatus = getScopeQueueStatus(commonParams)
+    handleOpenStudy(null, wsStatus.dueCount === 0, 'editor')
+  }, [activeRemId, handleOpenStudy])
+
   const handleSelectTag = useCallback((tag: string) => {
     setSearchState({ open: true, initialQuery: `#${tag.replace(/^#/, '')}` })
   }, [])
@@ -1589,9 +1618,7 @@ export function App() {
               }
               onReplayTour={() => void handleReplayTour()}
               onFocusEditor={handleChecklistFocusEditor}
-              onStartStudy={() =>
-                handleOpenStudy(activeRemId, dueCount === 0, 'editor')
-              }
+              onStartStudy={handleChecklistStartStudy}
               onCreateNote={() => void handleChecklistCreateNote()}
               onOpenSearch={() => openSearchPalette('')}
               onOpenExam={() => handleOpenExam('scheduler')}
@@ -1864,9 +1891,7 @@ export function App() {
             }
             onReplayTour={() => void handleReplayTour()}
             onFocusEditor={handleChecklistFocusEditor}
-            onStartStudy={() =>
-              handleOpenStudy(activeRemId, dueCount === 0, 'editor')
-            }
+            onStartStudy={handleChecklistStartStudy}
             onCreateNote={() => void handleChecklistCreateNote()}
             onOpenSearch={() =>
               setSearchState({ open: true, initialQuery: '' })

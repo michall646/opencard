@@ -284,4 +284,30 @@ describe('CardConfigPopover', () => {
       root.unmount()
     })
   })
+
+  it('disables Practice when there are 0 cards for the rem', async () => {
+    const rem = makeRem({ id: 'r-empty', content: 'Example: Question :: Answer' })
+
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <CardConfigPopover
+          rem={rem}
+          cards={[]}
+          onClose={vi.fn()}
+          onStudyThisRem={vi.fn()}
+        />,
+      )
+    })
+
+    const practiceBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Practice'),
+    ) as HTMLButtonElement | undefined
+    expect(practiceBtn).toBeTruthy()
+    expect(practiceBtn!.disabled).toBe(true)
+
+    await act(async () => {
+      root.unmount()
+    })
+  })
 })

@@ -374,6 +374,7 @@ export const ReviewView = memo(function ReviewView({
   } | null>(null)
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
   const [cardStepKey, setCardStepKey] = useState(0)
+  const [exitingCard, setExitingCard] = useState<Card | null>(null)
   const [cardExiting, setCardExiting] = useState(false)
   const [viewExiting, setViewExiting] = useState(false)
   const [renderNow, setRenderNow] = useState(() => Date.now())
@@ -637,6 +638,10 @@ export const ReviewView = memo(function ReviewView({
   }, [sessionRequeue, waitingLearningEntries, renderNow])
 
   const currentCard = useMemo(() => {
+    if (exitingCard) {
+      return exitingCard
+    }
+
     if (pinnedCard) {
       return cardById.get(pinnedCard.id) ?? pinnedCard
     }
@@ -644,7 +649,11 @@ export const ReviewView = memo(function ReviewView({
     if (lockedCardId) {
       const stillInSession =
         queue.some((c) => c.id === lockedCardId) ||
-        sessionRequeue.some((r) => r.cardId === lockedCardId) ||
+        sessionRequeue.some((r) => {
+          if (r.cardId !== lockedCardId) return false
+          const c = cardById.get(r.cardId)
+          return c !== undefined && Math.max(r.dueAt, c.dueAt) <= renderNow
+        }) ||
         studyWaitingIds.has(lockedCardId)
       if (stillInSession) {
         const locked = cardById.get(lockedCardId)
@@ -680,6 +689,7 @@ export const ReviewView = memo(function ReviewView({
 
     return null
   }, [
+    exitingCard,
     pinnedCard,
     lockedCardId,
     cardById,
@@ -691,7 +701,8 @@ export const ReviewView = memo(function ReviewView({
     disabledRemIds,
   ])
 
-  const nextLockedCardId = pinnedCard ? lockedCardId : (currentCard?.id ?? null)
+  const nextLockedCardId =
+    exitingCard || pinnedCard ? lockedCardId : (currentCard?.id ?? null)
   if (nextLockedCardId !== lockedCardId) {
     setLockedCardId(nextLockedCardId)
   }
@@ -1104,85 +1115,98 @@ export const ReviewView = memo(function ReviewView({
       if (!currentCard || cardTransitionRef.current || viewExitingRef.current) {
         return
       }
+      const ratedCard = currentCard
       cardTransitionRef.current = true
+      setExitingCard(ratedCard)
       setCardExiting(true)
       const elapsedMs = Math.max(0, Date.now() - shownAtRef.current)
       const now = Date.now()
 
-      const [{ updatedCard, reviewLogId, becameLeech }] = await Promise.all([
-        recordCardReview(
-          currentCard,
-          rating,
-          elapsedMs,
-          activeExamForCard,
-          settings.scheduler,
-          settings.scheduler.leechThreshold,
-          settings.scheduler.leechAction,
+      try {
+        const [{ updatedCard, reviewLogId, becameLeech }] = await Promise.all([
+          recordCardReview(
+            ratedCard,
+            rating,
+            elapsedMs,
+            activeExamForCard,
+            settings.scheduler,
+            settings.scheduler.leechThreshold,
+            settings.scheduler.leechAction,
+            {
+              trackingEnabled: settings.stats.trackingEnabled,
+              trackResponseTime: settings.stats.trackResponseTime,
+            },
+          ),
+          waitExitDelay(),
+        ])
+
+        if (!mountedRef.current) return
+
+        setHistory((prev) => [
+          ...prev,
           {
-            trackingEnabled: settings.stats.trackingEnabled,
-            trackResponseTime: settings.stats.trackResponseTime,
+            card: ratedCard,
+            action: 'rated',
+            rating,
+            reviewLogId,
+            prevRequeue: sessionRequeue,
+            prevStudyWaitingIds: Array.from(studyWaitingIds),
           },
-        ),
-        waitExitDelay(),
-      ])
+        ])
 
-      if (!mountedRef.current) return
+        setStudyWaitingIds((prev) => {
+          if (!prev.has(ratedCard.id)) return prev
+          const next = new Set(prev)
+          next.delete(ratedCard.id)
+          return next
+        })
 
-      setHistory((prev) => [
-        ...prev,
-        {
-          card: currentCard,
-          action: 'rated',
-          rating,
-          reviewLogId,
-          prevRequeue: sessionRequeue,
-          prevStudyWaitingIds: Array.from(studyWaitingIds),
-        },
-      ])
+        const rateDayEndMs =
+          getLogicalDayStartMs(now, settings.scheduler.dayStartHour) + 86_400_000
+        const staysInSession = shouldTrackInSession({
+          updatedCard,
+          cramMode,
+          sameDayEndMs: rateDayEndMs,
+        })
 
-      setStudyWaitingIds((prev) => {
-        if (!prev.has(currentCard.id)) return prev
-        const next = new Set(prev)
-        next.delete(currentCard.id)
-        return next
-      })
-
-      const rateDayEndMs =
-        getLogicalDayStartMs(now, settings.scheduler.dayStartHour) + 86_400_000
-      const staysInSession = shouldTrackInSession({
-        updatedCard,
-        cramMode,
-        sameDayEndMs: rateDayEndMs,
-      })
-
-      setSessionRequeue((prev) =>
-        upsertSessionRequeue(
-          prev,
-          currentCard.id,
-          staysInSession ? updatedCard.dueAt : null,
-        ),
-      )
-
-      if (cramMode) {
-        setCramDoneIds((prev) => new Set(prev).add(currentCard.id))
-      }
-      if (becameLeech) {
-        showToast(
-          settings.scheduler.leechAction === 'suspend'
-            ? 'Leech detected — card suspended'
-            : 'Leech detected — consider editing this card',
-          true,
+        setSessionRequeue((prev) =>
+          upsertSessionRequeue(
+            prev,
+            ratedCard.id,
+            staysInSession ? updatedCard.dueAt : null,
+          ),
         )
+
+        if (cramMode) {
+          setCramDoneIds((prev) => new Set(prev).add(ratedCard.id))
+        }
+        if (becameLeech) {
+          showToast(
+            settings.scheduler.leechAction === 'suspend'
+              ? 'Leech detected — card suspended'
+              : 'Leech detected — consider editing this card',
+            true,
+          )
+        }
+        const ratedOpt = ratingOptions.find((o) => o.rating === rating)
+        setLiveAnnouncement(
+          ratedOpt
+            ? `Rated ${t(settings.language, RATING_STYLES[rating].labelKey)}, next in ${ratedOpt.intervalLabel}`
+            : 'Card rated',
+        )
+        advance()
+      } catch (err) {
+        console.error('Failed to record card review:', err)
+        if (mountedRef.current) {
+          showToast('Could not save review — please try again')
+        }
+      } finally {
+        if (mountedRef.current) {
+          setExitingCard(null)
+          setCardExiting(false)
+        }
+        cardTransitionRef.current = false
       }
-      const ratedOpt = ratingOptions.find((o) => o.rating === rating)
-      setLiveAnnouncement(
-        ratedOpt
-          ? `Rated ${t(settings.language, RATING_STYLES[rating].labelKey)}, next in ${ratedOpt.intervalLabel}`
-          : 'Card rated',
-      )
-      advance()
-      setCardExiting(false)
-      cardTransitionRef.current = false
     },
     [
       currentCard,
@@ -1205,34 +1229,42 @@ export const ReviewView = memo(function ReviewView({
     if (!currentCard || cardTransitionRef.current || viewExitingRef.current) {
       return
     }
+    const buriedCard = currentCard
     cardTransitionRef.current = true
+    setExitingCard(buriedCard)
     setCardExiting(true)
-    await waitExitDelay()
-    if (!mountedRef.current) return
+    try {
+      await waitExitDelay()
+      if (!mountedRef.current) return
 
-    buryCard(currentCard.id)
-    setSessionRequeue((prev) =>
-      prev.filter((item) => item.cardId !== currentCard.id),
-    )
-    setStudyWaitingIds((prev) => {
-      if (!prev.has(currentCard.id)) return prev
-      const next = new Set(prev)
-      next.delete(currentCard.id)
-      return next
-    })
-    setHistory((prev) => [
-      ...prev,
-      {
-        card: currentCard,
-        action: 'buried',
-        prevRequeue: sessionRequeue,
-        prevStudyWaitingIds: Array.from(studyWaitingIds),
-      },
-    ])
-    advance()
-    setCardExiting(false)
-    cardTransitionRef.current = false
-    showToast('Card hidden until tomorrow', true)
+      buryCard(buriedCard.id)
+      setSessionRequeue((prev) =>
+        prev.filter((item) => item.cardId !== buriedCard.id),
+      )
+      setStudyWaitingIds((prev) => {
+        if (!prev.has(buriedCard.id)) return prev
+        const next = new Set(prev)
+        next.delete(buriedCard.id)
+        return next
+      })
+      setHistory((prev) => [
+        ...prev,
+        {
+          card: buriedCard,
+          action: 'buried',
+          prevRequeue: sessionRequeue,
+          prevStudyWaitingIds: Array.from(studyWaitingIds),
+        },
+      ])
+      advance()
+      showToast('Card hidden until tomorrow', true)
+    } finally {
+      if (mountedRef.current) {
+        setExitingCard(null)
+        setCardExiting(false)
+      }
+      cardTransitionRef.current = false
+    }
   }, [currentCard, sessionRequeue, studyWaitingIds, advance, showToast, waitExitDelay, buryCard])
 
   const handleGoBack = useCallback(async () => {
@@ -1244,6 +1276,9 @@ export const ReviewView = memo(function ReviewView({
       return
     }
     cardTransitionRef.current = true
+    if (currentCard) {
+      setExitingCard(currentCard)
+    }
     setCardExiting(true)
 
     const last = history[history.length - 1]
@@ -1257,52 +1292,63 @@ export const ReviewView = memo(function ReviewView({
           )
         : Promise.resolve()
 
-    await Promise.all([undoPromise, waitExitDelay()])
-    if (!mountedRef.current) return
+    try {
+      await Promise.all([undoPromise, waitExitDelay()])
+      if (!mountedRef.current) return
 
-    setHistory((prev) => prev.slice(0, -1))
-    setSessionRequeue(last.prevRequeue)
-    setStudyWaitingIds(new Set(last.prevStudyWaitingIds))
+      setHistory((prev) => prev.slice(0, -1))
+      setSessionRequeue(last.prevRequeue)
+      setStudyWaitingIds(new Set(last.prevStudyWaitingIds))
 
-    if (last.action === 'rated') {
-      if (cramMode) {
-        setCramDoneIds((prev) => {
-          const next = new Set(prev)
-          next.delete(last.card.id)
-          return next
-        })
+      if (last.action === 'rated') {
+        if (cramMode) {
+          setCramDoneIds((prev) => {
+            const next = new Set(prev)
+            next.delete(last.card.id)
+            return next
+          })
+        }
+      } else if (last.action === 'buried') {
+        unburyCard(last.card.id)
       }
-    } else if (last.action === 'buried') {
-      unburyCard(last.card.id)
-    }
 
-    judgeAbortRef.current?.abort()
-    judgeAbortRef.current = null
-    setPinnedCard(last.card)
-    setLockedCardId(null)
-    setRenderNow(Date.now())
-    setRevealed(false)
-    setOrderedRevealCount(0)
-    setMultilineRevealCount(0)
-    setPeekAllMasks(false)
-    setEditing(false)
-    setChildDrafts([])
-    setTutorOpen(false)
-    setCardDoctorOpen(false)
-    setTutorMessages([])
-    setHintLevel(0)
-    setPendingTutorAction(null)
-    setTypedAnswer('')
-    setSubmittedAnswer(null)
-    setJudgingAnswer(false)
-    setJudgeResult(null)
-    setCardStepKey((k) => k + 1)
-    setCardExiting(false)
-    cardTransitionRef.current = false
-    showToast(
-      last.action === 'buried' ? 'Restored hidden card' : 'Undid last rating',
-    )
-  }, [history, cramMode, showToast, waitExitDelay, unburyCard])
+      judgeAbortRef.current?.abort()
+      judgeAbortRef.current = null
+      setPinnedCard(last.card)
+      setLockedCardId(null)
+      setRenderNow(Date.now())
+      setRevealed(false)
+      setOrderedRevealCount(0)
+      setMultilineRevealCount(0)
+      setPeekAllMasks(false)
+      setEditing(false)
+      setChildDrafts([])
+      setTutorOpen(false)
+      setCardDoctorOpen(false)
+      setTutorMessages([])
+      setHintLevel(0)
+      setPendingTutorAction(null)
+      setTypedAnswer('')
+      setSubmittedAnswer(null)
+      setJudgingAnswer(false)
+      setJudgeResult(null)
+      setCardStepKey((k) => k + 1)
+      showToast(
+        last.action === 'buried' ? 'Restored hidden card' : 'Undid last rating',
+      )
+    } catch (err) {
+      console.error('Failed to undo review:', err)
+      if (mountedRef.current) {
+        showToast('Could not undo last action')
+      }
+    } finally {
+      if (mountedRef.current) {
+        setExitingCard(null)
+        setCardExiting(false)
+      }
+      cardTransitionRef.current = false
+    }
+  }, [history, currentCard, cramMode, showToast, waitExitDelay, unburyCard])
 
   const handleUnhideScopeCards = useCallback(() => {
     if (buriedInScopeIds.length === 0) return
@@ -1682,7 +1728,12 @@ export const ReviewView = memo(function ReviewView({
             {cramMode && (
               <button
                 type="button"
-                onClick={() => setCramMode(false)}
+                onClick={() => {
+                  setPinnedCard(null)
+                  setLockedCardId(null)
+                  setRenderNow(Date.now())
+                  setCramMode(false)
+                }}
                 title="Exit cram mode and return to due cards"
                 className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 shrink-0 cursor-pointer"
               >
@@ -1815,7 +1866,12 @@ export const ReviewView = memo(function ReviewView({
                 )}
               </div>
             )}
-            <div className="w-full rounded-xl border bg-card p-6 text-center space-y-4 study-card-enter">
+            <div
+              className={cn(
+                'w-full rounded-xl border bg-card p-6 text-center space-y-4',
+                cardStepKey > 0 && 'study-card-enter',
+              )}
+            >
               <CheckCircle2 className="size-10 mx-auto text-emerald-500" />
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold">
@@ -1937,7 +1993,11 @@ export const ReviewView = memo(function ReviewView({
                   key={`${currentCard.id}-${cardStepKey}`}
                   className={cn(
                     'rounded-xl border bg-card p-3.5 sm:p-8 shadow-sm flex flex-col gap-3 sm:gap-4 min-w-0',
-                    cardExiting ? 'study-card-exit' : 'study-card-enter',
+                    cardExiting
+                      ? 'study-card-exit'
+                      : cardStepKey > 0
+                        ? 'study-card-enter'
+                        : undefined,
                   )}
                 >
                   {/* Card Header */}
