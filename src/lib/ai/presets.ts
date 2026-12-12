@@ -113,7 +113,7 @@ const RAW_AI_PROVIDER_PRESETS: RawAiProviderPreset[] = [
     apiKeyPlaceholder: 'oc_sk_...',
     docsUrl: 'https://opencode.ai/docs/console/go/',
     corsHint:
-      'openCard automatically routes opencode.ai chat requests through the built-in /api/opencode proxy when running via Vite (npm run dev / npm run preview) or Docker (and includes x-opencode-session). An external CORS proxy Base URL is only needed on static-only hosting.',
+      'openCard automatically routes opencode.ai chat requests through the built-in /api/opencode proxy when running via Vercel, Vite (npm run dev / npm run preview), or Docker (and includes x-opencode-session). An external CORS proxy Base URL is only needed on static-only hosting.',
   },
   {
     id: 'opencode',
@@ -137,7 +137,7 @@ const RAW_AI_PROVIDER_PRESETS: RawAiProviderPreset[] = [
     apiKeyPlaceholder: 'oc_sk_...',
     docsUrl: 'https://opencode.ai/docs/console/models/',
     corsHint:
-      'openCard automatically routes opencode.ai chat requests through the built-in /api/opencode proxy when running via Vite (npm run dev / npm run preview) or Docker (and includes x-opencode-session). An external CORS proxy Base URL is only needed on static-only hosting.',
+      'openCard automatically routes opencode.ai chat requests through the built-in /api/opencode proxy when running via Vercel, Vite (npm run dev / npm run preview), or Docker (and includes x-opencode-session). An external CORS proxy Base URL is only needed on static-only hosting.',
   },
   {
     id: 'xai',

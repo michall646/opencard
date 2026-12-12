@@ -812,6 +812,14 @@ describe('AI provider adapters & registry', () => {
           ),
         ).toBe('/api/opencode/inference/go/openai/v1/chat/completions')
         expect(
+          resolveOpenCodeProxyUrl(
+            'https://opencode.ai/inference/go/openai/v1/chat/completions',
+            'https://opencard-lake.vercel.app/api/opencode/',
+          ),
+        ).toBe(
+          'https://opencard-lake.vercel.app/api/opencode/inference/go/openai/v1/chat/completions',
+        )
+        expect(
           resolveOpenCodeProxyUrl('https://api.openai.com/v1/chat/completions'),
         ).toBeNull()
 

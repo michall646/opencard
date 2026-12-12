@@ -38,6 +38,7 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_SITE_URL: ${{ steps.pages.outputs.base_url }}
+          VITE_OPENCODE_PROXY_URL: ${{ vars.VITE_OPENCODE_PROXY_URL || 'https://opencard-lake.vercel.app/api/opencode' }}
         run: npm run build
 
       - name: Upload artifact

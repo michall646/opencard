@@ -80,7 +80,10 @@ function isMissingOpenCodeProxyResponse(response: Response): boolean {
   return false
 }
 
-export function resolveOpenCodeProxyUrl(url: string): string | null {
+export function resolveOpenCodeProxyUrl(
+  url: string,
+  proxyBaseOverride?: string,
+): string | null {
   if (typeof window === 'undefined') return null
   const protocol = window.location?.protocol ?? ''
   if (!/^https?:$/i.test(protocol)) return null
@@ -89,6 +92,15 @@ export function resolveOpenCodeProxyUrl(url: string): string | null {
     const parsed = new URL(url)
     if (parsed.origin !== 'https://opencode.ai') {
       return null
+    }
+    const rawProxyBase =
+      proxyBaseOverride ??
+      (typeof import.meta.env?.VITE_OPENCODE_PROXY_URL === 'string'
+        ? import.meta.env.VITE_OPENCODE_PROXY_URL
+        : '')
+    const configuredProxy = rawProxyBase.trim().replace(/\/+$/, '')
+    if (configuredProxy) {
+      return `${configuredProxy}${parsed.pathname}${parsed.search}`
     }
     const basePrefix = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '')
     return `${basePrefix}/api/opencode${parsed.pathname}${parsed.search}`
