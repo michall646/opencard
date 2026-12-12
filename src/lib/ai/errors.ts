@@ -184,10 +184,11 @@ export function normalizeFetchError(
     if (
       config.presetId === 'opencode-go' ||
       config.presetId === 'opencode' ||
-      /opencode\.ai/i.test(baseUrl)
+      /opencode\.ai/i.test(baseUrl) ||
+      /\/api\/opencode\b/i.test(baseUrl)
     ) {
       return new AiProviderError(
-        `Could not reach ${providerLabel} from the browser because opencode.ai blocks direct cross-origin chat requests. Run openCard via Vite (\`npm run dev\` / \`npm run preview\`) or Docker so the built-in \`/api/opencode\` proxy handles requests, or point Base URL to a CORS-enabled proxy.`,
+        `Could not reach ${providerLabel} from the browser because opencode.ai blocks direct cross-origin chat requests and static hosts (such as GitHub Pages) do not run the /api/opencode proxy. Run openCard via Vite (\`npm run dev\` / \`npm run preview\`) or Docker so the built-in \`/api/opencode\` proxy handles requests, or point Base URL to a CORS-enabled proxy.`,
         'cors_or_network',
       )
     }

@@ -30,18 +30,30 @@ const rewriteStaticHtmlMeta: Plugin = {
   },
 }
 
-const opencodeProxy: Record<string, ProxyOptions> = {
-  '/api/opencode': {
+function createOpenCodeProxy(prefix: string): ProxyOptions {
+  const prefixPattern = new RegExp(`^${escapeRegExp(prefix)}`)
+  return {
     target: 'https://opencode.ai',
     changeOrigin: true,
-    rewrite: (reqPath) => reqPath.replace(/^\/api\/opencode/, ''),
+    rewrite: (reqPath) => reqPath.replace(prefixPattern, ''),
     configure: (proxy) => {
       proxy.on('proxyReq', (proxyReq) => {
         proxyReq.removeHeader('origin')
         proxyReq.removeHeader('referer')
       })
     },
-  },
+  }
+}
+
+const opencodeProxy: Record<string, ProxyOptions> = {
+  '/api/opencode': createOpenCodeProxy('/api/opencode'),
+  ...(base !== '/'
+    ? {
+        [`${base.replace(/\/+$/, '')}/api/opencode`]: createOpenCodeProxy(
+          `${base.replace(/\/+$/, '')}/api/opencode`,
+        ),
+      }
+    : {}),
 }
 
 export default defineConfig({

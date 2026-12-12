@@ -867,6 +867,93 @@ describe('AI provider adapters & registry', () => {
             err.code === 'cors_or_network' &&
             err.message.includes('/api/opencode'),
         )
+
+        // Static-host fallback: headerless 405 Varnish HTML response from /api/opencode falls back to direct URL
+        fetchMock.mockClear()
+        const headerless405 = new Response(
+          '<html>\n<head><title>405 Not Allowed</title></head>\n<body bgcolor="white">\n<center><h1>405 Not Allowed</h1></center>\n</body>\n</html>',
+          { status: 405 },
+        )
+        headerless405.headers.delete('content-type')
+        fetchMock.mockResolvedValueOnce(headerless405)
+        fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+        await expect(
+          collectStream(
+            adapter.streamChat({
+              config: cfg,
+              messages: [{ role: 'user', content: 'Hi' }],
+            }),
+          ),
+        ).rejects.toSatisfy(
+          (err: unknown) =>
+            err instanceof AiProviderError &&
+            err.code === 'cors_or_network' &&
+            err.message.includes('/api/opencode'),
+        )
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+          2,
+          'https://opencode.ai/inference/go/openai/v1/chat/completions',
+          expect.objectContaining({ method: 'POST' }),
+        )
+
+        // Static-host fallback: 200 SPA index.html response from /api/opencode falls back to direct URL
+        fetchMock.mockClear()
+        fetchMock.mockResolvedValueOnce(
+          new Response('<!doctype html><html><body>SPA</body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+        )
+        fetchMock.mockResolvedValueOnce(
+          sseResponse([
+            'data: {"choices":[{"delta":{"content":"Direct OK"}}]}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+        )
+
+        const spaFallbackOut = await collectStream(
+          adapter.streamChat({
+            config: cfg,
+            messages: [{ role: 'user', content: 'Hi' }],
+          }),
+        )
+        expect(spaFallbackOut).toBe('Direct OK')
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+          2,
+          'https://opencode.ai/inference/go/openai/v1/chat/completions',
+          expect.objectContaining({ method: 'POST' }),
+        )
+
+        // Real upstream OpenCode 404 (JSON or x-opencode-log-id) must not retry direct URL
+        fetchMock.mockClear()
+        fetchMock.mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: { message: 'Model not found' } }),
+            {
+              status: 404,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-opencode-log-id': 'req_123',
+              },
+            },
+          ),
+        )
+
+        await expect(
+          collectStream(
+            adapter.streamChat({
+              config: cfg,
+              messages: [{ role: 'user', content: 'Hi' }],
+            }),
+          ),
+        ).rejects.toSatisfy(
+          (err: unknown) =>
+            err instanceof AiProviderError && err.code === 'not_found',
+        )
+        expect(fetchMock).toHaveBeenCalledTimes(1)
       } finally {
         Object.defineProperty(window, 'location', {
           configurable: true,

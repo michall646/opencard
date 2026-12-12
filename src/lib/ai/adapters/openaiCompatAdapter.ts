@@ -63,6 +63,23 @@ export function buildOpenAiCompatModelsUrl(baseUrl: string): string {
   return `${normalized}/models`
 }
 
+function isMissingOpenCodeProxyResponse(response: Response): boolean {
+  if (response.headers.get('x-opencode-log-id')) {
+    return false
+  }
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
+  if (response.ok && contentType.includes('text/html')) {
+    return true
+  }
+  if (response.status === 404 || response.status === 405) {
+    return !(
+      contentType.includes('application/json') ||
+      contentType.includes('text/event-stream')
+    )
+  }
+  return false
+}
+
 export function resolveOpenCodeProxyUrl(url: string): string | null {
   if (typeof window === 'undefined') return null
   const protocol = window.location?.protocol ?? ''
@@ -176,16 +193,22 @@ export function createOpenAiCompatAdapter(): AiProviderAdapter {
       try {
         if (proxyUrl) {
           response = await fetch(proxyUrl, requestInit)
-          const respContentType = response.headers.get('content-type') ?? ''
           // If hosted on a static server without /api/opencode proxy, fall back to direct upstream URL.
-          if (
-            (response.status === 404 || response.status === 405) &&
-            respContentType.includes('text/html')
-          ) {
+          if (isMissingOpenCodeProxyResponse(response)) {
             response = await fetch(url, requestInit)
           }
         } else {
           response = await fetch(url, requestInit)
+          if (
+            /(?:^|\/)api\/opencode\//i.test(url) &&
+            isMissingOpenCodeProxyResponse(response)
+          ) {
+            const directUrl = url.replace(
+              /^.*?\/api\/opencode(?=\/)/i,
+              'https://opencode.ai',
+            )
+            response = await fetch(directUrl, requestInit)
+          }
         }
       } catch (err) {
         throw normalizeFetchError(err, req.config, providerLabel)
